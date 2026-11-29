@@ -464,7 +464,7 @@ WaveFactory and PixelFactory.
 > leaves it unchanged (`S·R(Y,θ)·Sᵀ == R(Y,θ)`). The rotation half turns about md5 X instead.
 >
 > **Beyond that pin, verification is visual, per format** — no unit test sees the mesh path:
-> `geometry-loader --demo-options 7` = QuakePlayer (MDL), `8` = boss1 (MD2), `6` = cyberdemon (MD5).
+> `asset-loader --demo-options asset=ID/QuakePlayer` (MDL), `asset=ID/boss1` (MD2), `asset=ID/cyberdemon` (MD5).
 > Upright, solid (no inner faces), correctly lit.
 
 **ShapeLoadResult** - The read destination: a `Shape` plus optional skeletal-animation data.

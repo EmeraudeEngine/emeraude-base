@@ -1052,7 +1052,7 @@ boundary loops). Tests: `computedTangentFrameOfTheReferenceQuad` / `…OfAMirror
 ⚠️ **Rendering changes on generated shapes** whose UVs run mirrored (census 2026-10-07): torus and capsule entirely,
 the hollowed cube on half its triangles, one cap of the cylinder and the cone. Quad, cuboid, sphere and geodesic
 sphere are unchanged. **Rule:** a tangent from UVs needs the sign of their determinant; never normalise it away.
-Runtime proof (2026-10-07, projet-alpha `normal-map-debug --demo-options 4,0,3`, the torus, under the right / left omnis): its joints read exactly like the unmirrored reference quad's — the wall facing the lamp lit (~230), the other dark (0-20); 0 VUID.
+Runtime proof (2026-10-07, projet-alpha `normal-map-debug --demo-options normal-map=bricks-control,green-channel=authored,shape=torus`, the torus, under the right / left omnis): its joints read exactly like the unmirrored reference quad's — the wall facing the lamp lit (~230), the other dark (0-20); 0 VUID.
 ⚠️ **`ShapeDecimator` folded UVs over** (27 of 448 triangles on a 50 % sphere; FIXED 2026-10-07, base item
 decimator-uv-fold-overs): mostly NOT the collapses — its work copy is deduplicated by POSITION, so a UV seam's two
 vertices were one, and the output gave it ONE UV: every triangle beside the seam spanned the texture backwards (~30 on a
@@ -1108,7 +1108,7 @@ attributes PER CORNER, never per merged vertex.
 > **Effect:** `cyberdemon.md5mesh` — and every MD5 model owning a vertex with more than four
 > weights, or simply owning a skeleton — was rejected with
 > `readStream(), weight count exceeds the stream size !`. The file was perfectly valid.
-> `animation-debug --demo-options 1` and the `ID/cyberdemon` store resource were both dead.
+> `animation-debug --demo-options model=cyberdemon` and the `ID/cyberdemon` store resource were both dead.
 >
 > **Both guards were also REDUNDANT**: the validation phase that runs right after parsing already
 > checks the real invariants on the parsed data — joint parents, `weight.jointIndex < jointCount`,
