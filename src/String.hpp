@@ -31,14 +31,18 @@
 
 /* STL inclusions. */
 #include <array>
-#include <cerrno>
+#include <cerrno> // IWYU pragma: keep (errno, ERANGE: the macOS toNumber() path)
 #include <charconv>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <type_traits>
 #include <vector>
@@ -432,6 +436,52 @@ namespace EmEn::Base::String
 	 */
 	[[nodiscard]]
 	std::string decodeBase64 (const std::string & encoded) noexcept;
+
+	/**
+	 * @brief Parses a WHOLE text as one finite float, strictly and whatever the process locale.
+	 * @note The checked counterpart of toNumber< float >(), which answers 0 on a text that is no number. Accepted:
+	 * an optional '-', digits with an optional '.' fraction, an optional exponent ("-0.25", "16.5", "1e-3",
+	 * ".5"). Refused: an empty text, a leading '+', any space, a hexadecimal form, "inf" / "nan", anything
+	 * after the number, a value that overflows or underflows a float.
+	 * @note std::from_chars() where the platform ships its float overload; parseFloatPortable() elsewhere (macOS:
+	 * that overload needs a deployment target of 26.0). Both give the same answer on every text.
+	 * @param text The text.
+	 * @return std::optional< float > Nothing when the text is not exactly one finite float.
+	 */
+	[[nodiscard]]
+	std::optional< float > parseFloat (std::string_view text) noexcept;
+
+	/**
+	 * @brief Returns the SHORTEST decimal text that parseFloat() reads back as the same float, whatever the process
+	 * locale ("16.5", "23.99", "-0.25", "1e-07").
+	 * @note std::to_chars() where the platform ships its float overload; floatToShortestStringPortable() elsewhere
+	 * (macOS: that overload needs a deployment target of 13.3). ⚠️ Both round-trip; the two may choose a different
+	 * notation for the same value (fixed against scientific) on very large or very small numbers.
+	 * @param value The value.
+	 * @return std::string "nan", "inf" or "-inf" for a value that is not finite.
+	 */
+	[[nodiscard]]
+	std::string floatToShortestString (float value) noexcept;
+
+	/**
+	 * @brief The portable path of parseFloat(): the classic-locale stream extraction behind the same strict syntax.
+	 * @note Compiled and TESTED on every platform, used by parseFloat() where float std::from_chars() is missing.
+	 * @param text The text.
+	 * @return std::optional< float >
+	 */
+	[[nodiscard]]
+	std::optional< float > parseFloatPortable (std::string_view text) noexcept;
+
+	/**
+	 * @brief The portable path of floatToShortestString(): the classic-locale stream insertion at a growing
+	 * precision (1 to 9 significant digits), the first text that reads back as the same float.
+	 * @note Compiled and TESTED on every platform, used by floatToShortestString() where float std::to_chars() is
+	 * missing.
+	 * @param value The value.
+	 * @return std::string
+	 */
+	[[nodiscard]]
+	std::string floatToShortestStringPortable (float value) noexcept;
 
 	/**
 	 * @brief Converts a string into a number.

@@ -2227,3 +2227,28 @@ Three traps:
 Tests `VertexFactoryShapeTables.*`, `VertexFactoryNative.version4*`, `.version3*`, `.anUnknownOptionalTableIsRefused`,
 `.aDeclaredTableMissingFromTheStreamIsRefused`. [`subsystems/vertexfactory/02-architecture.md`](subsystems/vertexfactory/02-architecture.md)
 § Shape, § FileFormatNative, § FileFormatSTL.
+
+### A float to and from text: `String::parseFloat()` / `String::floatToShortestString()` (2026-11-29)
+
+**Why they exist:** the float overloads of `std::from_chars()` and `std::to_chars()` are NOT available on macOS at the
+cascade's deployment target (13.0): `to_chars` needs macOS 13.3, `from_chars` needs 26.0 — a compile error
+(`'to_chars' is unavailable: introduced in macOS 13.3`) that Linux and Windows never see. Two downstream sites had
+grown their own `#ifdef __APPLE__` branch around `strtof()`.
+**The contract (owner decision: in the base, one place):**
+- `parseFloat(text)` → `std::optional< float >`: the WHOLE text is one finite float, with ONE strict syntax on every
+  platform (`[-] digits [. digits] [e [+-] digits]`, at least one mantissa digit). Refused: empty, a leading `+`, any
+  space, a comma, a hexadecimal form, `inf` / `nan`, a suffix, an overflow, an underflow. The syntax is checked by the
+  base itself BEFORE either library is asked: `from_chars` would take `inf`, a stream would take `+1`, spaces, hex.
+- `floatToShortestString(value)`: the shortest text `parseFloat()` reads back as the same float (`16.5`, `23.99`);
+  `nan` / `inf` / `-inf` for a non-finite value.
+- Both are independent of the process locale (the classic locale on the portable path).
+- `parseFloatPortable()` / `floatToShortestStringPortable()` are the path macOS takes (classic-locale streams, a
+  precision growing from 1 to 9 digits). ⚠️ They are compiled and TESTED on every platform — a branch only one OS
+  compiles would be verified by nobody else — and the tests run both paths against the same tables.
+- ⚠️ The two writers round-trip, but may choose a different notation (fixed against scientific) on very large or
+  very small values: never compare their TEXT across platforms beyond everyday decimals.
+- `toNumber< float >()` is unchanged: it still answers 0 on a text that is no number. A trust boundary uses
+  `parseFloat()`.
+
+Tests `String.parseFloatAccepts`, `.parseFloatRefuses`, `.floatToShortestString`, `.floatTextRoundTrip` (Release and
+ASan / UBSan: 2915 / 2915 ran, 0 failed).

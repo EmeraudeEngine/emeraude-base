@@ -29,12 +29,221 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <charconv>
+#include <cmath>
 #include <cstdint>
-#include <cstring>
+#include <iterator>
+#include <locale>
+#include <memory>
+#include <optional>
+#include <sstream>
 #include <string_view>
+#include <system_error>
 
 namespace EmEn::Base::String
 {
+	namespace
+	{
+		/**
+		 * @brief Returns whether a text has the strict syntax parseFloat() accepts: [-] digits [. digits] [e [+-] digits],
+		 * at least one digit in the mantissa, nothing else.
+		 * @note The ONE syntax of both parsing paths: neither std::from_chars() (which takes "inf") nor a stream
+		 * (which takes a leading '+', spaces, a hexadecimal form) is trusted with it.
+		 * @param text The text.
+		 * @return bool
+		 */
+		[[nodiscard]]
+		bool
+		hasFloatSyntax (std::string_view text) noexcept
+		{
+			const auto isDigit = [] (char character) {
+				return character >= '0' && character <= '9';
+			};
+
+			size_t index = 0;
+
+			if ( index < text.size() && text[index] == '-' )
+			{
+				++index;
+			}
+
+			size_t mantissaDigits = 0;
+
+			for ( ; index < text.size() && isDigit(text[index]); ++index )
+			{
+				++mantissaDigits;
+			}
+
+			if ( index < text.size() && text[index] == '.' )
+			{
+				for ( ++index; index < text.size() && isDigit(text[index]); ++index )
+				{
+					++mantissaDigits;
+				}
+			}
+
+			if ( mantissaDigits == 0 )
+			{
+				return false;
+			}
+
+			if ( index < text.size() && ( text[index] == 'e' || text[index] == 'E' ) )
+			{
+				++index;
+
+				if ( index < text.size() && ( text[index] == '+' || text[index] == '-' ) )
+				{
+					++index;
+				}
+
+				size_t exponentDigits = 0;
+
+				for ( ; index < text.size() && isDigit(text[index]); ++index )
+				{
+					++exponentDigits;
+				}
+
+				if ( exponentDigits == 0 )
+				{
+					return false;
+				}
+			}
+
+			return index == text.size();
+		}
+
+		/**
+		 * @brief Returns the text of a value that is not finite.
+		 * @param value The value (a NaN or an infinity).
+		 * @return std::string
+		 */
+		[[nodiscard]]
+		std::string
+		nonFiniteText (float value) noexcept
+		{
+			if ( std::isnan(value) )
+			{
+				return "nan";
+			}
+
+			return value < 0.0F ? "-inf" : "inf";
+		}
+	}
+
+	std::optional< float >
+	parseFloatPortable (std::string_view text) noexcept
+	{
+		if ( !hasFloatSyntax(text) )
+		{
+			return std::nullopt;
+		}
+
+		/* NOTE: The classic locale, whatever the process one: the decimal separator is a point. A stream throws
+		 * nothing unless asked to; an overflow or an underflow sets its fail bit. */
+		std::istringstream stream{std::string{text}};
+		stream.imbue(std::locale::classic());
+
+		float value = 0.0F;
+		stream >> value;
+
+		if ( stream.fail() || !std::isfinite(value) )
+		{
+			return std::nullopt;
+		}
+
+		/* An underflow some libraries flush to zero without failing: a text with a non-zero digit is no zero. */
+		if ( value == 0.0F )
+		{
+			const auto mantissaEnd = text.find_first_of("eE");
+
+			if ( text.substr(0, mantissaEnd).find_first_of("123456789") != std::string_view::npos )
+			{
+				return std::nullopt;
+			}
+		}
+
+		return value;
+	}
+
+	std::optional< float >
+	parseFloat (std::string_view text) noexcept
+	{
+#if defined(__APPLE__) && defined(__MACH__)
+		return parseFloatPortable(text);
+#else
+		if ( !hasFloatSyntax(text) )
+		{
+			return std::nullopt;
+		}
+
+		const auto * const first = std::to_address(text.cbegin());
+		const auto * const last = std::to_address(text.cend());
+		float value = 0.0F;
+
+		if ( const auto [end, code] = std::from_chars(first, last, value); code != std::errc{} || end != last || !std::isfinite(value) )
+		{
+			return std::nullopt;
+		}
+
+		return value;
+#endif
+	}
+
+	std::string
+	floatToShortestStringPortable (float value) noexcept
+	{
+		if ( !std::isfinite(value) )
+		{
+			return nonFiniteText(value);
+		}
+
+		/* NOTE: 9 significant digits always identify a float (max_digits10): the loop ends on its last turn at worst. */
+		constexpr int MaxPrecision{std::numeric_limits< float >::max_digits10};
+
+		std::string text;
+
+		for ( int precision = 1; precision <= MaxPrecision; ++precision )
+		{
+			std::ostringstream stream;
+			stream.imbue(std::locale::classic());
+			stream.precision(precision);
+			stream << value;
+
+			text = stream.str();
+
+			if ( const auto readBack = parseFloatPortable(text); readBack.has_value() && *readBack == value )
+			{
+				break;
+			}
+		}
+
+		return text;
+	}
+
+	std::string
+	floatToShortestString (float value) noexcept
+	{
+#if defined(__APPLE__) && defined(__MACH__)
+		return floatToShortestStringPortable(value);
+#else
+		if ( !std::isfinite(value) )
+		{
+			return nonFiniteText(value);
+		}
+
+		std::array< char, 32 > buffer{};
+		auto * const first = std::to_address(buffer.begin());
+
+		if ( const auto [end, code] = std::to_chars(first, std::to_address(buffer.end()), value); code == std::errc{} )
+		{
+			return std::string{first, static_cast< size_t >(std::distance(first, end))};
+		}
+
+		return floatToShortestStringPortable(value);
+#endif
+	}
+
 	std::string
 	trim (const std::string & source, const char * list, Side trimType) noexcept
 	{

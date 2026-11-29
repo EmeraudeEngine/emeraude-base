@@ -27,10 +27,20 @@
 /* Third-party inclusions. */
 #include <gtest/gtest.h>
 
+/* STL inclusions. */
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
 /* Local inclusions. */
 #include "Randomizer.hpp"
 #include "String.hpp"
-#include "BaseUtility.hpp"
 
 using namespace EmEn::Base;
 
@@ -226,6 +236,96 @@ TEST(String, contains)
 TEST(String, unicodeToUTF8)
 {
 	ASSERT_EQ(String::unicodeToUTF8(1136), "Ѱ");
+}
+
+namespace
+{
+	using FloatParser = std::optional< float > (*)(std::string_view) noexcept;
+	using FloatWriter = std::string (*)(float) noexcept;
+
+	/* Both paths, on every platform: the charconv one (where it exists) and the portable one (the one macOS uses). */
+	constexpr std::array< FloatParser, 2 > FloatParsers{&String::parseFloat, &String::parseFloatPortable};
+	constexpr std::array< FloatWriter, 2 > FloatWriters{&String::floatToShortestString, &String::floatToShortestStringPortable};
+
+	struct FloatText final
+	{
+		std::string_view text;
+		float value;
+	};
+}
+
+TEST(String, parseFloatAccepts)
+{
+	constexpr std::array< FloatText, 11 > accepted{{
+		{.text = "16.5", .value = 16.5F}, {.text = "23.99", .value = 23.99F}, {.text = "-0.25", .value = -0.25F}, {.text = "0", .value = 0.0F}, {.text = "0.0", .value = 0.0F}, {.text = "42", .value = 42.0F}, {.text = ".5", .value = 0.5F},
+		{.text = "5.", .value = 5.0F}, {.text = "1e-3", .value = 1e-3F}, {.text = "1E+3", .value = 1000.0F}, {.text = "3.4028235e38", .value = std::numeric_limits< float >::max()}
+	}};
+
+	for ( const auto parse : FloatParsers )
+	{
+		for ( const auto & item : accepted )
+		{
+			ASSERT_EQ(parse(item.text), std::optional< float >{item.value}) << item.text;
+		}
+	}
+}
+
+TEST(String, parseFloatRefuses)
+{
+	/* Not exactly one finite float: empty, a sign alone, a leading '+', a space, a comma, a suffix, a hexadecimal
+	 * form, an unfinished exponent, a word, a non-finite name, an overflow, an underflow. */
+	constexpr std::array< std::string_view, 18 > refused{
+		"", "-", ".", "+1.5", " 1.5", "1.5 ", "1,5", "1.5x", "0x1p3", "1e", "1e+", "noon", "inf", "-inf", "nan", "1e39",
+		"-1e39", "1e-60"
+	};
+
+	for ( const auto parse : FloatParsers )
+	{
+		for ( const auto text : refused )
+		{
+			ASSERT_FALSE(parse(text).has_value()) << text;
+		}
+	}
+}
+
+TEST(String, floatToShortestString)
+{
+	/* The everyday values and the non-finite ones: the same text on both paths. */
+	const std::array< FloatText, 9 > expected{{
+		{.text = "16.5", .value = 16.5F}, {.text = "23.99", .value = 23.99F}, {.text = "-0.25", .value = -0.25F}, {.text = "0", .value = 0.0F}, {.text = "42", .value = 42.0F}, {.text = "0.1", .value = 0.1F},
+		{.text = "nan", .value = std::numeric_limits< float >::quiet_NaN()}, {.text = "inf", .value = std::numeric_limits< float >::infinity()},
+		{.text = "-inf", .value = -std::numeric_limits< float >::infinity()}
+	}};
+
+	for ( const auto write : FloatWriters )
+	{
+		for ( const auto & item : expected )
+		{
+			ASSERT_EQ(write(item.value), item.text);
+		}
+	}
+}
+
+TEST(String, floatTextRoundTrip)
+{
+	/* Whatever the notation each path chooses, its text reads back as the SAME float, by both parsers. */
+	const std::array< float, 12 > values{
+		16.5F, 23.99F, -0.25F, 1.0F / 3.0F, 1.2345678F, 1e-7F, 123456.789F, 16777216.0F, 1e9F, 6.02214076e23F,
+		std::numeric_limits< float >::max(), std::numeric_limits< float >::min()
+	};
+
+	for ( const auto write : FloatWriters )
+	{
+		for ( const auto value : values )
+		{
+			const auto text = write(value);
+
+			/* One assertion: short, and read back as the same float by both parsers. */
+			const bool roundTrips = text.size() <= 16 && String::parseFloat(text) == std::optional< float >{value} && String::parseFloatPortable(text) == std::optional< float >{value};
+
+			ASSERT_TRUE(roundTrips) << text;
+		}
+	}
 }
 
 TEST(String, toNumber)
