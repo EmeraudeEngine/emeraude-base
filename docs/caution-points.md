@@ -2252,3 +2252,6 @@ grown their own `#ifdef __APPLE__` branch around `strtof()`.
 
 Tests `String.parseFloatAccepts`, `.parseFloatRefuses`, `.floatToShortestString`, `.floatTextRoundTrip` (Release and
 ASan / UBSan: 2915 / 2915 ran, 0 failed).
+Verified on macOS (2026-11-29, Apple clang 21.0.0, deployment target 13.0, libc++): the four tests pass on the
+portable path as the REAL path (2914 tests ran there, one being Linux-only), a downstream testbed reads and prints
+`23.99` and `16.5` through it.
