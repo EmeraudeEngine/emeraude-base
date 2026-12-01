@@ -185,6 +185,7 @@
 #include "Math/Space3D/TriangleMesh.hpp"
 #include "Math/TransformUtils.hpp"
 #include "Math/Vector.hpp"
+#include "MonotonicArena.hpp"
 #include "Mutex.hpp"
 #include "NameableTrait.hpp"
 #include "Network/GracefulCloser.hpp"

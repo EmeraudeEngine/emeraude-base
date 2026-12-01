@@ -26,6 +26,9 @@
 
 #include "HTTPServer.hpp"
 
+/* Project configuration. */
+#include "emeraude_platform.hpp"
+
 /* STL inclusions. */
 #include <algorithm>
 #include <chrono>
@@ -910,11 +913,10 @@ namespace EmEn::Base::Network
 		const asio::ip::tcp::endpoint endpoint{bindAddress, m_options.port};
 
 		m_acceptor = std::make_unique< asio::ip::tcp::acceptor >(m_ioContext);
-		m_acceptor->open(endpoint.protocol(), ec);
 
 		/* NOTE: A process started by the application (a dialog, a tool) must not inherit the listening socket: it would
-		 * keep the port after this process ended (2026-11-11). */
-		if ( !ec && !preventSocketInheritance(*m_acceptor) )
+		 * keep the port after this process ended (2026-11-11). Private from its creation where the system allows it. */
+		if ( !openPrivately(*m_acceptor, endpoint.protocol(), ec) && !ec )
 		{
 			Logging::warning("HTTPServer", name + ": unable to make the listening socket private to this process: a started process may inherit it.");
 		}
@@ -943,6 +945,14 @@ namespace EmEn::Base::Network
 		{
 			m_boundPort = m_acceptor->local_endpoint(ec).port();
 		}
+
+#if IS_LINUX
+		/* NOTE: acceptPrivately() takes ONE pending connection after a readiness wait: never block on an empty queue. */
+		if ( !ec )
+		{
+			m_acceptor->non_blocking(true, ec);
+		}
+#endif
 
 		if ( ec )
 		{
@@ -1169,63 +1179,110 @@ namespace EmEn::Base::Network
 	void
 	HTTPServer::accept () noexcept
 	{
-		m_acceptor->async_accept([this] (const asio::error_code & ec, asio::ip::tcp::socket socket) {
+#if IS_LINUX
+		/* NOTE: The readiness of the listening socket, then accept4() with SOCK_CLOEXEC (acceptPrivately()): an accepted
+		 * connection is never inheritable, not even between its accept and a later fcntl() — the window a process started
+		 * by another thread could inherit it through (2 in 1280 ASan runs under load, 2026-12-01). */
+		m_acceptor->async_wait(asio::ip::tcp::acceptor::wait_read, [this] (const asio::error_code & ec) {
 			if ( ec )
 			{
-				if ( ec == asio::error::operation_aborted )
-				{
-					return;
-				}
-
-				Logging::error("HTTPServer", m_options.name + ": accept failed: " + IO::systemErrorText(ec) + ".");
-
-				/* Never re-arm blindly on a permanent failure: it would spin this thread. */
-				if ( ec == asio::error::no_descriptors || ec == asio::error::no_memory )
-				{
-					return;
-				}
-
-				this->accept();
+				this->onAcceptFailure(ec);
 
 				return;
 			}
 
-			/* NOTE: An accepted connection is private to this process as well (accept() does not set close-on-exec). */
+			asio::ip::tcp::socket socket{m_ioContext};
+			asio::error_code acceptError;
+
+			if ( !acceptPrivately(*m_acceptor, socket, acceptError) )
+			{
+				/* Nothing left to take (another wake-up took it, or the peer left before the accept): wait again. */
+				if ( acceptError == asio::error::would_block || acceptError == asio::error::try_again || acceptError == asio::error::connection_aborted || acceptError == asio::error::interrupted )
+				{
+					this->accept();
+
+					return;
+				}
+
+				this->onAcceptFailure(acceptError);
+
+				return;
+			}
+
+			this->onAccepted(std::move(socket));
+		});
+#else
+		m_acceptor->async_accept([this] (const asio::error_code & ec, asio::ip::tcp::socket socket) {
+			if ( ec )
+			{
+				this->onAcceptFailure(ec);
+
+				return;
+			}
+
+			/* NOTE: An accepted connection is private to this process as well (accept() does not set close-on-exec; no
+			 * atomic flag on this system: a short window remains, see openPrivately()). */
 			if ( !preventSocketInheritance(socket) )
 			{
 				Logging::warning("HTTPServer", m_options.name + ": unable to make a client connection private to this process.");
 			}
 
-			asio::error_code optionError;
-			socket.set_option(asio::ip::tcp::no_delay{true}, optionError);
-
-			if ( optionError )
-			{
-				Logging::warning("HTTPServer", m_options.name + ": unable to disable Nagle's algorithm for a client: " + IO::systemErrorText(optionError));
-			}
-
-			if ( m_connections.size() >= m_options.maxConnections )
-			{
-				constexpr std::string_view Refusal{"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"};
-
-				asio::error_code writeError;
-				static_cast< void >(asio::write(socket, asio::buffer(Refusal), writeError));
-
-				/* NOT socket.close(): the client's request is unread, and closing over unread bytes is a RST, which on
-				 * Windows discards the 503 the client has not read yet (BoundsConnections, 3 % there, 2026-10-06). */
-				m_gracefulCloser.close(std::move(socket));
-			}
-			else
-			{
-				auto connection = std::make_shared< HTTPServerConnection >(*this, std::move(socket), m_nextConnectionId++);
-
-				m_connections.insert(connection);
-
-				connection->start();
-			}
-
-			this->accept();
+			this->onAccepted(std::move(socket));
 		});
+#endif
+	}
+
+	void
+	HTTPServer::onAcceptFailure (const asio::error_code & ec) noexcept
+	{
+		if ( ec == asio::error::operation_aborted )
+		{
+			return;
+		}
+
+		Logging::error("HTTPServer", m_options.name + ": accept failed: " + IO::systemErrorText(ec) + ".");
+
+		/* Never re-arm blindly on a permanent failure: it would spin this thread. */
+		if ( ec == asio::error::no_descriptors || ec == asio::error::no_memory )
+		{
+			return;
+		}
+
+		this->accept();
+	}
+
+	void
+	HTTPServer::onAccepted (asio::ip::tcp::socket socket) noexcept
+	{
+		asio::error_code optionError;
+		socket.set_option(asio::ip::tcp::no_delay{true}, optionError);
+
+		if ( optionError )
+		{
+			Logging::warning("HTTPServer", m_options.name + ": unable to disable Nagle's algorithm for a client: " + IO::systemErrorText(optionError));
+		}
+
+		if ( m_connections.size() >= m_options.maxConnections )
+		{
+			constexpr std::string_view Refusal{"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"};
+
+			asio::error_code writeError;
+			static_cast< void >(asio::write(socket, asio::buffer(Refusal), writeError));
+
+			/* NOT socket.close(): the client's request is unread, and closing over unread bytes is a RST, which on
+			 * Windows discards the 503 the client has not read yet (BoundsConnections, 3 % there, 2026-10-06). */
+			m_gracefulCloser.close(std::move(socket));
+		}
+		else
+		{
+			auto connection = std::make_shared< HTTPServerConnection >(*this, std::move(socket), m_nextConnectionId++);
+
+			m_connections.insert(connection);
+
+			connection->start();
+		}
+
+		this->accept();
 	}
 
 	void

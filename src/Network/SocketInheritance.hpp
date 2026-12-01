@@ -26,8 +26,15 @@
 
 #pragma once
 
+/* Project configuration. */
+#include "emeraude_platform.hpp"
+
 /* STL inclusions. */
 #include <cstdint>
+
+/* Third-party inclusions. */
+#include "asio.hpp"
+#include "Network/asio_throw_exception.hpp" // IWYU pragma: always_keep
 
 namespace EmEn::Base::Network
 {
@@ -61,4 +68,48 @@ namespace EmEn::Base::Network
 
 		return preventHandleInheritance(static_cast< std::uintptr_t >(socket.native_handle()));
 	}
+
+	/**
+	 * @brief Opens a TCP socket private to this process FROM ITS CREATION where the system allows it.
+	 * @note Linux: the descriptor is created with SOCK_CLOEXEC — no instant exists where a process started by another
+	 * thread could inherit it. Elsewhere: open(), then preventSocketInheritance(): a window remains between the two
+	 * calls (macOS has neither SOCK_CLOEXEC nor accept4(); Windows' WSA_FLAG_NO_HANDLE_INHERIT is not used yet).
+	 * Found 2026-12-01: an ASan run of the server's test saw an accepted socket still inheritable (2 in 1280 runs
+	 * under load).
+	 * @param socket A CLOSED socket.
+	 * @param protocol The protocol (IPv4 or IPv6 TCP).
+	 * @param error Set when the socket could not be opened.
+	 * @return bool True when the socket is open AND private; false with error clear when it is open but stays
+	 * inheritable (the caller reports it), false with error set when it is not open.
+	 */
+	[[nodiscard]]
+	bool openPrivately (asio::ip::tcp::socket & socket, const asio::ip::tcp & protocol, asio::error_code & error) noexcept;
+
+	/**
+	 * @brief Opens a TCP acceptor private to this process FROM ITS CREATION where the system allows it.
+	 * @note Same contract as the socket's overload.
+	 * @param acceptor A CLOSED acceptor.
+	 * @param protocol The protocol (IPv4 or IPv6 TCP).
+	 * @param error Set when the acceptor could not be opened.
+	 * @return bool True when open and private; false with error clear when open but inheritable; false with error set
+	 * when not open.
+	 */
+	[[nodiscard]]
+	bool openPrivately (asio::ip::tcp::acceptor & acceptor, const asio::ip::tcp & protocol, asio::error_code & error) noexcept;
+
+#if IS_LINUX
+	/**
+	 * @brief Accepts ONE pending connection, private to this process from its creation (accept4() with SOCK_CLOEXEC).
+	 * @note Linux only: elsewhere accept() hands over an inheritable descriptor, made private right after
+	 * (preventSocketInheritance()). The acceptor must be in non-blocking mode (acceptor.non_blocking(true)): with nothing
+	 * pending, the call answers would_block instead of waiting.
+	 * @param acceptor The listening acceptor, non-blocking.
+	 * @param socket A CLOSED socket of the same I/O context, which receives the connection.
+	 * @param error Set on a failure: would_block / try_again (nothing pending), connection_aborted (the peer left before
+	 * the accept), or the system's error.
+	 * @return bool True when the socket holds the accepted connection.
+	 */
+	[[nodiscard]]
+	bool acceptPrivately (asio::ip::tcp::acceptor & acceptor, asio::ip::tcp::socket & socket, asio::error_code & error) noexcept;
+#endif
 }

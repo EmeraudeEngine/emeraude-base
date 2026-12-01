@@ -29,6 +29,7 @@
 /* STL inclusions. */
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -41,7 +42,7 @@
 #include <set>
 #include <string>
 #include <string_view>
-#include <thread>
+#include <utility>
 
 /* Third-party inclusions. */
 #include "asio.hpp"
@@ -54,7 +55,6 @@
 namespace EmEn::Base::Network
 {
 	class HTTPServer;
-	class HTTPServerConnection;
 
 	/**
 	 * @brief What an HTTPServer is built with.
@@ -429,7 +429,26 @@ namespace EmEn::Base::Network
 
 			friend class HTTPServerConnection;
 
+			/**
+			 * @brief Arms the acceptance of the next connection (network thread).
+			 * @note Linux: a readiness wait, then acceptPrivately() (accept4 with SOCK_CLOEXEC); elsewhere: async_accept,
+			 * then preventSocketInheritance().
+			 */
 			void accept () noexcept;
+
+			/**
+			 * @brief Handles a failed acceptance: an abort ends the loop silently, a permanent failure (no descriptor, no
+			 * memory) ends it with an error, anything else is reported and the acceptance re-armed.
+			 * @param ec The error.
+			 */
+			void onAcceptFailure (const asio::error_code & ec) noexcept;
+
+			/**
+			 * @brief Takes an accepted connection (already private to this process): a connection, or a 503 when the
+			 * server is full; then re-arms the acceptance.
+			 * @param socket The accepted socket.
+			 */
+			void onAccepted (asio::ip::tcp::socket socket) noexcept;
 			void removeConnection (const std::shared_ptr< HTTPServerConnection > & connection) noexcept;
 
 			/**

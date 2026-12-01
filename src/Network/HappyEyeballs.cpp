@@ -138,7 +138,9 @@ namespace EmEn::Base::Network
 
 						asio::error_code openError;
 
-						socket.open(m_endpoints[index].protocol(), openError);
+						/* NOTE: A process started from here must not inherit the connection: private from its creation where
+						 * the system allows it (best effort elsewhere: it still connects). */
+						static_cast< void >(openPrivately(socket, m_endpoints[index].protocol(), openError));
 
 						if ( openError )
 						{
@@ -146,9 +148,6 @@ namespace EmEn::Base::Network
 
 							continue;
 						}
-
-						/* NOTE: A process started from here must not inherit the connection (best effort: it still connects). */
-						static_cast< void >(preventSocketInheritance(socket));
 
 						socket.async_connect(m_endpoints[index], [this, index] (const asio::error_code & error) {
 							this->onAttemptCompleted(index, error);

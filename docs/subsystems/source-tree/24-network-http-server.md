@@ -61,6 +61,24 @@ next launch could not bind them).
   one among this process's descriptors by their local port and checks `FD_CLOEXEC`: it FAILED before the fix (both
   inherited), passes after.
 
+**Private from the creation, not after it (2026-12-01).** Setting the flag AFTER `open()` or `accept()` left a window:
+a process started by another thread between the two calls inherited the descriptor. The engine's release gate saw it
+(ASan, 32 shards in parallel: the test found the accepted socket still inheritable); reproduced at 2 failures in 1280
+runs (32 processes × 40 repetitions under ASan), 0 in 3200 after the fix.
+
+- `Network::openPrivately(socket | acceptor, protocol, error)`: Linux creates the descriptor with `SOCK_CLOEXEC`
+  (`::socket()`, then `assign()`); elsewhere `open()` then `preventSocketInheritance()`. Used by `HTTPServer` (the
+  acceptor) and `HappyEyeballs` (every attempt's socket).
+- `Network::acceptPrivately(acceptor, socket, error)` (Linux only): `accept4(…, SOCK_CLOEXEC)` on a NON-BLOCKING
+  acceptor. `HTTPServer::accept()` on Linux waits for the listening socket's readiness (`async_wait(wait_read)`), then
+  takes one connection; `would_block` / `try_again` / `connection_aborted` / `interrupted` re-arm the wait, any other
+  error goes through `onAcceptFailure()` (the former policy: an abort ends the loop, no descriptor / no memory end it
+  with an error, anything else re-arms). The accepted connection is handled by `onAccepted()` on every system.
+- ⚠️ **macOS and Windows keep the window**: macOS has neither `SOCK_CLOEXEC` nor `accept4()`; Windows'
+  `WSA_FLAG_NO_HANDLE_INHERIT` is not used yet. A process started at that instant may inherit the socket unless its
+  starter closes everything in the child — which the engine's own starter does on Linux and macOS (`closefrom`,
+  `POSIX_SPAWN_CLOEXEC_DEFAULT`); an application that starts processes itself should do the same.
+
 ## Cleartext HTTP in the client (`HTTPSClientOptions::allowPrivateCleartext`)
 
 `HTTPSClient` refuses `http://`. For an engine peer on the LAN, where no trusted certificate exists, the owner chose

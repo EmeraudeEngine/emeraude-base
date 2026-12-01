@@ -24,10 +24,13 @@
  * --- THIS IS AUTOMATICALLY GENERATED, DO NOT CHANGE ---
  */
 
-#include "SocketInheritance.hpp"
+#include "Network/SocketInheritance.hpp"
 
 /* Project configuration. */
 #include "emeraude_platform.hpp"
+
+/* STL inclusions. */
+#include <cerrno>
 
 /* Third-party inclusions. */
 #if IS_WINDOWS
@@ -37,6 +40,8 @@
 	#include <Windows.h>
 #else
 	#include <fcntl.h>
+	#include <sys/socket.h>
+	#include <unistd.h>
 #endif
 
 namespace EmEn::Base::Network
@@ -61,4 +66,103 @@ namespace EmEn::Base::Network
 		return (flags & FD_CLOEXEC) != 0 || ::fcntl(descriptor, F_SETFD, flags | FD_CLOEXEC) == 0;
 #endif
 	}
+
+	namespace
+	{
+		/**
+		 * @brief Opens an asio socket or acceptor, private from its creation on Linux, made private right after elsewhere.
+		 * @tparam socket_t An asio TCP socket or acceptor.
+		 * @param socket A closed socket or acceptor.
+		 * @param protocol The protocol.
+		 * @param error Set when it could not be opened.
+		 * @return bool True when open and private.
+		 */
+		template< typename socket_t >
+		[[nodiscard]]
+		bool
+		openPrivatelyImpl (socket_t & socket, const asio::ip::tcp & protocol, asio::error_code & error) noexcept
+		{
+			error.clear();
+
+#if IS_LINUX
+			/* NOTE: SOCK_CLOEXEC at creation: the descriptor is never inheritable, not even for an instant. */
+			const int descriptor = ::socket(protocol.family(), protocol.type() | SOCK_CLOEXEC, protocol.protocol());
+
+			if ( descriptor < 0 )
+			{
+				error = asio::error_code{errno, asio::error::get_system_category()};
+
+				return false;
+			}
+
+			socket.assign(protocol, descriptor, error);
+
+			if ( error )
+			{
+				::close(descriptor);
+
+				return false;
+			}
+
+			return true;
+#else
+			socket.open(protocol, error);
+
+			if ( error )
+			{
+				return false;
+			}
+
+			return preventSocketInheritance(socket);
+#endif
+		}
+	}
+
+	bool
+	openPrivately (asio::ip::tcp::socket & socket, const asio::ip::tcp & protocol, asio::error_code & error) noexcept
+	{
+		return openPrivatelyImpl(socket, protocol, error);
+	}
+
+	bool
+	openPrivately (asio::ip::tcp::acceptor & acceptor, const asio::ip::tcp & protocol, asio::error_code & error) noexcept
+	{
+		return openPrivatelyImpl(acceptor, protocol, error);
+	}
+
+#if IS_LINUX
+	bool
+	acceptPrivately (asio::ip::tcp::acceptor & acceptor, asio::ip::tcp::socket & socket, asio::error_code & error) noexcept
+	{
+		error.clear();
+
+		const auto protocol = acceptor.local_endpoint(error).protocol();
+
+		if ( error )
+		{
+			return false;
+		}
+
+		/* NOTE: accept4() with SOCK_CLOEXEC: the connection is never inheritable, not even for an instant. */
+		const int descriptor = ::accept4(acceptor.native_handle(), nullptr, nullptr, SOCK_CLOEXEC);
+
+		if ( descriptor < 0 )
+		{
+			error = asio::error_code{errno, asio::error::get_system_category()};
+
+			return false;
+		}
+
+		socket.assign(protocol, descriptor, error);
+
+		if ( error )
+		{
+			::close(descriptor);
+
+			return false;
+		}
+
+		return true;
+	}
+#endif
 }
