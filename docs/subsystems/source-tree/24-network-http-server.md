@@ -78,6 +78,9 @@ runs (32 processes × 40 repetitions under ASan), 0 in 3200 after the fix.
   `WSA_FLAG_NO_HANDLE_INHERIT` is not used yet. A process started at that instant may inherit the socket unless its
   starter closes everything in the child — which the engine's own starter does on Linux and macOS (`closefrom`,
   `POSIX_SPAWN_CLOEXEC_DEFAULT`); an application that starts processes itself should do the same.
+- The test is strict on Linux only (the accepted socket must be private as soon as it shows); elsewhere it waits
+  (2 s at most) until the server has made it private — macOS without that wait: 34 failures in 300 (macOS peer,
+  2026-12-01), the window above (owner decision: strict where the system allows it, bounded elsewhere).
 
 ## Cleartext HTTP in the client (`HTTPSClientOptions::allowPrivateCleartext`)
 

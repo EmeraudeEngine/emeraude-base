@@ -386,6 +386,11 @@ namespace
 	/**
 	 * @brief Waits (2 s at most) until the server's side of a client connection shows on the port, then lists the
 	 * sockets on it.
+	 * @note Linux: read as soon as the accepted socket shows — it is private FROM ITS CREATION (accept4() with
+	 * SOCK_CLOEXEC, Network::acceptPrivately()). Elsewhere no system call accepts atomically (XNU has no accept4()):
+	 * the server makes the socket private right AFTER the accept, so the wait also lasts until every socket on the
+	 * port is private — the test then checks "private once handed to the server", and a socket never made private
+	 * still fails at the end of the wait. Owner decision 2026-12-01 (macOS: 34 failures in 300 without that wait).
 	 * @param port The server's port.
 	 * @return std::vector< LocalSocket >
 	 */
@@ -398,7 +403,14 @@ namespace
 		{
 			sockets = socketsOnLocalPort(port);
 
-			if ( std::ranges::any_of(sockets, [] (const auto & socket) { return !socket.listening; }) )
+			const bool accepted = std::ranges::any_of(sockets, [] (const auto & socket) { return !socket.listening; });
+#if IS_LINUX
+			const bool settled = accepted;
+#else
+			const bool settled = accepted && std::ranges::all_of(sockets, &LocalSocket::closeOnExec);
+#endif
+
+			if ( settled )
 			{
 				break;
 			}
