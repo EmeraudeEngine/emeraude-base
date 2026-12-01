@@ -27,7 +27,9 @@
 #pragma once
 
 /* STL inclusions. */
+#include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -47,6 +49,24 @@ namespace EmEn::Base::IO
 		public:
 
 			static constexpr auto ClassId{"ZipWriter"};
+
+			/**
+			 * @brief The deflate level of every entry.
+			 * @note libzip's default is the best compression (9): on 2240 layer images (162 MB) it took 30.9 s for
+			 * 43 MB, against 4.2 s for 44 MB at 6 (Windows, Release, 2026-11-30). 6 is zlib's own default.
+			 */
+			static constexpr uint32_t DeflateLevel{6};
+
+			/**
+			 * @brief The smallest change of the ratio reported to a progress callback (1 %).
+			 */
+			static constexpr double ProgressPrecision{0.01};
+
+			/**
+			 * @brief Receives the ratio of the archive written, from 0 to 1, on the thread that calls create().
+			 * @note It must not throw: create() is noexcept.
+			 */
+			using Progress = std::function< void (float ratio) >;
 
 			/**
 			 * @brief Constructs a zip archive writer.
@@ -109,9 +129,12 @@ namespace EmEn::Base::IO
 			 * failed final write (the commit, zip_close()), leaves NO file (2026-10-18: a partial archive was left, and a
 			 * failed commit answered true). Each source is read by libzip from its file while writing (memory stays
 			 * bounded, owner decision, 2026-10-18), after an IO::isReadableRegularFile() check.
+			 * @note Every entry is deflated at DeflateLevel. The writing happens in the final commit, as one call: a caller
+			 * that must show it is alive follows onProgress, called at least on each ProgressPrecision step of the ratio.
+			 * @param onProgress The ratio written so far. Optional.
 			 * @return bool
 			 */
-			bool create () noexcept;
+			bool create (const Progress & onProgress = {}) noexcept;
 
 		private:
 

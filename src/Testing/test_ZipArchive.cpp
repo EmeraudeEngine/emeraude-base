@@ -29,9 +29,12 @@
 #include <gtest/gtest.h>
 
 /* STL inclusions. */
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <ranges>
 #include <string>
 #include <system_error>
@@ -677,3 +680,180 @@ TEST(ZipArchive, extractionRefusalsLeaveTheDestinationAlone)
 	EXPECT_TRUE(captured.standardError.empty()) << captured.standardError;
 }
 
+namespace
+{
+	/** A compressible payload whose deflate size differs between levels: words drawn by a fixed LCG. */
+	std::string
+	wordsPayload (std::size_t length) noexcept
+	{
+		static constexpr std::array< const char *, 12 > Words{"layer", "resin", "exposure", "lift", "support", "raft", "pixel", "mask", "cure", "peel", "speed", "height"};
+
+		std::string payload;
+		payload.reserve(length + 16);
+
+		uint32_t state = 12345U;
+
+		while ( payload.size() < length )
+		{
+			state = (state * 1664525U) + 1013904223U;
+			payload += Words.at((state >> 16U) % Words.size());
+			payload += ((state >> 8U) % 7U) == 0U ? '\n' : ' ';
+			payload += std::to_string((state >> 20U) % 1000U);
+		}
+
+		return payload;
+	}
+
+	/** The raw deflate size of a payload with libzip's stream parameters (zip_algorithm_deflate.c: -MAX_WBITS,
+	 * MAX_MEM_LEVEL, Z_DEFAULT_STRATEGY), at a given level. 0 when zlib refuses. */
+	uLong
+	rawDeflateSize (const std::string & payload, int level) noexcept
+	{
+		z_stream stream{};
+
+		if ( deflateInit2(&stream, level, Z_DEFLATED, -MAX_WBITS, MAX_MEM_LEVEL, Z_DEFAULT_STRATEGY) != Z_OK )
+		{
+			return 0;
+		}
+
+		std::vector< Bytef > input(payload.begin(), payload.end());
+		std::vector< Bytef > output(deflateBound(&stream, static_cast< uLong >(input.size())));
+
+		stream.next_in = input.data();
+		stream.avail_in = static_cast< uInt >(input.size());
+		stream.next_out = output.data();
+		stream.avail_out = static_cast< uInt >(output.size());
+
+		const auto result = deflate(&stream, Z_FINISH);
+		const auto size = stream.total_out;
+
+		deflateEnd(&stream);
+
+		return result == Z_STREAM_END ? size : 0;
+	}
+
+	/** How libzip stored one entry of an archive. */
+	struct EntryCompression
+	{
+		zip_uint64_t compressedSize{0};
+		zip_uint16_t method{0};
+		bool found{false};
+	};
+
+	EntryCompression
+	readEntryCompression (const std::filesystem::path & archivePath, const char * entryName) noexcept
+	{
+		int errorCode = 0;
+		const std::unique_ptr< zip_t, decltype(&zip_discard) > archive{zip_open(EmEn::Base::IO::toU8String(archivePath).c_str(), ZIP_RDONLY, &errorCode), &zip_discard};
+
+		if ( archive == nullptr )
+		{
+			return {};
+		}
+
+		zip_stat_t stat;
+		zip_stat_init(&stat);
+
+		if ( zip_stat(archive.get(), entryName, 0, &stat) != 0 )
+		{
+			return {};
+		}
+
+		return {.compressedSize = stat.comp_size, .method = stat.comp_method, .found = true};
+	}
+
+	/** Writes a payload under `count` names and adds each as a source. False when one is refused. */
+	bool
+	addPayloadCopies (ZipWriter & writer, const std::filesystem::path & dir, const std::string & payload, int count) noexcept
+	{
+		for ( int file = 0; file < count; ++file )
+		{
+			const auto name = "layer" + std::to_string(file) + ".txt";
+
+			writeFile(dir / name, payload);
+
+			if ( !writer.addFilepathToSources(dir / name, name) )
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/** Counts the ratios outside [0, 1] and the ones that go backwards. */
+	std::size_t
+	countRatioDefects (const std::vector< float > & ratios) noexcept
+	{
+		std::size_t defects = 0;
+		float previous = 0.0F;
+
+		for ( const auto ratio : ratios )
+		{
+			if ( ratio < 0.0F || ratio > 1.0F || ratio < previous )
+			{
+				++defects;
+			}
+
+			previous = ratio;
+		}
+
+		return defects;
+	}
+}
+
+TEST(ZipArchive, entriesAreDeflatedAtTheWriterLevel)
+{
+	/* Before 2026-11-30 the entries kept libzip's default level, the best compression (9): zipping a downstream
+	 * application's 2240 layer images took 30.9 s against 4.2 s at 6, for 43 MB against 44 MB. Its watchdog gave up
+	 * after 60 s of a silent zip and the user had no file. The compressed size of an entry is the raw deflate size at
+	 * the writer level: it was the size at 9. */
+	const auto dir = freshTempDir("emeraude_zip_level");
+	const auto payload = wordsPayload(std::size_t{512} * 1024U);
+
+	writeFile(dir / "layer.txt", payload);
+
+	const auto atWriterLevel = rawDeflateSize(payload, static_cast< int >(ZipWriter::DeflateLevel));
+	const auto atBest = rawDeflateSize(payload, Z_BEST_COMPRESSION);
+
+	ASSERT_NE(atWriterLevel, 0U);
+	ASSERT_NE(atWriterLevel, atBest) << "the payload must tell the two levels apart";
+
+	{
+		ZipWriter writer{dir / "level.zip"};
+		ASSERT_TRUE(writer.addFilepathToSources(dir / "layer.txt", "layer.txt"));
+		ASSERT_TRUE(writer.create());
+	}
+
+	const auto entry = readEntryCompression(dir / "level.zip", "layer.txt");
+
+	ASSERT_TRUE(entry.found);
+	EXPECT_EQ(entry.method, ZIP_CM_DEFLATE);
+	EXPECT_EQ(entry.compressedSize, static_cast< zip_uint64_t >(atWriterLevel)) << "best compression gives " << atBest;
+
+	expectTempDirRemoved(dir);
+}
+
+TEST(ZipArchive, creationReportsItsProgress)
+{
+	/* The whole write happens in the final commit, one call: a caller that shows it is alive (a downstream
+	 * application's slicing watchdog) follows the ratio libzip reports from inside it. */
+	const auto dir = freshTempDir("emeraude_zip_progress");
+
+	std::vector< float > ratios;
+
+	{
+		ZipWriter writer{dir / "progress.zip"};
+		ASSERT_TRUE(addPayloadCopies(writer, dir, wordsPayload(std::size_t{256} * 1024U), 12));
+		ASSERT_TRUE(writer.create([&ratios] (float ratio) {
+			ratios.push_back(ratio);
+		}));
+	}
+
+	ASSERT_GE(ratios.size(), 3U) << "a start, at least one step, an end";
+	EXPECT_EQ(countRatioDefects(ratios), 0U);
+	EXPECT_FLOAT_EQ(ratios.back(), 1.0F);
+	EXPECT_TRUE(std::ranges::any_of(ratios, [] (float ratio) { return ratio > 0.0F && ratio < 1.0F; }));
+
+	expectTempDirRemoved(dir);
+}

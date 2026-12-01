@@ -146,7 +146,7 @@ namespace EmEn::Base::IO
 	}
 
 	bool
-	ZipWriter::create () noexcept
+	ZipWriter::create (const Progress & onProgress) noexcept
 	{
 		if ( IO::exists(m_filepath) )
 		{
@@ -194,7 +194,9 @@ namespace EmEn::Base::IO
 			}
 
 			/* NOTE: The entry names are unique (checked when the sources are added): no overwrite flag. */
-			if ( zip_file_add(m_zip.get(), entryName.c_str(), source, 0) < 0 )
+			const auto index = zip_file_add(m_zip.get(), entryName.c_str(), source, 0);
+
+			if ( index < 0 )
 			{
 				Logging::error("IO::ZipWriter", (std::stringstream{} << ClassId << " : Failed to add " << entryName << " to the archive ! Error : " << zip_strerror(m_zip.get())).str());
 
@@ -204,6 +206,33 @@ namespace EmEn::Base::IO
 				this->discardArchive();
 
 				return false;
+			}
+
+			/* NOTE: Without it libzip deflates at its default, the best compression (9): 7 times slower than 6 for 2 % of
+			 * the size on layer images (DeflateLevel). */
+			if ( zip_set_file_compression(m_zip.get(), static_cast< zip_uint64_t >(index), ZIP_CM_DEFLATE, DeflateLevel) < 0 )
+			{
+				Logging::error("IO::ZipWriter", (std::stringstream{} << ClassId << " : Failed to set the compression of " << entryName << " ! Error : " << zip_strerror(m_zip.get())).str());
+
+				this->discardArchive();
+
+				return false;
+			}
+		}
+
+		/* NOTE: libzip calls back from inside zip_close(), on this thread, while commitArchive() runs: the local copy
+		 * outlives every call. */
+		Progress progress{onProgress};
+
+		if ( progress )
+		{
+			const auto relay = [] (zip_t * /*archive*/, double ratio, void * userData) {
+				(*static_cast< Progress * >(userData))(static_cast< float >(ratio));
+			};
+
+			if ( zip_register_progress_callback_with_state(m_zip.get(), ProgressPrecision, relay, nullptr, &progress) < 0 )
+			{
+				Logging::warning("IO::ZipWriter", (std::stringstream{} << ClassId << " : Unable to follow the progress of " << toU8String(m_filepath) << " ! Error : " << zip_strerror(m_zip.get())).str());
 			}
 		}
 

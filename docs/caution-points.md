@@ -1917,6 +1917,24 @@ Found by the coverage pass (`ZipArchive.aFailedCreationLeavesNoArchiveAndNamesAr
   read while writing — 3.6 MB peak, the same archive, the same time; `IO::isReadableRegularFile()` right before each.
 - `ZipWriter` has no user in the cascade. The test failed on the former code (all three points).
 
+## IO — ZipWriter deflates at level 6, and its one-call write reports a ratio (2026-11-30)
+
+Found by a downstream application whose slicing watchdog failed the export of 3515 layer images (265 MB): the archive
+took 143 s, longer than its 60 s bound of silence, and the user had no file. At level 6 the same export zips in 22 to
+40 s inside that application (Windows, Release, 2026-12-01).
+- **libzip deflates at its BEST compression unless told otherwise**: `zip_file_add()` alone gives `ZIP_CM_DEFAULT`,
+  which `zip_algorithm_deflate.c` turns into `Z_BEST_COMPRESSION` (and `MAX_MEM_LEVEL`). On 2240 of those layer images
+  (162 MB, outside the application; Windows, Release, libzip 1.12, zlib 1.3.2): 30.9 s for 43 MB at the default, 4.2 s for 44 MB at 6, 1.4 s for 47 MB at 1,
+  0.3 s stored. Every entry now gets `zip_set_file_compression(ZIP_CM_DEFLATE, DeflateLevel)`, 6 (zlib's own
+  default). Test `ZipArchive.entriesAreDeflatedAtTheWriterLevel`: the entry's compressed size equals a raw deflate at
+  6 with libzip's stream parameters; it was the size at 9 (153 007 bytes against 154 340, measured on the former code).
+  ⚠️ That test copies libzip's `-MAX_WBITS` / `MAX_MEM_LEVEL`: a libzip that changes them fails it without any defect
+  here — read `zip_algorithm_deflate.c` before suspecting the writer.
+- **The whole write is ONE call** (`zip_close()`, in `commitArchive()`): until then a caller cannot tell a long archive
+  from a stuck one. `create(onProgress)` registers `zip_register_progress_callback_with_state()` (precision
+  `ProgressPrecision`, 1 %) and relays the ratio, on the caller's thread, from inside that call; the last one is 1.
+  The callback must not throw (`create()` is `noexcept`). Test `ZipArchive.creationReportsItsProgress`.
+
 ## Compression — the LZMA stream classes are reusable; the Compressor's threads are clamped (2026-10-18)
 
 Found by the coverage pass (`Compression.LZMAStreamClassesAreReusable`):
