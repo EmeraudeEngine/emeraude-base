@@ -6,7 +6,7 @@
 
 ## Build / Compiler
 
-### ⚠️⚠️ `std::pmr` on macOS before 14.0: it compiles, links, and the loader refuses the binary (2026-11-24, FIXED)
+### ⚠️⚠️ `std::pmr` on macOS before 14.0: it compiles, links, and the loader refuses the binary (2026-11-24, FIXED; fastgltf 2026-12-02)
 
 Apple's system libc++ exports std::pmr (`memory_resource`, `monotonic_buffer_resource`, `get_default_resource()`, the
 pool resources) from macOS 14.0 only, and — unlike every other late-arriving family (`to_chars` of floats, `<print>`,
@@ -21,6 +21,16 @@ std::pmr compiles and links cleanly, and dyld refuses the library at launch on t
 library's own block arena below macOS 14.0; source-tree doc 30). **Check** on a macOS build whose deployment target is
 below 14.0: `nm -um <binary> | grep pmr` must print nothing. Item to drop the fallback at a 14.0 floor:
 `docs/todo/drop-the-monotonic-block-arena-at-macos-14.md`.
+
+**A third-party library does it too (2026-12-02).** fastgltf turns its memory pool (`std::pmr::monotonic_buffer_resource`)
+on whenever `__has_include(<memory_resource>)`, which Apple's SDK answers yes. A downstream application's packaging check
+found its engine library importing `pmr::get_default_resource()` and the vtable of `pmr::monotonic_buffer_resource`, from
+`libfastgltf.a` and from the engine's own glTF parser through fastgltf's headers. Fix: the macOS ext-deps archives build
+fastgltf with `FASTGLTF_DISABLE_CUSTOM_MEMORY_POOL` (its recipe, `libraries/fastgltf.yaml` of ext-deps-generator), and
+`cmake/SetupFastGLTF.cmake` gives the consumer the same define on Apple. ⚠️ Both sides must agree: the define changes
+the layout of `fastgltf::Parser` (its `resourceAllocator` member) and the container types of `fastgltf::Asset`, and
+since the base links the raw `libfastgltf.a`, the define exported by the archive's `fastgltfConfig.cmake` never reaches
+the consumer on its own. Any new ext-deps library: check its macOS archive with `nm -um lib/<lib>.a | grep pmr`.
 
 ### GCC 14 `-Wstringop-overflow` / `-overread` false positives on `std::string`
 

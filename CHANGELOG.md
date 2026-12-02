@@ -1,6 +1,7 @@
 # Development History Log
 
 ## Unreleased
+ - **No std::pmr from fastgltf on macOS: a consumer of the glTF loader loads again on macOS 12 and 13.** fastgltf turns its memory pool (`std::pmr::monotonic_buffer_resource`) on whenever `<memory_resource>` exists, and Apple's libc++ exports std::pmr from macOS 14.0 only: a downstream application's packaging check found `pmr::get_default_resource()` and the vtable of `pmr::monotonic_buffer_resource` imported, from `libfastgltf.a` and from the consumer's own glTF parser through fastgltf's headers (2026-12-02). The macOS ext-deps archives are rebuilt with `FASTGLTF_DISABLE_CUSTOM_MEMORY_POOL`, and `cmake/SetupFastGLTF.cmake` gives the same define to the consumer on Apple: it links the raw library, and the define changes the layout of `fastgltf::Parser`, so both sides must agree. An archive from before the rebuild no longer matches on macOS.
 
 ## Version 1.6.3 (2026-12-01)
  - **Fixed: a socket of the HTTP server or client could be inherited by a process started at that instant (Linux).** The flag that keeps a socket private to the process was set just AFTER its `open()` or `accept()`: a process started by another thread in between inherited it (2 failures in 1280 ASan runs under load). `Network::openPrivately()` (new) creates the socket with `SOCK_CLOEXEC`, `Network::acceptPrivately()` (new, Linux) accepts with `accept4(…, SOCK_CLOEXEC)`; `HTTPServer` and `HappyEyeballs` use them. macOS and Windows keep the former order (no atomic flag there). Source-tree doc 24.
