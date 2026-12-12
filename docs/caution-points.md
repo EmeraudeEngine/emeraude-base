@@ -2308,3 +2308,19 @@ ASan / UBSan: 2915 / 2915 ran, 0 failed).
 Verified on macOS (2026-11-29, Apple clang 21.0.0, deployment target 13.0, libc++): the four tests pass on the
 portable path as the REAL path (2914 tests ran there, one being Linux-only), a downstream testbed reads and prints
 `23.99` and `16.5` through it.
+
+## Logging — the default sink writes Debug / Info / Success to STDOUT: a program speaking a protocol there sets its own sink first (2026-12-12)
+
+The default sink (`Logging.cpp`) sends Debug, Info and Success to `std::cout` and Warning, Error, Fatal to `std::cerr`.
+A program whose STDOUT is a protocol channel (the engine's stdio MCP relay, `tools/mcp-relay/`: one JSON-RPC message
+per line) had its stream corrupted by the first Info message of a base call — the client read a log line as a broken
+message. Such a program calls `Logging::setSink()` with a sink writing to the standard error BEFORE any other base
+call (the relay's `sendLogsToStandardError()`). Found 2026-12-12 by the relay's bench, which reads stdout line by line.
+
+## Network — `URIDomain::host()` is the authority, port included: compare a host NAME through `hostname().name()` (2026-12-12)
+
+`URI{"http://127.0.0.1:17779/mcp"}.uriDomain().host()` is `127.0.0.1:17779` (the HTTP `Host` field form, see
+§ *HTTPRequest's Host field* above). A loopback check written on it refused `127.0.0.1` itself (the port made it an
+unparsable address). The address or the name alone is `uriDomain().hostname().name()` (an IPv6 literal keeps its
+brackets there: strip them before parsing the address). Met 2026-12-12 in the engine's MCP relay
+(`Endpoint.cpp`, `loopbackAddressOf()`).

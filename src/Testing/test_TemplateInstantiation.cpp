@@ -232,6 +232,7 @@
 #include "PixelFactory/TextureName.hpp"
 #include "PixelFactory/Types.hpp"
 #include "PortableRandom.hpp"
+#include "Process.hpp"
 #include "Randomizer.hpp"
 #include "ScopedRegistration.hpp"
 #include "SharedMutex.hpp"

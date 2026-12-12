@@ -21,6 +21,7 @@ set(EMERAUDE_BASE_CORE_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Logging/Logging.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/ObservableTrait.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/ObserverTrait.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/Process.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/SourceCodeParser.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/String.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Thread.cpp
@@ -126,6 +127,7 @@ set(EMERAUDE_BASE_TEST_SOURCES
 	# TinySoundFont implementation, compiled into the test binary only (see the file header).
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/TinySoundFontImpl.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/main.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/ProcessTestChild.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationChannelSampling.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationCubicSpline.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationSkin.cpp
@@ -152,6 +154,7 @@ set(EMERAUDE_BASE_TEST_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_MathOrientedCuboid.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_MathPiecewiseLinear.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_PortableRandom.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_Process.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_MathQuaternion.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_MathRigidBody.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_MathSpace2D.cpp

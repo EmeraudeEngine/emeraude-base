@@ -31,7 +31,7 @@ linking one module target standalone may also require its siblings — the umbre
 | wave | `emeraude::base::wave` | OBJECT | sndfile, samplerate, TinySoundFont | DONE |
 
 **core** = the flat `src/` root files (ThreadPool, FastJSON, INIParser, String, ObservableTrait,
-ObserverTrait, SourceCodeParser, TokenFormatter, Variant, FileTimestamps) + the `Logging` hook.
+ObserverTrait, Process, SourceCodeParser, TokenFormatter, Variant, FileTimestamps) + the `Logging` hook.
 `emeraude_platform.hpp` and `emeraude_config.hpp` are root config headers, not part of a module
 (included without prefix). Source lists per module live in `cmake/PrepareBaseSourceFiles.cmake`
 (`EMERAUDE_BASE_<MODULE>_SOURCES`).

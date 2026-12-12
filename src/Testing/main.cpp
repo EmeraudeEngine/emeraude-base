@@ -25,6 +25,7 @@
  */
 
 /* STL inclusions. */
+#include <optional>
 #include <string_view>
 
 /* Third-party inclusions. */
@@ -33,10 +34,18 @@
 /* Local inclusions. */
 #include "Logging/Logging.hpp"
 #include "Logging/Severity.hpp"
+#include "ProcessTestChild.hpp"
 
 int
 main (int argc, char * * argv)
 {
+	/* NOTE: test_Process.cpp starts this binary as the program under test: it then runs one child mode and ends,
+	 * before any test machinery. */
+	if ( const auto childExitCode = EmEn::Base::Testing::runProcessTestChild(argc, argv); childExitCode.has_value() )
+	{
+		return *childExitCode;
+	}
+
 	::testing::InitGoogleTest(&argc, argv);
 
 	/* NOTE: The guard (owner, 2026-11-09: no direct std::cout / std::cerr, and no diagnostic left on the terminal). A
