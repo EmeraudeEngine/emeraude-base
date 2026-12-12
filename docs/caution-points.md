@@ -881,6 +881,15 @@ assertion (the silent-peer test) failed on it. `HTTPSTestServer` therefore liste
 server or timing test: listen on both families, or connect by literal. Port 1 (nothing listening) still costs ~2 s
 on Windows: a refusal there is slow by nature.
 
+### ⚠️ `SO_REUSEADDR` on Windows SHARES a port another program listens on — listeners use setListeningAddressSharing() (2026-12-11, FIXED)
+
+On POSIX, `SO_REUSEADDR` only lets a listener bind over the TIME_WAIT connections of a closed predecessor. On Windows a
+bind with it SUCCEEDS on a port another non-exclusive socket already holds: both listen, and a "port taken" fallback
+never triggers. Found while adding `HTTPServerOptions::fallbackToEphemeralPort`. **Rule:** a listener calls
+`Network::setListeningAddressSharing()` before `bind()` (`SO_EXCLUSIVEADDRUSE` on Windows), never
+`asio::socket_base::reuse_address` directly. A test holds the port with a PLAIN listener, as another program would.
+Source-tree doc 24 § How a listening port is shared.
+
 ### ⚠️ A TCP connect to a resolved name goes through Network::connectFirstReachable() — Happy Eyeballs (2026-10-07)
 
 The client side of the same defect: a sequential connect (`asio::async_connect` over the resolver's results) pays

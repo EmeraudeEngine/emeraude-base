@@ -36,6 +36,8 @@
 #include <memory>
 #include <new>
 #include <sstream>
+#include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -882,6 +884,62 @@ namespace EmEn::Base::Network
 	}
 
 	bool
+	HTTPServer::listenOn (const asio::ip::tcp::endpoint & endpoint, asio::error_code & ec) noexcept
+	{
+		const auto & name = m_options.name;
+
+		m_acceptor = std::make_unique< asio::ip::tcp::acceptor >(m_ioContext);
+
+		/* NOTE: A process started by the application (a dialog, a tool) must not inherit the listening socket: it would
+		 * keep the port after this process ended (2026-11-11). Private from its creation where the system allows it. */
+		if ( !openPrivately(*m_acceptor, endpoint.protocol(), ec) && !ec )
+		{
+			Logging::warning("HTTPServer", name + ": unable to make the listening socket private to this process: a started process may inherit it.");
+		}
+
+		if ( !ec )
+		{
+			/* NOTE: a failure here only costs the fast restart on the same port (POSIX) or the exclusivity of the port
+			 * (Windows): a warning, then bind. */
+			if ( !setListeningAddressSharing(*m_acceptor, ec) )
+			{
+				Logging::warning("HTTPServer", name + ": unable to set how the port is shared: " + IO::systemErrorText(ec));
+
+				ec.clear();
+			}
+
+			m_acceptor->bind(endpoint, ec);
+		}
+
+		if ( !ec )
+		{
+			m_acceptor->listen(asio::socket_base::max_listen_connections, ec);
+		}
+
+		if ( !ec )
+		{
+			m_boundPort = m_acceptor->local_endpoint(ec).port();
+		}
+
+#if IS_LINUX
+		/* NOTE: acceptPrivately() takes ONE pending connection after a readiness wait: never block on an empty queue. */
+		if ( !ec )
+		{
+			m_acceptor->non_blocking(true, ec);
+		}
+#endif
+
+		if ( ec )
+		{
+			m_acceptor.reset();
+
+			return false;
+		}
+
+		return true;
+	}
+
+	bool
 	HTTPServer::start (RequestHandler onRequest, StreamShutdownHandler onStreamShutdown, ClosedHandler onClosed) noexcept
 	{
 		if ( m_running )
@@ -910,61 +968,37 @@ namespace EmEn::Base::Network
 			return false;
 		}
 
-		const asio::ip::tcp::endpoint endpoint{bindAddress, m_options.port};
+		auto requestedPort = m_options.port;
+		auto listening = this->listenOn(asio::ip::tcp::endpoint{bindAddress, requestedPort}, ec);
 
-		m_acceptor = std::make_unique< asio::ip::tcp::acceptor >(m_ioContext);
-
-		/* NOTE: A process started by the application (a dialog, a tool) must not inherit the listening socket: it would
-		 * keep the port after this process ended (2026-11-11). Private from its creation where the system allows it. */
-		if ( !openPrivately(*m_acceptor, endpoint.protocol(), ec) && !ec )
+		/* NOTE: only a port this process cannot take falls back: in use, or access denied (Windows reports a port held
+		 * exclusively that way, Linux a privileged port). An invalid address or a missing token never reaches here. */
+		if ( !listening && m_options.fallbackToEphemeralPort && requestedPort != 0 && ( ec == asio::error::address_in_use || ec == asio::error::access_denied ) )
 		{
-			Logging::warning("HTTPServer", name + ": unable to make the listening socket private to this process: a started process may inherit it.");
+			Logging::warning("HTTPServer", name + ": the port " + std::to_string(requestedPort) + " is taken (" + IO::systemErrorText(ec) + "); listening on a port the system chooses instead.");
+
+			ec.clear();
+			requestedPort = 0;
+			listening = this->listenOn(asio::ip::tcp::endpoint{bindAddress, requestedPort}, ec);
 		}
 
-		if ( !ec )
-		{
-			/* NOTE: a failure here only costs the fast restart on the same port: a warning, then bind. */
-			m_acceptor->set_option(asio::socket_base::reuse_address(true), ec);
-
-			if ( ec )
-			{
-				Logging::warning("HTTPServer", name + ": unable to set reuse_address: " + IO::systemErrorText(ec));
-
-				ec.clear();
-			}
-
-			m_acceptor->bind(endpoint, ec);
-		}
-
-		if ( !ec )
-		{
-			m_acceptor->listen(asio::socket_base::max_listen_connections, ec);
-		}
-
-		if ( !ec )
-		{
-			m_boundPort = m_acceptor->local_endpoint(ec).port();
-		}
-
-#if IS_LINUX
-		/* NOTE: acceptPrivately() takes ONE pending connection after a readiness wait: never block on an empty queue. */
-		if ( !ec )
-		{
-			m_acceptor->non_blocking(true, ec);
-		}
-#endif
-
-		if ( ec )
+		if ( !listening )
 		{
 			/* ⚠️ Windows reports a port another process holds exclusively (SO_EXCLUSIVEADDRUSE) as ACCESS DENIED,
-			 * not "address in use": measured on an ASUS laptop whose Armoury Crate listens on 127.0.0.1:7778. */
-			const auto * const hint = ( ec == asio::error::address_in_use || ec == asio::error::access_denied ) ?
-				" (the port is most likely taken by another process; Windows reports that as access denied)" :
-				"";
+			 * not "address in use": measured on an ASUS laptop whose Armoury Crate listens on 127.0.0.1:7778. A port
+			 * another process holds without exclusivity is "address in use", as elsewhere (measured 2026-12-11). */
+			std::string_view hint{};
 
-			Logging::error("HTTPServer", name + ": unable to listen on " + m_options.address + ':' + std::to_string(m_options.port) + ": " + IO::systemErrorText(ec) + hint + ". It stays closed.");
+			if ( ec == asio::error::address_in_use )
+			{
+				hint = " (another process holds the port)";
+			}
+			else if ( ec == asio::error::access_denied )
+			{
+				hint = " (a privileged port, or, on Windows, a port another process holds exclusively)";
+			}
 
-			m_acceptor.reset();
+			Logging::error("HTTPServer", name + ": unable to listen on " + m_options.address + ':' + std::to_string(requestedPort) + ": " + IO::systemErrorText(ec) + std::string{hint} + ". It stays closed.");
 
 			return false;
 		}

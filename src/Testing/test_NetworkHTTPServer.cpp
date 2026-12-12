@@ -1031,3 +1031,115 @@ TEST(NetworkHTTPServer, RestartAfterATimedOutStopStillAnswers)
 
 	server.stop();
 }
+
+namespace
+{
+	/**
+	 * @brief Holds a loopback port the way another program would: a plain listener, no socket option. It guards the
+	 * Windows case too: a server binding with SO_REUSEADDR would share that port instead of being refused.
+	 */
+	class PortOccupier final
+	{
+		public:
+
+			PortOccupier ()
+				: m_acceptor{m_ioContext}
+			{
+				asio::error_code ec;
+
+				/* NOTE: a plain listener, no option, as another program opens one: on Windows, a server that set
+				 * SO_REUSEADDR would bind ON it and share the port; setListeningAddressSharing() must make it refused. */
+				m_acceptor.open(asio::ip::tcp::v4(), ec);
+				m_acceptor.bind(asio::ip::tcp::endpoint{asio::ip::make_address("127.0.0.1"), 0}, ec);
+				m_acceptor.listen(asio::socket_base::max_listen_connections, ec);
+
+				if ( !ec )
+				{
+					m_port = m_acceptor.local_endpoint(ec).port();
+				}
+			}
+
+			[[nodiscard]]
+			uint16_t
+			port () const noexcept
+			{
+				return m_port;
+			}
+
+		private:
+
+			asio::io_context m_ioContext;
+			asio::ip::tcp::acceptor m_acceptor;
+			uint16_t m_port{0};
+	};
+}
+
+TEST(NetworkHTTPServer, TakenPortFailsWithoutTheFallback)
+{
+	EmEn::Base::Testing::DiagnosticsCapture diagnosticsCapture;
+
+	const PortOccupier occupier;
+	ASSERT_NE(occupier.port(), 0);
+
+	auto options = testOptions();
+	options.port = occupier.port();
+
+	HTTPServer server{options};
+	EXPECT_FALSE(server.start(helloHandler));
+	EXPECT_FALSE(server.isRunning());
+	EXPECT_EQ(server.port(), 0);
+
+	const auto captured = diagnosticsCapture.snapshot();
+	EXPECT_EQ(captured.count(EmEn::Base::Severity::Error, "HTTPServer"), 1U);
+	EXPECT_EQ(captured.countWithoutDebug(), 1U);
+}
+
+TEST(NetworkHTTPServer, TakenPortFallsBackToAnEphemeralOne)
+{
+	EmEn::Base::Testing::DiagnosticsCapture diagnosticsCapture;
+
+	const PortOccupier occupier;
+	ASSERT_NE(occupier.port(), 0);
+
+	auto options = testOptions();
+	options.port = occupier.port();
+	options.fallbackToEphemeralPort = true;
+
+	HTTPServer server{options};
+	ASSERT_TRUE(server.start(helloHandler));
+	ASSERT_NE(server.port(), 0);
+	EXPECT_NE(server.port(), occupier.port());
+
+	const auto response = firstResponse(rawExchange(server.port(), get(server.port(), "/moved")));
+	EXPECT_EQ(response.status, 200);
+
+	server.stop();
+
+	/* One warning names the taken port; nothing else. */
+	const auto captured = diagnosticsCapture.snapshot();
+	EXPECT_EQ(captured.count(EmEn::Base::Severity::Warning, "HTTPServer"), 1U);
+	EXPECT_EQ(captured.countWithoutDebug(), 1U);
+}
+
+TEST(NetworkHTTPServer, FreePortIgnoresTheFallback)
+{
+	/* The fallback changes nothing when the asked port is free: the server listens there. */
+	uint16_t freePort = 0;
+
+	{
+		const PortOccupier probe;
+		freePort = probe.port();
+	}
+
+	ASSERT_NE(freePort, 0);
+
+	auto options = testOptions();
+	options.port = freePort;
+	options.fallbackToEphemeralPort = true;
+
+	HTTPServer server{options};
+	ASSERT_TRUE(server.start(helloHandler));
+	EXPECT_EQ(server.port(), freePort);
+
+	server.stop();
+}

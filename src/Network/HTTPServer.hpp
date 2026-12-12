@@ -91,6 +91,13 @@ namespace EmEn::Base::Network
 
 		/** @brief The TCP port; 0 = an ephemeral one, read back with HTTPServer::port(). */
 		uint16_t port{0};
+
+		/**
+		 * @brief When the port is taken (in use, or access denied), listen on an ephemeral port instead of failing.
+		 * @note For a server whose clients learn the port elsewhere (a discovery file): the fallback is logged as a
+		 * warning, HTTPServer::port() gives the port actually bound. Off: a taken port fails start(), as before.
+		 */
+		bool fallbackToEphemeralPort{false};
 	};
 
 	/**
@@ -428,6 +435,16 @@ namespace EmEn::Base::Network
 		private:
 
 			friend class HTTPServerConnection;
+
+			/**
+			 * @brief Opens, binds and listens the acceptor on an endpoint, and reads the bound port back.
+			 * @note On failure the acceptor is released and @p ec says why; start() logs it.
+			 * @param endpoint The endpoint (port 0 = ephemeral).
+			 * @param ec The error, set on failure.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool listenOn (const asio::ip::tcp::endpoint & endpoint, asio::error_code & ec) noexcept;
 
 			/**
 			 * @brief Arms the acceptance of the next connection (network thread).

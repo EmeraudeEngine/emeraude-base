@@ -84,6 +84,7 @@ set(EMERAUDE_BASE_NETWORK_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Network/HTTPSClient.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Network/PercentEncoding.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Network/Query.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/Network/SecureRandom.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Network/SocketInheritance.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Network/TLSConnection.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Network/TrustStore.cpp
@@ -169,6 +170,7 @@ set(EMERAUDE_BASE_TEST_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_NetworkHTTPSClient.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_NetworkHTTPSClientLive.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_NetworkHTTPSClientRequest.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_NetworkSecureRandom.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_NetworkTLSConnection.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_NetworkTrustStore.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_NetworkURI.cpp

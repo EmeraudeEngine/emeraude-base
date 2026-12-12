@@ -7,7 +7,11 @@ A small HTTP/1.1 server on its own network thread (asio). It was the engine MCP 
 two. Users: the engine's `Console::MCP::Server` and `Resources::SharingServer`.
 
 - **Life**: `HTTPServer{options}`, `start(onRequest, onStreamShutdown, onClosed)` binds and starts the thread
-  (`port = 0` → an ephemeral port, read back with `port()`); `stop()` gives each stream its last words
+  (`port = 0` → an ephemeral port, read back with `port()`; `HTTPServerOptions::fallbackToEphemeralPort`, 2026-12-11:
+  a port this process cannot take — `address_in_use`, or `access_denied`, as Windows reports a port held exclusively —
+  is retried on an ephemeral one with a warning, and `port()` gives it; port 0 asked, or any other error, is not
+  retried; tests `TakenPortFailsWithoutTheFallback`, `TakenPortFallsBackToAnEphemeralOne`,
+  `FreePortIgnoresTheFallback`); `stop()` gives each stream its last words
   (`onStreamShutdown` → `writeNowAndClose()`), closes every socket ON the network thread, joins; bounded to 3 s.
   When the network thread is busy past the bound (a slow request handler), the queued shutdown handler is ABANDONED:
   once the thread is joined, `stop()` closes everything itself (`closeEverything()`) and drains the io_context queue
@@ -82,6 +86,25 @@ runs (32 processes × 40 repetitions under ASan), 0 in 3200 after the fix.
   (2 s at most) until the server has made it private — macOS without that wait: 34 failures in 300 (macOS peer,
   2026-12-01), the window above (owner decision: strict where the system allows it, bounded elsewhere).
 
+**How a listening port is shared (`Network::setListeningAddressSharing()`, 2026-12-11).** Every listener used to set
+`SO_REUSEADDR` before `bind()`, on every system. On POSIX it only lets a listener bind again over the TIME_WAIT
+connections of its predecessor; a port another socket listens on is still refused. ⚠️ On Windows it means something
+else: the bind SUCCEEDS on a port another non-exclusive socket already holds, and both share it — a server took over a
+port another program listened on, and no "port taken" fallback could ever trigger. The helper sets `SO_REUSEADDR` on
+POSIX and `SO_EXCLUSIVEADDRUSE` on Windows (a Windows listener does not need `SO_REUSEADDR` for TIME_WAIT). Used by
+`HTTPServer` (`listenOn()`) and by the engine's own listeners (remote console, `Net::TCPServer`). The fallback tests hold
+the port with a PLAIN listener, as another program would, so they guard the Windows case.
+
+## Secure random bytes (`Network/SecureRandom.hpp`, 2026-12-11)
+
+`Network::fillSecureRandom(span)` and `Network::secureRandomHex(byteCount = 32)` (lowercase hex, 64 characters by
+default): LibreSSL's `RAND_bytes()` (seeded by the system: `getrandom()` / `getentropy()` / `BCryptGenRandom()`),
+thread-safe. For a SECRET — a bearer token, a nonce; first user: the engine's MCP server, which makes a new token at
+each start when none is configured. ⚠️ Never `Randomizer`, `PortableRandom` or `std::random_device` for a secret: the
+first two are reproducible by design, and the standard does not promise the third is unpredictable. A failure is
+logged and answered (`false`, or an empty string); a count of 0 or over `MaxSecureRandomBytes` (4096) is refused with
+an error. Tests `test_NetworkSecureRandom.cpp` (4).
+
 ## Cleartext HTTP in the client (`HTTPSClientOptions::allowPrivateCleartext`)
 
 `HTTPSClient` refuses `http://`. For an engine peer on the LAN, where no trusted certificate exists, the owner chose
@@ -136,7 +159,7 @@ runs (32 processes × 40 repetitions under ASan), 0 in 3200 after the fix.
   `NetworkHTTPSClient.aStopRequestedDuringADownloadEndsItAndRemovesThePartialFile` (none existed for the flag).
   And a `download()` overload with `HTTPRequestOptions` (headers, stop token; a body is refused: `BadRequest`).
 
-## Tests (`src/Testing/test_NetworkHTTPServer.cpp`, 20)
+## Tests (`src/Testing/test_NetworkHTTPServer.cpp`, 23)
 
 Ranges, loopback answer, foreign Host / Origin, bearer, non-loopback without token, smuggling and framing, oversized
 head, pipelined keep-alive, files with ranges / HEAD / 404, an answer posted from another thread, stream last words
@@ -145,7 +168,8 @@ on a reset; `RefusedBodyEndsWithAFin`: a client refused at its head keeps writin
 FAILED before the GracefulCloser, 2026-10-06), the closer itself (`NetworkGracefulCloser.AFinishedSocketStopsCountingAtOnce`:
 one handler after the client's close, the count is 0 — it was 1, deterministically; `BeyondTheCapClosesAtOnce`),
 the private-address classifier (every range edge), a cleartext download from a
-private peer (refused without the opt-in, 401 without the token, byte-exact with it, a public address refused).
+private peer (refused without the opt-in, 401 without the token, byte-exact with it, a public address refused), the
+port fallback (a taken port fails without it, falls back with it, a free port ignores it; 2026-12-11).
 
 ⚠️ The two cap tests (`BoundsConnections`, `RefusalAtTheCapEndsWithAFin`) hold the only slot with an IDLE client: the
 server closes it after `idleTimeoutSeconds`, which frees the slot. They set 30 s, not the 2 s of `testOptions()`: on a

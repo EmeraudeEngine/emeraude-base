@@ -1,6 +1,9 @@
 # Development History Log
 
 ## Unreleased
+- **Secure random bytes for secrets (new).** `Network::fillSecureRandom()` and `Network::secureRandomHex()` (`Network/SecureRandom.hpp`) draw from LibreSSL's `RAND_bytes()`, thread-safe: a bearer token, a nonce. `Randomizer` and `PortableRandom` stay for reproducible draws, never for a secret. Source-tree doc 24 § Secure random bytes.
+- **`HTTPServer` can fall back to a free port (new).** `HTTPServerOptions::fallbackToEphemeralPort`: when the configured port is in use (or access denied, as Windows reports a port held exclusively), the server listens on a port the system chooses, with a warning, and `port()` gives it. Off by default.
+- **Windows: a listening port is exclusive (fix).** `HTTPServer` set `SO_REUSEADDR` on Windows too, where a bind then SUCCEEDS on a port another program's listener holds, both sharing it. New `Network::setListeningAddressSharing()`: `SO_EXCLUSIVEADDRUSE` on Windows, `SO_REUSEADDR` on Linux and macOS. Source-tree doc 24 § How a listening port is shared.
 
 ## Version 1.6.4 (2026-12-03)
  - **No std::pmr from fastgltf on macOS: a consumer of the glTF loader loads again on macOS 12 and 13.** fastgltf turns its memory pool (`std::pmr::monotonic_buffer_resource`) on whenever `<memory_resource>` exists, and Apple's libc++ exports std::pmr from macOS 14.0 only: a downstream application's packaging check found `pmr::get_default_resource()` and the vtable of `pmr::monotonic_buffer_resource` imported, from `libfastgltf.a` and from the consumer's own glTF parser through fastgltf's headers (2026-12-02). The macOS ext-deps archives are rebuilt with `FASTGLTF_DISABLE_CUSTOM_MEMORY_POOL`, and `cmake/SetupFastGLTF.cmake` gives the same define to the consumer on Apple: it links the raw library, and the define changes the layout of `fastgltf::Parser`, so both sides must agree. An archive from before the rebuild no longer matches on macOS.

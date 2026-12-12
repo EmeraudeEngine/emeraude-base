@@ -130,6 +130,22 @@ namespace EmEn::Base::Network
 		return openPrivatelyImpl(acceptor, protocol, error);
 	}
 
+	bool
+	setListeningAddressSharing (asio::ip::tcp::acceptor & acceptor, asio::error_code & error) noexcept
+	{
+		error.clear();
+
+#if IS_WINDOWS
+		using exclusive_address_use = asio::detail::socket_option::boolean< SOL_SOCKET, SO_EXCLUSIVEADDRUSE >;
+
+		acceptor.set_option(exclusive_address_use(true), error);
+#else
+		acceptor.set_option(asio::socket_base::reuse_address(true), error);
+#endif
+
+		return !error;
+	}
+
 #if IS_LINUX
 	bool
 	acceptPrivately (asio::ip::tcp::acceptor & acceptor, asio::ip::tcp::socket & socket, asio::error_code & error) noexcept

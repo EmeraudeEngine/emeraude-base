@@ -97,6 +97,19 @@ namespace EmEn::Base::Network
 	[[nodiscard]]
 	bool openPrivately (asio::ip::tcp::acceptor & acceptor, const asio::ip::tcp & protocol, asio::error_code & error) noexcept;
 
+	/**
+	 * @brief Sets how an open acceptor shares its address, before bind(): a port another socket of this machine
+	 * listens on is REFUSED, and this process can bind again at once after it closed its own (TIME_WAIT).
+	 * @note POSIX: SO_REUSEADDR (it only lets a bind pass over the TIME_WAIT connections of a closed listener; a port
+	 * another socket listens on is still refused). Windows: SO_EXCLUSIVEADDRUSE — there SO_REUSEADDR would let the bind
+	 * SUCCEED on a port another non-exclusive socket holds, both then sharing it (owner decision 2026-12-11), and no
+	 * fallback to another port could ever trigger. A Windows listener does not need SO_REUSEADDR for TIME_WAIT.
+	 * @param acceptor An OPEN, not yet bound acceptor.
+	 * @param error Set when the system refused the option (the caller may still bind; it reports it).
+	 * @return bool
+	 */
+	bool setListeningAddressSharing (asio::ip::tcp::acceptor & acceptor, asio::error_code & error) noexcept;
+
 #if IS_LINUX
 	/**
 	 * @brief Accepts ONE pending connection, private to this process from its creation (accept4() with SOCK_CLOEXEC).
