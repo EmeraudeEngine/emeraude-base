@@ -535,6 +535,14 @@ namespace
 		{
 			LPPROC_THREAD_ATTRIBUTE_LIST list;
 
+			/* NOTE: a constructor, not an aggregate: since C++20 any user-declared constructor (the deleted ones below
+			 * included) makes a class a non-aggregate, so a brace-init from the pointer needs this (MSVC C2440). */
+			explicit AttributeListGuard (LPPROC_THREAD_ATTRIBUTE_LIST value) noexcept
+				: list{value}
+			{
+
+			}
+
 			AttributeListGuard (const AttributeListGuard &) = delete;
 			AttributeListGuard & operator= (const AttributeListGuard &) = delete;
 			AttributeListGuard (AttributeListGuard &&) = delete;

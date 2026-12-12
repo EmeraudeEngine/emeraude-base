@@ -2324,3 +2324,14 @@ call (the relay's `sendLogsToStandardError()`). Found 2026-12-12 by the relay's 
 unparsable address). The address or the name alone is `uriDomain().hostname().name()` (an IPv6 literal keeps its
 brackets there: strip them before parsing the address). Met 2026-12-12 in the engine's MCP relay
 (`Endpoint.cpp`, `loopbackAddressOf()`).
+
+## C++20 — a deleted constructor makes a class a non-aggregate: a brace-init from its members fails (2026-12-12)
+
+- **Symptom**: MSVC C2440 "cannot convert from 'initializer list' to 'AttributeListGuard'" in `src/Process.cpp`'s
+  Windows branch (base 4a14a32), while GCC and clang on Linux and AppleClang on macOS built the same commit clean.
+- **Mechanism**: since C++20 (P1008R1) ANY user-declared constructor, a `= delete` one included, removes aggregate
+  status; `Guard guard{pointer};` on a struct whose only member is that pointer and whose copy / move constructors are
+  deleted is ill-formed on every C++20 compiler. Linux never compiled it: the struct lives under `#if IS_WINDOWS`.
+- **Fix**: an explicit constructor taking the member (`explicit AttributeListGuard (LPPROC_THREAD_ATTRIBUTE_LIST value)
+  noexcept`). A non-copyable RAII guard always declares its constructor; never rely on aggregate init for it.
+- **Proof**: the Windows peer's Release and Debug builds (MSVC 14.44) of the follow-up commit.
