@@ -2351,4 +2351,5 @@ brackets there: strip them before parsing the address). Met 2026-12-12 in the en
 - **Trap met on the way**: `std::filesystem::status(path, ec)` of a MISSING path sets `ec` (ENOENT) under libstdc++
   while answering `file_type::not_found`: test the type before the error code, or every new file is refused.
 - **Proof**: `IOFileUtils.aWriteAsideKeepsTheReplacedFilePermissions` (0604 kept, an owner-read-only 0400 file replaced
-  and kept 0400, a new file still written) failed on the former code (0664 both times) and passes.
+  and kept 0400, a new file still written) failed on the former code (0664 both times) and passes. macOS (libc++) runs
+  them and passes; Windows skips the two permission tests (2026-12-13, peers).

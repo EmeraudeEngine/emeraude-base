@@ -929,10 +929,12 @@ TEST(IOFileUtils, aWriteAsideKeepsTheReplacedFilePermissions)
 	{
 		GTEST_SKIP() << "Windows: a file's access is its inherited ACL; std::filesystem::permissions() only toggles the read-only attribute.";
 	}
+	else
+	{
+		const EmEn::Base::Testing::DiagnosticsCapture diagnosticsCapture;
 
-	const EmEn::Base::Testing::DiagnosticsCapture diagnosticsCapture;
-
-	EXPECT_EQ(permissionsAfterAWriteAside("emeraude_io_aside_0604", UnusualPermissions, "{\"secret\": 1}"), UnusualPermissions);
+		EXPECT_EQ(permissionsAfterAWriteAside("emeraude_io_aside_0604", UnusualPermissions, "{\"secret\": 1}"), UnusualPermissions);
+	}
 }
 
 TEST(IOFileUtils, aWriteAsideReplacesAReadOnlyFileAndKeepsItReadOnly)
@@ -941,10 +943,12 @@ TEST(IOFileUtils, aWriteAsideReplacesAReadOnlyFileAndKeepsItReadOnly)
 	{
 		GTEST_SKIP() << "Windows: a file's access is its inherited ACL; std::filesystem::permissions() only toggles the read-only attribute.";
 	}
+	else
+	{
+		const EmEn::Base::Testing::DiagnosticsCapture diagnosticsCapture;
 
-	const EmEn::Base::Testing::DiagnosticsCapture diagnosticsCapture;
-
-	EXPECT_EQ(permissionsAfterAWriteAside("emeraude_io_aside_0400", std::filesystem::perms::owner_read, "read-only"), std::filesystem::perms::owner_read);
+		EXPECT_EQ(permissionsAfterAWriteAside("emeraude_io_aside_0400", std::filesystem::perms::owner_read, "read-only"), std::filesystem::perms::owner_read);
+	}
 }
 
 TEST(IOFileUtils, aWriteAsideCreatesANewFile)
