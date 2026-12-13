@@ -787,12 +787,38 @@ namespace EmEn::Base::IO
 	std::filesystem::path temporarySiblingPath (const std::filesystem::path & filepath) noexcept;
 
 	/**
+	 * @brief Creates the temporary file of a write aside with the permissions of the file it will replace, EMPTY.
+	 * @note 2026-12-13 (owner decision): a write aside replaced a private file (0600, a client's configuration holding
+	 * secrets) by one with the process's default permissions (0664). On POSIX, when the target is an existing regular
+	 * file, the temporary file is created empty, given the target's permissions (plus the owner's read and write, to
+	 * write it), and only then filled: the content is never readable by more than the target was. A new target, or any
+	 * target on Windows (its access is the ACL the new file inherits), leaves the defaults and creates nothing here.
+	 * @param filepath The file that will be replaced.
+	 * @param temporaryPath The temporary file, from temporarySiblingPath().
+	 * @param keptPermissions Set to the permissions to give the temporary file once written (finishAsideFile()).
+	 * @return bool False when the target's permissions cannot be read or the temporary file cannot be created with
+	 * them (logged); the caller then removes the temporary file and leaves the target untouched.
+	 */
+	[[nodiscard]]
+	bool prepareAsideFile (const std::filesystem::path & filepath, const std::filesystem::path & temporaryPath, std::optional< std::filesystem::perms > & keptPermissions) noexcept;
+
+	/**
+	 * @brief Gives a written temporary file the permissions kept by prepareAsideFile(), then replaces the target with it.
+	 * @param temporaryPath The temporary file, written whole.
+	 * @param filepath The file to replace.
+	 * @param keptPermissions The permissions prepareAsideFile() kept, or nothing.
+	 * @return bool False when the permissions cannot be set or the replacement fails (logged).
+	 */
+	[[nodiscard]]
+	bool finishAsideFile (const std::filesystem::path & temporaryPath, const std::filesystem::path & filepath, const std::optional< std::filesystem::perms > & keptPermissions) noexcept;
+
+	/**
 	 * @brief Writes a whole file aside, then replaces the target with it: the target changes only once the new content
 	 * is written whole.
 	 * @note 2026-10-18 (owner decision): the FileIO writers opened — truncated — the target before refusing an extension
 	 * or failing to encode, an existing file was emptied. The bytes go to temporarySiblingPath(), committed by
 	 * renameFile() (atomic on POSIX, MoveFileExW replace on Windows); any failure removes the temporary file and leaves
-	 * the target untouched.
+	 * the target untouched. An existing target's permissions are kept (POSIX; prepareAsideFile(), 2026-12-13).
 	 * @tparam container_t A contiguous range type.
 	 * @param filepath Path to the file to write.
 	 * @param content The whole content.
@@ -816,8 +842,9 @@ namespace EmEn::Base::IO
 		}
 
 		const auto temporaryPath = temporarySiblingPath(filepath);
+		std::optional< std::filesystem::perms > keptPermissions;
 
-		if ( !filePutContents(temporaryPath, content) || !renameFile(temporaryPath, filepath) ) [[unlikely]]
+		if ( !prepareAsideFile(filepath, temporaryPath, keptPermissions) || !filePutContents(temporaryPath, content) || !finishAsideFile(temporaryPath, filepath, keptPermissions) ) [[unlikely]]
 		{
 			if ( fileExists(temporaryPath) )
 			{

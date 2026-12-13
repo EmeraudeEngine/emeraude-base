@@ -879,6 +879,89 @@ TEST(IOFileUtils, aWriteAsideReplacesWholeOrNotAtAll)
 	EXPECT_TRUE(captured.standardError.empty()) << captured.standardError;
 }
 
+namespace
+{
+	/* NOTE: 0604 is what no umask gives a new file (0664, 0644, 0600): a write that does not keep it is caught. */
+	constexpr auto UnusualPermissions{std::filesystem::perms::owner_read | std::filesystem::perms::owner_write | std::filesystem::perms::others_read};
+
+	/**
+	 * @brief Writes a file with the given permissions, then replaces it with filePutContentsAside().
+	 * @return The replaced file's permissions, or std::nullopt when a step failed (reported).
+	 */
+	std::optional< std::filesystem::perms >
+	permissionsAfterAWriteAside (const std::string & name, std::filesystem::perms permissions, std::string_view content)
+	{
+		std::error_code errorCode;
+		const auto directory = EmEn::Base::Testing::uniqueTemporaryPath(name);
+		const auto target = directory / "target.json";
+
+		if ( !std::filesystem::create_directories(directory, errorCode) || !EmEn::Base::IO::filePutContents(target, std::string_view{"{}"}) )
+		{
+			ADD_FAILURE() << "cannot create " << target;
+
+			return std::nullopt;
+		}
+
+		std::filesystem::permissions(target, permissions, std::filesystem::perm_options::replace, errorCode);
+
+		const auto written = !errorCode && EmEn::Base::IO::filePutContentsAside(target, content);
+		std::string read;
+		const auto readBack = written && EmEn::Base::IO::fileGetContents(target, read) && read == content;
+		const auto result = std::filesystem::status(target, errorCode).permissions() & std::filesystem::perms::mask;
+
+		std::filesystem::permissions(target, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace, errorCode);
+		std::filesystem::remove_all(directory, errorCode);
+
+		if ( !readBack )
+		{
+			ADD_FAILURE() << "the write aside failed or wrote other bytes";
+
+			return std::nullopt;
+		}
+
+		return result;
+	}
+}
+
+TEST(IOFileUtils, aWriteAsideKeepsTheReplacedFilePermissions)
+{
+	if constexpr ( EmEn::IsWindows )
+	{
+		GTEST_SKIP() << "Windows: a file's access is its inherited ACL; std::filesystem::permissions() only toggles the read-only attribute.";
+	}
+
+	const EmEn::Base::Testing::DiagnosticsCapture diagnosticsCapture;
+
+	EXPECT_EQ(permissionsAfterAWriteAside("emeraude_io_aside_0604", UnusualPermissions, "{\"secret\": 1}"), UnusualPermissions);
+}
+
+TEST(IOFileUtils, aWriteAsideReplacesAReadOnlyFileAndKeepsItReadOnly)
+{
+	if constexpr ( EmEn::IsWindows )
+	{
+		GTEST_SKIP() << "Windows: a file's access is its inherited ACL; std::filesystem::permissions() only toggles the read-only attribute.";
+	}
+
+	const EmEn::Base::Testing::DiagnosticsCapture diagnosticsCapture;
+
+	EXPECT_EQ(permissionsAfterAWriteAside("emeraude_io_aside_0400", std::filesystem::perms::owner_read, "read-only"), std::filesystem::perms::owner_read);
+}
+
+TEST(IOFileUtils, aWriteAsideCreatesANewFile)
+{
+	const EmEn::Base::Testing::DiagnosticsCapture diagnosticsCapture;
+
+	std::error_code errorCode;
+	const auto directory = EmEn::Base::Testing::uniqueTemporaryPath("emeraude_io_aside_new");
+	ASSERT_TRUE(std::filesystem::create_directories(directory, errorCode)) << errorCode.message();
+
+	const auto created = directory / "new.json";
+	EXPECT_TRUE(EmEn::Base::IO::filePutContentsAside(created, std::string_view{"new"}));
+	EXPECT_EQ(EmEn::Base::IO::filesize(created), 3U);
+
+	std::filesystem::remove_all(directory, errorCode);
+}
+
 TEST(IOFileUtils, aRefusedWriteKeepsTheExistingFile)
 {
 	EmEn::Base::Testing::DiagnosticsCapture diagnosticsCapture;

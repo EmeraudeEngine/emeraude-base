@@ -2335,3 +2335,20 @@ brackets there: strip them before parsing the address). Met 2026-12-12 in the en
 - **Fix**: an explicit constructor taking the member (`explicit AttributeListGuard (LPPROC_THREAD_ATTRIBUTE_LIST value)
   noexcept`). A non-copyable RAII guard always declares its constructor; never rely on aggregate init for it.
 - **Proof**: the Windows peer's Release and Debug builds (MSVC 14.44) of the follow-up commit.
+
+## IO — a write aside gave the replaced file the process's default permissions (2026-12-13, FIXED)
+
+- **Symptom**: the engine's MCP client installer merged an entry into the user's Claude Desktop configuration
+  through `IO::filePutContentsAside()`: the file was 0600 (its `.bak` copy still is), the new one 0664 — readable by
+  every local user, while such a file may hold the secrets of other MCP servers (their environment variables).
+- **Mechanism**: the content went to a NEW temporary sibling, created with the process's defaults (0666 minus the
+  umask), then renamed over the target: the rename replaces the file, its mode included.
+- **Fix** (owner decision 2026-12-13: in the base, for every caller): `IO::prepareAsideFile()` creates the temporary
+  file EMPTY, gives it the target's permissions (plus the owner's read and write, to fill it), and only then is it
+  written; `IO::finishAsideFile()` sets the exact permissions back before the rename. A new target keeps the defaults;
+  a target whose permissions cannot be read is refused. POSIX only: on Windows `std::filesystem::permissions()` only
+  toggles the read-only attribute, and a new file inherits its directory's ACL as the replaced one did.
+- **Trap met on the way**: `std::filesystem::status(path, ec)` of a MISSING path sets `ec` (ENOENT) under libstdc++
+  while answering `file_type::not_found`: test the type before the error code, or every new file is refused.
+- **Proof**: `IOFileUtils.aWriteAsideKeepsTheReplacedFilePermissions` (0604 kept, an owner-read-only 0400 file replaced
+  and kept 0400, a new file still written) failed on the former code (0664 both times) and passes.

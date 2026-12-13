@@ -35,6 +35,7 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <random>
 #include <string>
@@ -221,6 +222,83 @@ namespace EmEn::Base::IO
 		static std::atomic< uint64_t > counter{0};
 
 		return filepath.parent_path() / u8path(toU8String(filepath.filename()) + ".writing-" + processToken + "-" + std::to_string(counter.fetch_add(1, std::memory_order_relaxed)));
+	}
+
+	bool
+	prepareAsideFile (const std::filesystem::path & filepath, const std::filesystem::path & temporaryPath, std::optional< std::filesystem::perms > & keptPermissions) noexcept
+	{
+		keptPermissions.reset();
+
+		if constexpr ( IsWindows )
+		{
+			/* NOTE: std::filesystem::permissions() only toggles the read-only attribute there: the new file's access is
+			 * the ACL it inherits from its directory, as the replaced file's was. */
+			return true;
+		}
+		else
+		{
+			std::error_code errorCode;
+			const auto status = std::filesystem::status(systemPath(filepath), errorCode);
+
+			/* NOTE: a target that does not exist yet reports ENOENT in errorCode (libstdc++): a new file, not an error. */
+			if ( status.type() == std::filesystem::file_type::not_found )
+			{
+				return true;
+			}
+
+			if ( errorCode ) [[unlikely]]
+			{
+				Logging::error("IO", std::string{"IO::prepareAsideFile(), unable to read the permissions of "} + toU8String(filepath) + " (" + std::to_string(errorCode.value()) + ": " + systemErrorText(errorCode) + ")");
+
+				return false;
+			}
+
+			/* NOTE: a new file keeps the process's defaults; a target that is not a regular file is refused by the rename. */
+			if ( !std::filesystem::is_regular_file(status) )
+			{
+				return true;
+			}
+
+			const auto permissions = status.permissions() & std::filesystem::perms::mask;
+
+			if ( !filePutContents(temporaryPath, std::string_view{}) ) [[unlikely]]
+			{
+				return false;
+			}
+
+			std::filesystem::permissions(systemPath(temporaryPath), permissions | std::filesystem::perms::owner_read | std::filesystem::perms::owner_write, std::filesystem::perm_options::replace, errorCode);
+
+			if ( errorCode ) [[unlikely]]
+			{
+				Logging::error("IO", std::string{"IO::prepareAsideFile(), unable to set the permissions of "} + toU8String(temporaryPath) + " (" + std::to_string(errorCode.value()) + ": " + systemErrorText(errorCode) + ")");
+
+				return false;
+			}
+
+			keptPermissions = permissions;
+
+			return true;
+		}
+	}
+
+	bool
+	finishAsideFile (const std::filesystem::path & temporaryPath, const std::filesystem::path & filepath, const std::optional< std::filesystem::perms > & keptPermissions) noexcept
+	{
+		if ( keptPermissions.has_value() )
+		{
+			std::error_code errorCode;
+
+			std::filesystem::permissions(systemPath(temporaryPath), *keptPermissions, std::filesystem::perm_options::replace, errorCode);
+
+			if ( errorCode ) [[unlikely]]
+			{
+				Logging::error("IO", std::string{"IO::finishAsideFile(), unable to set the permissions of "} + toU8String(temporaryPath) + " (" + std::to_string(errorCode.value()) + ": " + systemErrorText(errorCode) + ")");
+
+				return false;
+			}
+		}
+
+		return renameFile(temporaryPath, filepath);
 	}
 
 	bool
