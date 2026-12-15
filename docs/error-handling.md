@@ -289,11 +289,12 @@ Tests: `BaseAny.*`, `Observer.*`.
 
 ## RTTI — the counterpart of the exceptions rule (owner goal, 2026-09-08)
 
-The cascade is meant to build without RTTI as it builds without exceptions: `EMERAUDE_DISABLE_RTTI` (`-fno-rtti` /
-`/GR-`). emeraude-base ALONE is RTTI-free since 2026-10-07 (accepted on the three OS: Linux `-fno-rtti` +
-`ASIO_NO_TYPEID`, macOS, Windows MSVC `/GR-` with no STL1003). The option's default stays `Off` until the engine
-(`rtti-removal`) and projet-alpha (`actor-trait-queries-without-rtti`) are RTTI-free too; flipping it is the last step
-of base's `rtti-free-observer-payload` item. New code never adds an RTTI dependency:
+The cascade builds without RTTI as it builds without exceptions: `EMERAUDE_DISABLE_RTTI` (`-fno-rtti` / `/GR-`) is
+`On` by default since 2026-12-15 (owner decision). emeraude-base alone was RTTI-free from 2026-10-07 (Linux `-fno-rtti` +
+`ASIO_NO_TYPEID`, macOS, Windows MSVC `/GR-` with no STL1003); the engine and its testbed followed on 2026-12-15, accepted
+on the three OS before the flip (the engine's `docs/cpp-conventions.md` § No Run-Time Type Information and its run
+`2026-12-15-multi-rtti-free-cascade-validation`). An existing build tree keeps its cached value; a consumer that needs
+RTTI somewhere: `docs/integration.md` § Options. New code never adds an RTTI dependency:
 
 | Forbidden | Why | What replaces it |
 |---|---|---|
@@ -304,7 +305,15 @@ of base's `rtti-free-observer-payload` item. New code never adds an RTTI depende
 | `std::function::target()` / `target_type()` | returns a `type_info` | keep the callable's identity beside it (a token, an id) instead of asking the wrapper |
 
 `std::function` itself, `std::variant`, `std::shared_ptr` (without `dynamic_pointer_cast`) and virtual functions need no
-RTTI. A prebuilt third-party archive compiled with RTTI stays linkable as long as no class of ours derives from one of its
+RTTI.
+
+⚠️ **UBSan's vptr check needs RTTI on both sides** (found the day of the flip, 2026-12-15): it reads the `type_info` of
+an object's vtable, so a TU compiled WITH RTTI (googletest, fetched with its own flags; a consumer's file that keeps
+`-frtti` for a third-party header) reported "member call on address … which does not point to an object of type
+'TestFactoryBase' … invalid vptr" on every polymorphic object an RTTI-free TU built — the base suite under ASan / UBSan
+failed at test discovery. A false positive: the base adds `-fno-sanitize=vptr` to its UBSan options when
+`EMERAUDE_DISABLE_RTTI` is `On` (owner decision; the RTTI-free TUs had no vptr check anyway). Proof: the base suite
+under ASan / UBSan 2947 / 2947 and under TSan 2944 / 2944 without RTTI, 0 report. A prebuilt third-party archive compiled with RTTI stays linkable as long as no class of ours derives from one of its
 polymorphic classes.
 
 ## JSON: the checked FastJSON reads, never jsoncpp's as*() (2026-09-30)

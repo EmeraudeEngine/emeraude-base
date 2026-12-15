@@ -50,7 +50,7 @@ endif ()
 
 # Idealist by default, relaxable: warnings-as-errors ON unless explicitly disabled.
 option(EMERAUDE_DISABLE_EXCEPTIONS "Disable C++ exceptions (Default On)." On)
-option(EMERAUDE_DISABLE_RTTI "Disable RTTI (Default Off)." Off)
+option(EMERAUDE_DISABLE_RTTI "Disable RTTI (Default On)." On)
 option(EMERAUDE_DISABLE_PARANOID_COMPILATION "Disable the paranoid compilation: the full warning set and warnings-as-errors (Default Off)." Off)
 option(EMERAUDE_ENABLE_FP_OPTIMIZATION "Enable fast (non-strict) floating-point (Default Off)." Off)
 option(EMERAUDE_ENABLE_AGGRESSIVE_OPTIMIZATION "Raise the Release optimisation one notch: -O3 instead of -O2 (GCC/Clang), /Ob3 instead of /Ob2 (MSVC) (Default Off)." Off)
@@ -379,6 +379,14 @@ else ()
 			list(APPEND _emeraudeSanitizerList float-cast-overflow)
 		endif ()
 		list(APPEND _emeraudeSanitizerCompileOptions -fno-sanitize-recover=all)
+
+		# The vptr check reads the type_info of an object's vtable: it needs RTTI on BOTH sides. Without RTTI (the
+		# default since 2026-12-15), a TU compiled with RTTI (googletest, a consumer's file that keeps -frtti for a
+		# third-party header) reports "invalid vptr" on every polymorphic object an RTTI-free TU built: a false positive.
+		# The RTTI-free TUs have no vptr check anyway (owner decision, 2026-12-15).
+		if ( EMERAUDE_DISABLE_RTTI )
+			list(APPEND _emeraudeSanitizerCompileOptions -fno-sanitize=vptr)
+		endif ()
 		message(STATUS "[EmeraudeBase] UndefinedBehaviorSanitizer ENABLED (the first report aborts).")
 	endif ()
 
