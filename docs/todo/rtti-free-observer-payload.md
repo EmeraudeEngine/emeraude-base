@@ -43,6 +43,14 @@ Base alone without RTTI ACCEPTED on three OS (2026-10-07, base `92ab1fd`): Linux
 - Done 2026-11-06: `docs/error-handling.md` § RTTI (the forbidden constructs and what replaces each) and the option-B
   sentence moved to § The Observer payload. What remains is ONLY the flip above.
 
+## ⚠️ Before the flip: the consumers that compile with the base's options (2026-12-15)
+
+A consumer that passes `${EMERAUDE_COMPILE_OPTIONS}` to its OWN targets gets `-fno-rtti` / `/GR-` with the flip, and
+every `dynamic_cast` / `typeid` of its own code stops compiling (MSVC: C4541 under `/WX`). A downstream application
+does exactly that (two `dynamic_pointer_cast` in its own code, found 2026-12-15); its adaptation is prepared on a
+branch of its own. Flip the default only once each such consumer is ready, or has pinned
+`EMERAUDE_DISABLE_RTTI=Off` on purpose; say so in `docs/integration.md` with the flip.
+
 ## References
 
 - Engine item: `emeraude-engine/docs/todo/rtti-removal.md` (consumer of this payload type).

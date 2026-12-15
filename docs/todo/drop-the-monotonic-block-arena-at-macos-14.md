@@ -1,7 +1,7 @@
 ---
 id: drop-the-monotonic-block-arena-at-macos-14
 title: Drop MonotonicBlockArena once every supported macOS has std::pmr (14.0)
-status: blocked
+status: parked
 priority: unranked
 scope: src/MonotonicArena.hpp, src/Testing/test_MonotonicArena.cpp, CMakeLists.txt (APP_OSX_DEPLOYMENT_TARGET)
 opened: 2026-11-24
@@ -19,6 +19,12 @@ platform floor.
 
 Blocked by an external condition, not by another item: the base's default deployment target is 13.0 (`CMakeLists.txt`),
 and its consumers target 13.0 too (2026-11-24) — the floor CEF 156 imposes on the applications that embed it.
+
+## Parked (owner decision, 2026-12-15)
+
+The cascade stays at a macOS 13.0 floor: macOS 13 (Ventura) stays supported, and the fallback costs one allocator
+and its test. Asked during the December 2026 consolidation campaign, when raising every deployment target to 14.0
+was the only way to close this item. Re-open it when the floor moves to 14.0 for another reason.
 
 ## What remains
 
