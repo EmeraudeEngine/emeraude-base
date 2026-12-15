@@ -316,6 +316,21 @@ failed at test discovery. A false positive: the base adds `-fno-sanitize=vptr` t
 under ASan / UBSan 2947 / 2947 and under TSan 2944 / 2944 without RTTI, 0 report. A prebuilt third-party archive compiled with RTTI stays linkable as long as no class of ours derives from one of its
 polymorphic classes.
 
+⚠️ **A library built WITH RTTI, used from an RTTI-free file: the file must not instantiate its polymorphic class
+templates** (a downstream application's Windows CI, 2026-12-15, the day of the flip; Linux and macOS passed). A file
+compiled `/GR-` (`-fno-rtti`) that instantiates a polymorphic class template of such a library (Crypto++'s
+`AlgorithmParametersTemplate< ConstByteArrayParameter >`, instantiated by building a `StreamTransformationFilter`'s
+parameters) emits that template's vtable WITHOUT its RTTI data, as a COMDAT. When the linker keeps that copy, the
+library's own `dynamic_cast` (or `typeid(*object)`) on the object finds no RTTI. MSVC does not return `nullptr` there:
+`__RTDynamicCast` THROWS `std::__non_rtti_object` ("Access violation - no RTTI data!"), which in a `noexcept` function
+or a binary without a handler ends in `terminate()` → `abort()`, exit `0xC0000409` (STATUS_STACK_BUFFER_OVERRUN, the
+`__fastfail` code). GCC / Clang write a null type_info slot in the same case, the same defect without the throw.
+Compiling is no proof: `/GR-` accepts the `typeid` of a STATIC type, and the program links. Fix: such a file takes RTTI
+back per file (`/GR` on MSVC, `-frtti` on GCC / Clang, `docs/integration.md` § Options), or the whole consumer pins
+`EMERAUDE_DISABLE_RTTI=Off`. Proof (MSVC Release, three passes on the same heads): RTTI-free → the crash on every run;
+RTTI-free but `/GR` on the files that use the library → 7 / 7, no crash (that subset only); RTTI on for the whole
+application → 7 / 7 and the full integration suite 822 / 822.
+
 ## JSON: the checked FastJSON reads, never jsoncpp's as*() (2026-09-30)
 
 jsoncpp's LIBRARY is built with exceptions: `asUInt()` on `-1`, `asInt()` on `1e20`, `asFloat()` on a string,
