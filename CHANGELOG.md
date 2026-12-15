@@ -1,6 +1,9 @@
 # Development History Log
 
 ## Unreleased
+
+## Version 1.7.0 (2026-12-15)
+- **A write aside keeps the replaced file's permissions (fix).** `filePutContentsAside()` renamed a temporary file created with the default mode over the target: a `0600` file came back `0664`. The temporary file now takes the target's permissions before it is filled and again before the rename (POSIX; Windows keeps the inherited ACL). A new target keeps the defaults.
 - **RTTI is off by default (`EMERAUDE_DISABLE_RTTI` = `On`).** The base, the engine and its testbed build and run without RTTI on Linux, macOS and Windows (the engine's RTTI removal, 2026-12-15). A consumer that passes `EMERAUDE_COMPILE_OPTIONS` to its own targets now compiles them with `-fno-rtti` / `/GR-`: it pins `-DEMERAUDE_DISABLE_RTTI=Off`, or gives a per-file `-frtti` to a file whose third-party header needs RTTI. An existing build tree keeps its cached value until reconfigured with `-U EMERAUDE_DISABLE_RTTI`. `docs/integration.md` § Options.
 - **Secure random bytes for secrets (new).** `Network::fillSecureRandom()` and `Network::secureRandomHex()` (`Network/SecureRandom.hpp`) draw from LibreSSL's `RAND_bytes()`, thread-safe: a bearer token, a nonce. `Randomizer` and `PortableRandom` stay for reproducible draws, never for a secret. Source-tree doc 24 § Secure random bytes.
 - **`HTTPServer` can fall back to a free port (new).** `HTTPServerOptions::fallbackToEphemeralPort`: when the configured port is in use (or access denied, as Windows reports a port held exclusively), the server listens on a port the system chooses, with a warning, and `port()` gives it. Off by default.
