@@ -554,6 +554,7 @@ elseif ( APPLE )
 		$<$<CONFIG:Debug>:-fno-omit-frame-pointer>									# Keep frame pointer for better stack traces
 		$<$<CONFIG:Release>:$<IF:$<BOOL:${EMERAUDE_ENABLE_AGGRESSIVE_OPTIMIZATION}>,-O3,-O2>> # Optimize for speed (-O3 adds vectorisation and loop unrolling, at the cost of code size)
 		$<$<CONFIG:Release>:$<IF:$<BOOL:${EMERAUDE_ENABLE_FP_OPTIMIZATION}>,-ffast-math,-fno-fast-math>> # Enable fast floating-point optimizations # FIXME: This flag makes unit tests fail.
+		$<$<NOT:$<BOOL:${EMERAUDE_ENABLE_FP_OPTIMIZATION}>>:-ffp-contract=off>				# Never fuse a * b + c into one FMA: arm64 has FMA, baseline x86-64 has none, so a fused build drifts from the other OS (owner, 2026-12-17; docs/integration.md)
 		$<$<CONFIG:Release>:-fdata-sections>										# Place each data item in its own section
 		$<$<CONFIG:Release>:-ffunction-sections>									# Place each function in its own section
 		$<$<CONFIG:Release>:-fstack-protector-strong>								# Stack buffer overflow protection
@@ -579,6 +580,7 @@ elseif ( UNIX )
 		$<$<CONFIG:Debug>:-fno-omit-frame-pointer> 									# Keep frame pointer for better stack traces
 		$<$<CONFIG:Release>:$<IF:$<BOOL:${EMERAUDE_ENABLE_AGGRESSIVE_OPTIMIZATION}>,-O3,-O2>> # Optimize for speed (-O3 adds vectorisation and loop unrolling, at the cost of code size)
 		$<$<CONFIG:Release>:$<IF:$<BOOL:${EMERAUDE_ENABLE_FP_OPTIMIZATION}>,-ffast-math,-fno-fast-math>> # Enable fast floating-point optimizations # FIXME: This flag makes unit tests fail.
+		$<$<NOT:$<BOOL:${EMERAUDE_ENABLE_FP_OPTIMIZATION}>>:-ffp-contract=off>				# Never fuse a * b + c into one FMA: arm64 has FMA, baseline x86-64 has none, so a fused build drifts from the other OS (owner, 2026-12-17; docs/integration.md)
 		$<$<CONFIG:Release>:-fdata-sections> 										# Place each data item in its own section
 		$<$<CONFIG:Release>:-ffunction-sections> 									# Place each function in its own section
 		$<$<CONFIG:Release>:-fstack-protector-strong> 								# Stack buffer overflow protection

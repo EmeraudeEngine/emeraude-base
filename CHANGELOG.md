@@ -1,6 +1,7 @@
 # Development History Log
 
 ## Unreleased
+- **No floating-point contraction (`-ffp-contract=off`).** GCC and Clang no longer fuse `a * b + c` into one fused multiply-add in the cascade (Linux and macOS branches of `EMERAUDE_COMPILE_OPTIONS`; not under `EMERAUDE_ENABLE_FP_OPTIMIZATION`). arm64 has FMA and fused by default, baseline x86-64 has none: an arm64 build drifted from the others. Measured: the engine's physics bench differs from x86-64 on 13 stations instead of 42 on an Apple M6, at no measurable CPU cost; x86-64 is unchanged to the bit. A consumer passing `${EMERAUDE_COMPILE_OPTIONS}` gets it too.
 - **Contacts against a half-space (new).** `computeHalfSpaceContactManifold()` (`Math/Space3D/Contacts/HalfSpace.hpp`): a sphere (one point), a capsule (one point per touching end) or an oriented box (its four deepest corners) against a solid bounded by a plane, normal from the shape to the half-space like every contact generator. A half-space has no back side: a shape whose centre crossed the plane is still pushed back. Used by the engine for the walls of a scene's world box. Source-tree doc 17 § Half-spaces.
 
 ## Version 1.7.0 (2026-12-15)
