@@ -106,6 +106,7 @@
 #include "Math/Base.hpp"
 #include "Math/BezierCurve.hpp"
 #include "Math/CartesianFrame.hpp"
+#include "Math/CorrectlyRounded.hpp"
 #include "Math/CurveShape.hpp"
 #include "Math/CurveTessellation.hpp"
 #include "Math/DeterminantAverage.hpp"

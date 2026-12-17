@@ -1741,27 +1741,27 @@ namespace EmEn::Base::Math
 			rotationX (precision_t radian) noexcept
 				requires ((dim_t == 3 || dim_t == 4) && std::floating_point< precision_t >)
 			{
-				const auto sine = std::sin(radian);
-				const auto cosine = std::cos(radian);
+				const auto sinAngle = sine(radian);
+				const auto cosAngle = cosine(radian);
 
 				Matrix matrix;
 
 				if constexpr ( dim_t == 3 )
 				{
-					matrix[M3x3Col1Row1] = cosine;
-					matrix[M3x3Col1Row2] = sine;
+					matrix[M3x3Col1Row1] = cosAngle;
+					matrix[M3x3Col1Row2] = sinAngle;
 
-					matrix[M3x3Col2Row1] = -sine;
-					matrix[M3x3Col2Row2] = cosine;
+					matrix[M3x3Col2Row1] = -sinAngle;
+					matrix[M3x3Col2Row2] = cosAngle;
 				}
 
 				if constexpr ( dim_t == 4 )
 				{
-					matrix[M4x4Col1Row1] = cosine;
-					matrix[M4x4Col1Row2] = sine;
+					matrix[M4x4Col1Row1] = cosAngle;
+					matrix[M4x4Col1Row2] = sinAngle;
 
-					matrix[M4x4Col2Row1] = -sine;
-					matrix[M4x4Col2Row2] = cosine;
+					matrix[M4x4Col2Row1] = -sinAngle;
+					matrix[M4x4Col2Row2] = cosAngle;
 				}
 
 				return matrix;
@@ -1785,27 +1785,27 @@ namespace EmEn::Base::Math
 			rotationY (precision_t radian) noexcept
 				requires ((dim_t == 3 || dim_t == 4) && std::floating_point< precision_t >)
 			{
-				const auto sine = std::sin(radian);
-				const auto cosine = std::cos(radian);
+				const auto sinAngle = sine(radian);
+				const auto cosAngle = cosine(radian);
 
 				Matrix matrix;
 
 				if constexpr ( dim_t == 3 )
 				{
-					matrix[M3x3Col0Row0] = cosine;
-					matrix[M3x3Col0Row2] = -sine;
+					matrix[M3x3Col0Row0] = cosAngle;
+					matrix[M3x3Col0Row2] = -sinAngle;
 
-					matrix[M3x3Col2Row0] = sine;
-					matrix[M3x3Col2Row2] = cosine;
+					matrix[M3x3Col2Row0] = sinAngle;
+					matrix[M3x3Col2Row2] = cosAngle;
 				}
 
 				if constexpr ( dim_t == 4 )
 				{
-					matrix[M4x4Col0Row0] = cosine;
-					matrix[M4x4Col0Row2] = -sine;
+					matrix[M4x4Col0Row0] = cosAngle;
+					matrix[M4x4Col0Row2] = -sinAngle;
 
-					matrix[M4x4Col2Row0] = sine;
-					matrix[M4x4Col2Row2] = cosine;
+					matrix[M4x4Col2Row0] = sinAngle;
+					matrix[M4x4Col2Row2] = cosAngle;
 				}
 
 				return matrix;
@@ -1829,42 +1829,42 @@ namespace EmEn::Base::Math
 			rotationZ (precision_t radian) noexcept
 				requires ((dim_t == 2 || dim_t == 3 || dim_t == 4) && std::floating_point< precision_t >)
 			{
-				const auto sine = std::sin(radian);
-				const auto cosine = std::cos(radian);
+				const auto sinAngle = sine(radian);
+				const auto cosAngle = cosine(radian);
 
 				Matrix matrix;
 
 				if constexpr ( dim_t == 2 )
 				{
 					/* First column */
-					matrix[M2x2Col0Row0] = cosine;
-					matrix[M2x2Col0Row1] = sine;
+					matrix[M2x2Col0Row0] = cosAngle;
+					matrix[M2x2Col0Row1] = sinAngle;
 
 					/* Second column */
-					matrix[M2x2Col1Row0] = -sine;
-					matrix[M2x2Col1Row1] = cosine;
+					matrix[M2x2Col1Row0] = -sinAngle;
+					matrix[M2x2Col1Row1] = cosAngle;
 				}
 
 				if constexpr ( dim_t == 3 )
 				{
 					/* First column */
-					matrix[M3x3Col0Row0] = cosine;
-					matrix[M3x3Col0Row1] = sine;
+					matrix[M3x3Col0Row0] = cosAngle;
+					matrix[M3x3Col0Row1] = sinAngle;
 
 					/* Second column */
-					matrix[M3x3Col1Row0] = -sine;
-					matrix[M3x3Col1Row1] = cosine;
+					matrix[M3x3Col1Row0] = -sinAngle;
+					matrix[M3x3Col1Row1] = cosAngle;
 				}
 
 				if constexpr ( dim_t == 4 )
 				{
 					/* First column */
-					matrix[M4x4Col0Row0] = cosine;
-					matrix[M4x4Col0Row1] = sine;
+					matrix[M4x4Col0Row0] = cosAngle;
+					matrix[M4x4Col0Row1] = sinAngle;
 
 					/* Second column */
-					matrix[M4x4Col1Row0] = -sine;
-					matrix[M4x4Col1Row1] = cosine;
+					matrix[M4x4Col1Row0] = -sinAngle;
+					matrix[M4x4Col1Row1] = cosAngle;
 				}
 
 				return matrix;
@@ -1886,38 +1886,38 @@ namespace EmEn::Base::Math
 			{
 				Matrix matrix;
 
-				const auto sine = std::sin(radian);
-				const auto cosine = std::cos(radian);
-				const auto arcCosine = static_cast< precision_t >(1) - cosine;
+				const auto sinAngle = sine(radian);
+				const auto cosAngle = cosine(radian);
+				const auto arcCosine = static_cast< precision_t >(1) - cosAngle;
 
 				if constexpr ( dim_t == 3 )
 				{
-					matrix[M3x3Col0Row0] = x * x * arcCosine + cosine;
-					matrix[M3x3Col1Row0] = y * x * arcCosine - z * sine;
-					matrix[M3x3Col2Row0] = z * x * arcCosine + y * sine;
+					matrix[M3x3Col0Row0] = (x * x * arcCosine) + cosAngle;
+					matrix[M3x3Col1Row0] = (y * x * arcCosine) - (z * sinAngle);
+					matrix[M3x3Col2Row0] = (z * x * arcCosine) + (y * sinAngle);
 
-					matrix[M3x3Col0Row1] = x * y * arcCosine + z * sine;
-					matrix[M3x3Col1Row1] = y * y * arcCosine + cosine;
-					matrix[M3x3Col2Row1] = z * y * arcCosine - x * sine;
+					matrix[M3x3Col0Row1] = (x * y * arcCosine) + (z * sinAngle);
+					matrix[M3x3Col1Row1] = (y * y * arcCosine) + cosAngle;
+					matrix[M3x3Col2Row1] = (z * y * arcCosine) - (x * sinAngle);
 
-					matrix[M3x3Col0Row2] = x * z * arcCosine - y * sine;
-					matrix[M3x3Col1Row2] = y * z * arcCosine + x * sine;
-					matrix[M3x3Col2Row2] = z * z * arcCosine + cosine;
+					matrix[M3x3Col0Row2] = (x * z * arcCosine) - (y * sinAngle);
+					matrix[M3x3Col1Row2] = (y * z * arcCosine) + (x * sinAngle);
+					matrix[M3x3Col2Row2] = (z * z * arcCosine) + cosAngle;
 				}
 
 				if constexpr ( dim_t == 4 )
 				{
-					matrix[M4x4Col0Row0] = x * x * arcCosine + cosine;
-					matrix[M4x4Col1Row0] = y * x * arcCosine - z * sine;
-					matrix[M4x4Col2Row0] = z * x * arcCosine + y * sine;
+					matrix[M4x4Col0Row0] = (x * x * arcCosine) + cosAngle;
+					matrix[M4x4Col1Row0] = (y * x * arcCosine) - (z * sinAngle);
+					matrix[M4x4Col2Row0] = (z * x * arcCosine) + (y * sinAngle);
 
-					matrix[M4x4Col0Row1] = x * y * arcCosine + z * sine;
-					matrix[M4x4Col1Row1] = y * y * arcCosine + cosine;
-					matrix[M4x4Col2Row1] = z * y * arcCosine - x * sine;
+					matrix[M4x4Col0Row1] = (x * y * arcCosine) + (z * sinAngle);
+					matrix[M4x4Col1Row1] = (y * y * arcCosine) + cosAngle;
+					matrix[M4x4Col2Row1] = (z * y * arcCosine) - (x * sinAngle);
 
-					matrix[M4x4Col0Row2] = x * z * arcCosine - y * sine;
-					matrix[M4x4Col1Row2] = y * z * arcCosine + x * sine;
-					matrix[M4x4Col2Row2] = z * z * arcCosine + cosine;
+					matrix[M4x4Col0Row2] = (x * z * arcCosine) - (y * sinAngle);
+					matrix[M4x4Col1Row2] = (y * z * arcCosine) + (x * sinAngle);
+					matrix[M4x4Col2Row2] = (z * z * arcCosine) + cosAngle;
 				}
 
 				return matrix;

@@ -642,16 +642,16 @@ namespace EmEn::Base::Math
 			setFromEulerAngles (precision_t x, precision_t y, precision_t z)
 			{
 				auto angle = x * Half;
-				const auto sr = std::sin(angle);
-				const auto cr = std::cos(angle);
+				const auto sr = sine(angle);
+				const auto cr = cosine(angle);
 
 				angle = y * Half;
-				const auto sp = std::sin(angle);
-				const auto cp = std::cos(angle);
+				const auto sp = sine(angle);
+				const auto cp = cosine(angle);
 
 				angle = z * Half;
-				const auto sy = std::sin(angle);
-				const auto cy = std::cos(angle);
+				const auto sy = sine(angle);
+				const auto cy = cosine(angle);
 
 				const auto cpcy = cp * cy;
 				const auto spcy = sp * cy;
@@ -1042,12 +1042,12 @@ namespace EmEn::Base::Math
 			fromAngleAxis (precision_t angle, const Vector< 3, precision_t > & axis)
 			{
 				const auto halfAngle = Half * angle;
-				const auto sin = static_cast< precision_t >(std::sin(halfAngle));
+				const auto sinHalfAngle = sine(halfAngle);
 
-				m_data[W] = static_cast< precision_t >(std::cos(halfAngle));
-				m_data[X] = sin * axis[X];
-				m_data[Y] = sin * axis[Y];
-				m_data[Z] = sin * axis[Z];
+				m_data[W] = cosine(halfAngle);
+				m_data[X] = sinHalfAngle * axis[X];
+				m_data[Y] = sinHalfAngle * axis[Y];
+				m_data[Z] = sinHalfAngle * axis[Z];
 
 				return *this;
 			}
@@ -1077,7 +1077,7 @@ namespace EmEn::Base::Math
 				 * acos(1) = 0 — a rotation of 1e-5 rad read back as 0 (the physics step lost its small rotations while its
 				 * angular velocity kept growing, a creeping stack, 2026-10-01). atan2 keeps the angle from the vector part,
 				 * exact for small angles, the same for large ones, and needs no clamp. */
-				angle = Two * static_cast< precision_t >(std::atan2(sinHalfAngle, m_data[W]));
+				angle = Two * arcTangent2(sinHalfAngle, m_data[W]);
 
 				if ( Utility::isZero(sinHalfAngle) )
 				{
@@ -1216,14 +1216,14 @@ namespace EmEn::Base::Math
 					 * sine and the cosine back (-Wfloat-conversion; MSVC C4244 under /WX), the first time a float
 					 * instantiation existed (RigidBody::integrateOrientation(), physics overhaul P1). */
 					const precision_t halfTheta = theta * static_cast< precision_t >(0.5);
-					const precision_t s = std::sin(halfTheta);
+					const precision_t s = sine(halfTheta);
 
 					Vector< 3, precision_t > tmp(scaledAxis * (s / theta));
 
 					m_data[0] = tmp[X];
 					m_data[1] = tmp[Y];
 					m_data[2] = tmp[Z];
-					m_data[3] = std::cos(halfTheta);
+					m_data[3] = cosine(halfTheta);
 				}
 				else
 				{

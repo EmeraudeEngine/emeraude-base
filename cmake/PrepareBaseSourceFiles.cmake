@@ -150,6 +150,7 @@ set(EMERAUDE_BASE_TEST_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_MathBezierCurve.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_MathBSpline.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_MathCartesianFrame.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_MathCorrectlyRounded.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_MathMatrix.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_MathOrientedCuboid.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_MathPiecewiseLinear.cpp

@@ -37,6 +37,7 @@ policy.
 | Supported image formats (PixelFactory) | [`docs/agents/10-6b-pixelfactory-supported-image-formats.md`](docs/agents/10-6b-pixelfactory-supported-image-formats.md) |
 | Pitfalls | [`docs/caution-points.md`](docs/caution-points.md) (search it, do not read it whole) |
 | clang-tidy and cppcheck results and on-purpose findings (zero NEW finding per change) | [`docs/static-analysis-ledger.md`](docs/static-analysis-ledger.md) |
+| Measurement and validation runs of this library's code, one file each (build, hardware, compiler, heads, raw numbers; frozen once written) | [`docs/rundb/README.md`](docs/rundb/README.md) |
 
 ## The former content of this file (`docs/agents/`)
 

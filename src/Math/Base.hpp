@@ -38,6 +38,11 @@
 #include <type_traits>
 #include <vector>
 
+/* Local inclusions. */
+#ifdef EMERAUDE_PORTABLE_FLOATING_POINT
+#include "CorrectlyRounded.hpp"
+#endif
+
 #define OPTIMIZED
 
 namespace EmEn::Base::Math
@@ -324,6 +329,131 @@ namespace EmEn::Base::Math
 
 		/* Inside -360 and +360 */
 		return radian;
+	}
+
+	/**
+	 * @brief The sine of an angle in radian.
+	 * @note With EMERAUDE_PORTABLE_FLOATING_POINT (docs/integration.md) a float goes to the correctly rounded function of
+	 * Math/CorrectlyRounded.hpp: the same bits on every platform, where the C libraries differ (glibc, Apple, MSVC). A
+	 * double, and a build without the option, go to the standard library. Use it where the result must be the same on
+	 * every OS (the physics step, the rotations it builds).
+	 * @tparam number_t The type of floating point number.
+	 * @param radian The angle in radian.
+	 * @return number_t
+	 */
+	template< typename number_t >
+	[[nodiscard]]
+	inline
+	number_t
+	sine (number_t radian) noexcept
+		requires (std::is_floating_point_v< number_t >)
+	{
+#ifdef EMERAUDE_PORTABLE_FLOATING_POINT
+		if constexpr ( std::is_same_v< number_t, float > )
+		{
+			return CorrectlyRounded::sin(radian);
+		}
+		else
+		{
+			return std::sin(radian);
+		}
+#else
+		return std::sin(radian);
+#endif
+	}
+
+	/**
+	 * @brief The cosine of an angle in radian.
+	 * @note With EMERAUDE_PORTABLE_FLOATING_POINT (docs/integration.md) a float goes to the correctly rounded function of
+	 * Math/CorrectlyRounded.hpp: the same bits on every platform, where the C libraries differ (glibc, Apple, MSVC). A
+	 * double, and a build without the option, go to the standard library. Use it where the result must be the same on
+	 * every OS (the physics step, the rotations it builds).
+	 * @tparam number_t The type of floating point number.
+	 * @param radian The angle in radian.
+	 * @return number_t
+	 */
+	template< typename number_t >
+	[[nodiscard]]
+	inline
+	number_t
+	cosine (number_t radian) noexcept
+		requires (std::is_floating_point_v< number_t >)
+	{
+#ifdef EMERAUDE_PORTABLE_FLOATING_POINT
+		if constexpr ( std::is_same_v< number_t, float > )
+		{
+			return CorrectlyRounded::cos(radian);
+		}
+		else
+		{
+			return std::cos(radian);
+		}
+#else
+		return std::cos(radian);
+#endif
+	}
+
+	/**
+	 * @brief The tangent of an angle in radian.
+	 * @note With EMERAUDE_PORTABLE_FLOATING_POINT (docs/integration.md) a float goes to the correctly rounded function of
+	 * Math/CorrectlyRounded.hpp: the same bits on every platform, where the C libraries differ (glibc, Apple, MSVC). A
+	 * double, and a build without the option, go to the standard library. Use it where the result must be the same on
+	 * every OS (the physics step, the rotations it builds).
+	 * @tparam number_t The type of floating point number.
+	 * @param radian The angle in radian.
+	 * @return number_t
+	 */
+	template< typename number_t >
+	[[nodiscard]]
+	inline
+	number_t
+	tangent (number_t radian) noexcept
+		requires (std::is_floating_point_v< number_t >)
+	{
+#ifdef EMERAUDE_PORTABLE_FLOATING_POINT
+		if constexpr ( std::is_same_v< number_t, float > )
+		{
+			return CorrectlyRounded::tan(radian);
+		}
+		else
+		{
+			return std::tan(radian);
+		}
+#else
+		return std::tan(radian);
+#endif
+	}
+
+	/**
+	 * @brief The angle in radian of the point (x, y), in [-π, π]: atan2(y, x).
+	 * @note With EMERAUDE_PORTABLE_FLOATING_POINT (docs/integration.md) a float goes to the correctly rounded function of
+	 * Math/CorrectlyRounded.hpp: the same bits on every platform, where the C libraries differ (glibc, Apple, MSVC). A
+	 * double, and a build without the option, go to the standard library. Use it where the result must be the same on
+	 * every OS (the physics step, the rotations it builds).
+	 * @tparam number_t The type of floating point number.
+	 * @param y The ordinate.
+	 * @param x The abscissa.
+	 * @return number_t
+	 */
+	template< typename number_t >
+	[[nodiscard]]
+	inline
+	number_t
+	arcTangent2 (number_t y, number_t x) noexcept
+		requires (std::is_floating_point_v< number_t >)
+	{
+#ifdef EMERAUDE_PORTABLE_FLOATING_POINT
+		if constexpr ( std::is_same_v< number_t, float > )
+		{
+			return CorrectlyRounded::atan2(y, x);
+		}
+		else
+		{
+			return std::atan2(y, x);
+		}
+#else
+		return std::atan2(y, x);
+#endif
 	}
 
 	/**
