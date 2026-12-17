@@ -50,6 +50,7 @@
 #include "Math/Space3D/Contacts/CapsuleBox.hpp"
 #include "Math/Space3D/Contacts/CapsuleTriangle.hpp"
 #include "Math/Space3D/Contacts/ContactManifold.hpp"
+#include "Math/Space3D/Contacts/HalfSpace.hpp"
 #include "Math/Space3D/Contacts/RoundShapes.hpp"
 #include "Math/Space3D/Contacts/SphereBox.hpp"
 #include "Math/Space3D/Contacts/SphereTriangle.hpp"
@@ -1476,4 +1477,105 @@ TEST(MathSpace3DContacts, DISABLED_BoxBoxManifoldCost)
 
 	EXPECT_GT(unrotatedPoints, 0U);
 	EXPECT_GT(turnedPoints, 0U);
+}
+
+/* Half-spaces (the walls of a scene's world box). The first one is the solid X < 2: its normal (+X) points out of the
+ * solid, into the free side, and its offset is 2. */
+TEST(MathSpace3DContacts, sphereHalfSpaceTouchesAndSeparates)
+{
+	const Vec3 normal{1.0F, 0.0F, 0.0F};
+	constexpr float Offset{2.0F};
+	ContactManifold< float > manifold;
+
+	/* 0.25 m into the plane X = 2. */
+	ASSERT_TRUE(computeHalfSpaceContactManifold(Sphere< float >{0.5F, Vec3{2.25F, 1.0F, -3.0F}}, normal, Offset, manifold));
+	expectWellFormed(manifold);
+	ASSERT_EQ(manifold.points().size(), 1U);
+	EXPECT_NEAR(manifold.normal()[X], -1.0F, Tolerance);
+	EXPECT_NEAR(manifold.points()[0].depth(), 0.25F, Tolerance);
+	/* Halfway between the deepest point (X = 1.75) and the plane (X = 2). */
+	EXPECT_NEAR(manifold.points()[0].position()[X], 1.875F, Tolerance);
+	EXPECT_NEAR(manifold.points()[0].position()[Y], 1.0F, Tolerance);
+	EXPECT_NEAR(manifold.points()[0].position()[Z], -3.0F, Tolerance);
+
+	/* Clear of the plane: no contact, and the manifold is cleared. */
+	EXPECT_FALSE(computeHalfSpaceContactManifold(Sphere< float >{0.5F, Vec3{2.6F, 0.0F, 0.0F}}, normal, Offset, manifold));
+	EXPECT_TRUE(manifold.empty());
+}
+
+/* Unlike a triangle, a half-space has no back side: a centre that crossed the plane is still pushed to the free side. */
+TEST(MathSpace3DContacts, sphereHalfSpacePushesACrossedCentreBack)
+{
+	const Vec3 normal{0.0F, 0.0F, -1.0F};
+	ContactManifold< float > manifold;
+
+	/* The solid Z > 128 (free side -Z, offset -128); the centre is 0.3 m inside it. */
+	ASSERT_TRUE(computeHalfSpaceContactManifold(Sphere< float >{0.5F, Vec3{0.0F, 0.0F, 128.3F}}, normal, -128.0F, manifold));
+	expectWellFormed(manifold);
+	EXPECT_NEAR(manifold.normal()[Z], 1.0F, Tolerance);
+	EXPECT_NEAR(manifold.points()[0].depth(), 0.8F, Tolerance);
+}
+
+TEST(MathSpace3DContacts, capsuleHalfSpaceGivesOnePointPerTouchingEnd)
+{
+	const Vec3 up{0.0F, 1.0F, 0.0F};
+	ContactManifold< float > manifold;
+
+	/* Lying on the floor Y = 0: both ends touch. */
+	ASSERT_TRUE(computeHalfSpaceContactManifold(Capsule< float >{Vec3{-1.0F, 0.4F, 0.0F}, Vec3{1.0F, 0.4F, 0.0F}, 0.5F}, up, 0.0F, manifold));
+	expectWellFormed(manifold);
+	EXPECT_EQ(sortedFeatureIds(manifold), (std::vector< uint32_t >{0U, 1U}));
+	EXPECT_NEAR(manifold.normal()[Y], -1.0F, Tolerance);
+
+	for ( const auto & point : manifold.points() )
+	{
+		EXPECT_NEAR(point.depth(), 0.1F, Tolerance);
+	}
+
+	/* Standing: only the lower end touches. */
+	ASSERT_TRUE(computeHalfSpaceContactManifold(Capsule< float >{Vec3{0.0F, 0.45F, 0.0F}, Vec3{0.0F, 2.0F, 0.0F}, 0.5F}, up, 0.0F, manifold));
+	ASSERT_EQ(manifold.points().size(), 1U);
+	EXPECT_EQ(manifold.points()[0].featureId(), 0U);
+	EXPECT_NEAR(manifold.points()[0].depth(), 0.05F, Tolerance);
+
+	/* Degenerate (both ends at one point): one point, not two. */
+	ASSERT_TRUE(computeHalfSpaceContactManifold(Capsule< float >{Vec3{0.0F, 0.4F, 0.0F}, Vec3{0.0F, 0.4F, 0.0F}, 0.5F}, up, 0.0F, manifold));
+	EXPECT_EQ(manifold.points().size(), 1U);
+
+	EXPECT_FALSE(computeHalfSpaceContactManifold(Capsule< float >{Vec3{0.0F, 0.6F, 0.0F}, Vec3{0.0F, 2.0F, 0.0F}, 0.5F}, up, 0.0F, manifold));
+	EXPECT_TRUE(manifold.empty());
+}
+
+TEST(MathSpace3DContacts, boxHalfSpaceKeepsTheFourDeepestCorners)
+{
+	const Vec3 up{0.0F, 1.0F, 0.0F};
+	ContactManifold< float > manifold;
+
+	/* A unit cube resting 0.1 m into the floor: its four lower corners (indices 0, 1, 4, 5: bit 1 clear). */
+	ASSERT_TRUE(computeHalfSpaceContactManifold(makeBox({0.0F, 0.4F, 0.0F}, {0.5F, 0.5F, 0.5F}), up, 0.0F, manifold));
+	expectWellFormed(manifold);
+	EXPECT_EQ(sortedFeatureIds(manifold), (std::vector< uint32_t >{0U, 1U, 4U, 5U}));
+
+	for ( const auto & point : manifold.points() )
+	{
+		EXPECT_NEAR(point.depth(), 0.1F, Tolerance);
+		EXPECT_NEAR(point.position()[Y], -0.05F, Tolerance);
+	}
+
+	/* Tilted about Z by 30°: one edge (two corners) under the floor, the deeper first. */
+	const auto tilted = makeBox({0.0F, 0.6F, 0.0F}, {0.5F, 0.5F, 0.5F}, Vec3{0.0F, 0.0F, 1.0F}, std::numbers::pi_v< float > / 6.0F);
+	ASSERT_TRUE(computeHalfSpaceContactManifold(tilted, up, 0.0F, manifold));
+	expectWellFormed(manifold);
+	EXPECT_EQ(manifold.points().size(), 2U);
+
+	/* Moving the box (A) back along the normal by the deepest depth separates it. */
+	const OrientedBox< float > moved{tilted.center() - (manifold.normal() * (manifold.maximumDepth() + 1.0e-3F)), tilted.axes(), tilted.halfExtents()};
+	ContactManifold< float > after;
+
+	EXPECT_FALSE(computeHalfSpaceContactManifold(moved, up, 0.0F, after));
+
+	/* Sunk under the floor entirely: still four points, the deepest ones. */
+	ASSERT_TRUE(computeHalfSpaceContactManifold(makeBox({0.0F, -3.0F, 0.0F}, {0.5F, 0.5F, 0.5F}), up, 0.0F, manifold));
+	EXPECT_EQ(manifold.points().size(), ContactManifold< float >::MaxPoints);
+	EXPECT_NEAR(manifold.maximumDepth(), 3.5F, Tolerance);
 }

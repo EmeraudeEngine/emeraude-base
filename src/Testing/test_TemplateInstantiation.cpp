@@ -162,6 +162,7 @@
 #include "Math/Space3D/Contacts/CapsuleBox.hpp"
 #include "Math/Space3D/Contacts/CapsuleTriangle.hpp"
 #include "Math/Space3D/Contacts/ContactManifold.hpp"
+#include "Math/Space3D/Contacts/HalfSpace.hpp"
 #include "Math/Space3D/Contacts/RoundShapes.hpp"
 #include "Math/Space3D/Contacts/SphereBox.hpp"
 #include "Math/Space3D/Contacts/SphereTriangle.hpp"

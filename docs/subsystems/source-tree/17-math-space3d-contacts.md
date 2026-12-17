@@ -127,3 +127,16 @@ Release and ASan/UBSan green.
   pair (1 point) — Linux i9-14900K Release, median of 5 runs of 1 M calls, `MathSpace3DContacts.DISABLED_BoxBoxManifoldCost`;
   ~0.17 ms per physics step for 1 000 box pairs. Not worth a second code path to keep identical; re-measure there if a
   scene ever holds thousands of resting boxes.
+
+### Half-spaces (`Contacts/HalfSpace.hpp`, `computeHalfSpaceContactManifold(shape, normal, offset, manifold)`) — 2026-12-16
+- A half-space is a SOLID bounded by a plane: the points p with `dot(normal, p) < offset`, `normal` the unit normal
+  pointing OUT of the solid (into the free side). No edge, no back side: a shape whose centre crossed the plane is still
+  pushed back to the free side (a triangle would push it on through). Used by the engine for the six walls of a scene's
+  world box (engine `docs/subsystems/physics/02-physics-specific-rules.md` step 3b).
+- Sphere: one point (feature id 0). Capsule: one point per end on or under the plane (ids 0 = start, 1 = end; a
+  degenerate capsule gives one). Box: its corners on or under the plane, the four deepest at most (id = the corner
+  index of `OrientedBox::corner()`; on a tie the lower index, deterministic).
+- Each point halfway between the shape's deepest point and its projection on the plane, depth = the penetration; the
+  manifold normal is `-normal` (from the shape A to the half-space B), like every generator here.
+- Tests: `MathSpace3DContacts.sphereHalfSpace*`, `capsuleHalfSpace*`, `boxHalfSpace*` (a crossed centre pushed back, the
+  four deepest corners of a sunk box, separation after moving the box back by the deepest depth).

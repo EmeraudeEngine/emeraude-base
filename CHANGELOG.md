@@ -1,6 +1,7 @@
 # Development History Log
 
 ## Unreleased
+- **Contacts against a half-space (new).** `computeHalfSpaceContactManifold()` (`Math/Space3D/Contacts/HalfSpace.hpp`): a sphere (one point), a capsule (one point per touching end) or an oriented box (its four deepest corners) against a solid bounded by a plane, normal from the shape to the half-space like every contact generator. A half-space has no back side: a shape whose centre crossed the plane is still pushed back. Used by the engine for the walls of a scene's world box. Source-tree doc 17 § Half-spaces.
 
 ## Version 1.7.0 (2026-12-15)
 - **A write aside keeps the replaced file's permissions (fix).** `filePutContentsAside()` renamed a temporary file created with the default mode over the target: a `0600` file came back `0664`. The temporary file now takes the target's permissions before it is filled and again before the rename (POSIX; Windows keeps the inherited ACL). A new target keeps the defaults.
