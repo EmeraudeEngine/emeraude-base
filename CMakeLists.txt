@@ -53,6 +53,7 @@ option(EMERAUDE_DISABLE_EXCEPTIONS "Disable C++ exceptions (Default On)." On)
 option(EMERAUDE_DISABLE_RTTI "Disable RTTI (Default On)." On)
 option(EMERAUDE_DISABLE_PARANOID_COMPILATION "Disable the paranoid compilation: the full warning set and warnings-as-errors (Default Off)." Off)
 option(EMERAUDE_ENABLE_FP_OPTIMIZATION "Enable fast (non-strict) floating-point (Default Off)." Off)
+option(EMERAUDE_DISABLE_FP_CONTRACTION "Never fuse a * b + c into one FMA (-ffp-contract=off, GCC/Clang): the same floating-point results on arm64 as on baseline x86-64 (Default Off)." Off)
 option(EMERAUDE_ENABLE_AGGRESSIVE_OPTIMIZATION "Raise the Release optimisation one notch: -O3 instead of -O2 (GCC/Clang), /Ob3 instead of /Ob2 (MSVC) (Default Off)." Off)
 option(EMERAUDE_ENABLE_PCH "Enable the precompiled headers, useful for Visual Studio (Default Off)." Off)
 option(EMERAUDE_ENABLE_TESTS "Build the GoogleTest suites (Default Off)." Off)
@@ -554,7 +555,7 @@ elseif ( APPLE )
 		$<$<CONFIG:Debug>:-fno-omit-frame-pointer>									# Keep frame pointer for better stack traces
 		$<$<CONFIG:Release>:$<IF:$<BOOL:${EMERAUDE_ENABLE_AGGRESSIVE_OPTIMIZATION}>,-O3,-O2>> # Optimize for speed (-O3 adds vectorisation and loop unrolling, at the cost of code size)
 		$<$<CONFIG:Release>:$<IF:$<BOOL:${EMERAUDE_ENABLE_FP_OPTIMIZATION}>,-ffast-math,-fno-fast-math>> # Enable fast floating-point optimizations # FIXME: This flag makes unit tests fail.
-		$<$<NOT:$<BOOL:${EMERAUDE_ENABLE_FP_OPTIMIZATION}>>:-ffp-contract=off>				# Never fuse a * b + c into one FMA: arm64 has FMA, baseline x86-64 has none, so a fused build drifts from the other OS (owner, 2026-12-17; docs/integration.md)
+		$<$<BOOL:${EMERAUDE_DISABLE_FP_CONTRACTION}>:-ffp-contract=off>				# Opt-in: never fuse a * b + c into one FMA, so arm64 computes like baseline x86-64 (owner, 2026-12-17; docs/integration.md)
 		$<$<CONFIG:Release>:-fdata-sections>										# Place each data item in its own section
 		$<$<CONFIG:Release>:-ffunction-sections>									# Place each function in its own section
 		$<$<CONFIG:Release>:-fstack-protector-strong>								# Stack buffer overflow protection
@@ -580,7 +581,7 @@ elseif ( UNIX )
 		$<$<CONFIG:Debug>:-fno-omit-frame-pointer> 									# Keep frame pointer for better stack traces
 		$<$<CONFIG:Release>:$<IF:$<BOOL:${EMERAUDE_ENABLE_AGGRESSIVE_OPTIMIZATION}>,-O3,-O2>> # Optimize for speed (-O3 adds vectorisation and loop unrolling, at the cost of code size)
 		$<$<CONFIG:Release>:$<IF:$<BOOL:${EMERAUDE_ENABLE_FP_OPTIMIZATION}>,-ffast-math,-fno-fast-math>> # Enable fast floating-point optimizations # FIXME: This flag makes unit tests fail.
-		$<$<NOT:$<BOOL:${EMERAUDE_ENABLE_FP_OPTIMIZATION}>>:-ffp-contract=off>				# Never fuse a * b + c into one FMA: arm64 has FMA, baseline x86-64 has none, so a fused build drifts from the other OS (owner, 2026-12-17; docs/integration.md)
+		$<$<BOOL:${EMERAUDE_DISABLE_FP_CONTRACTION}>:-ffp-contract=off>				# Opt-in: never fuse a * b + c into one FMA, so arm64 computes like baseline x86-64 (owner, 2026-12-17; docs/integration.md)
 		$<$<CONFIG:Release>:-fdata-sections> 										# Place each data item in its own section
 		$<$<CONFIG:Release>:-ffunction-sections> 									# Place each function in its own section
 		$<$<CONFIG:Release>:-fstack-protector-strong> 								# Stack buffer overflow protection

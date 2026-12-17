@@ -89,9 +89,12 @@ Options:
 | `EMERAUDE_EXT_LIBS_LINUX_LIBC_TAG` | *(auto)* | Linux only. Host glibc tag (e.g. `glibc2.41`) selecting the exact ext-deps archive; auto-detected via `getconf GNU_LIBC_VERSION`. Override to force a specific published tag. |
 | `EMERAUDE_EXT_LIBS_LINUX_LIBC_FALLBACK_TAG` | `glibc2.35` | Linux only. Floor tag tried when no archive matches the host tag, and the direct target when the host glibc is undetectable. |
 
-**No floating-point contraction** (owner decision, 2026-12-17): on GCC and Clang `EMERAUDE_COMPILE_OPTIONS` carries
-`-ffp-contract=off` in every configuration (not under `EMERAUDE_ENABLE_FP_OPTIMIZATION`, whose `-ffast-math` allows
-contraction). Without it Clang fuses `a * b + c` written in one expression into a fused multiply-add wherever the target
+**No floating-point contraction** (`EMERAUDE_DISABLE_FP_CONTRACTION`, default **Off**; owner decision, 2026-12-17):
+when a consumer turns it On, `EMERAUDE_COMPILE_OPTIONS` carries `-ffp-contract=off` on GCC and Clang in every
+configuration (MSVC: nothing). It is opt-in so that a downstream application which passes `${EMERAUDE_COMPILE_OPTIONS}`
+to its own targets builds exactly as before; the testbed turns it On. Set it as a normal variable before
+`add_subdirectory()` (CMP0077) or with `-D`. Combined with `EMERAUDE_ENABLE_FP_OPTIMIZATION` the explicit
+`-ffp-contract=off` comes after `-ffast-math` and wins. Without it Clang fuses `a * b + c` written in one expression into a fused multiply-add wherever the target
 has one (arm64: always; GCC fuses across statements too), while the cascade's baseline x86-64 (no `-march`) and MSVC
 x64 (no `/arch`) have no FMA instruction: the same source gave arm64 other roundings, and the engine's physics drifted
 from the other OS (42 of 53 bench stations differing from x86-64 at the bit level on an Apple M6; 13 without
@@ -99,7 +102,7 @@ contraction, the rest probably the C libraries' math functions). Cost on the App
 threads within 1.6 %); x86-64: bit-identical. Runs in emeraude-engine's `docs/rundb/`
 (`2026-12-17-apple-m6-fp-contract-off-bench`, `…-apple-m6-fp-contract-off-cpu-cost`,
 `…-rtx-3070-ti-fp-contract-off-bench`). ⚠️ Do not add `-march=…` with FMA (x86-64-v3, native) to an x86-64 build
-without keeping this flag: GCC's default is `-ffp-contract=fast`. ⚠️ An Objective-C file gets only `CMAKE_C_FLAGS` /
+without turning the option On: GCC's default is `-ffp-contract=fast`. ⚠️ An Objective-C file gets only `CMAKE_C_FLAGS` /
 its target's options, not this list's C++ consumers (glfw's `.m` files are built without it; no math there).
 
 > Note: only `EMERAUDE_BASE_LIBRARY_TYPE` keeps the `_BASE_` prefix (native to this repo).
