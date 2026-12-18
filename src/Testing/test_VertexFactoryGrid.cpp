@@ -42,6 +42,7 @@
 #include "Math/Vector.hpp"
 #include "PixelFactory/Pixmap.hpp"
 #include "PixelFactory/Types.hpp"
+#include "StaticVector.hpp"
 #include "VertexFactory/Grid.hpp"
 #include "VertexFactory/GridQuad.hpp"
 
@@ -429,6 +430,13 @@ namespace
 		return std::abs(lhs[0] - rhs[0]) < 1.0e-5F && std::abs(lhs[1] - rhs[1]) < 1.0e-5F && std::abs(lhs[2] - rhs[2]) < 1.0e-5F;
 	}
 
+	/** Whether two points have the same components: the grid gives a point the same way each time. */
+	bool
+	sameBits (const Math::Vector< 3, float > & lhs, const Math::Vector< 3, float > & rhs)
+	{
+		return lhs[0] == rhs[0] && lhs[1] == rhs[1] && lhs[2] == rhs[2];
+	}
+
 	/** Whether a triangle holds exactly the three given corners, in any order. */
 	bool
 	holdsCorners (const VisitedTriangle & triangle, const Math::Vector< 3, float > & p, const Math::Vector< 3, float > & q, const Math::Vector< 3, float > & r)
@@ -498,6 +506,432 @@ TEST(VertexFactoryGrid, TrianglesFollowTheRenderedDiagonal)
 
 		EXPECT_GT(upward, 0.0F);
 	}
+}
+
+namespace
+{
+	/** The corner of a visited triangle: 0 for a, 1 for b, anything else for c. */
+	const Math::Vector< 3, float > &
+	cornerOf (const VisitedTriangle & triangle, uint32_t index)
+	{
+		switch ( index )
+		{
+			case 0U :
+				return triangle.a;
+
+			case 1U :
+				return triangle.b;
+
+			default :
+				return triangle.c;
+		}
+	}
+
+	/**
+	 * Whether a triangle gives its corners in the documented order: (TL, BL, TR) for the half 0, (BL, BR, TR) for the
+	 * half 1.
+	 */
+	bool
+	hasDocumentedCorners (const Grid< float > & grid, const VisitedTriangle & triangle)
+	{
+		const auto cell = grid.quad(triangle.cellX, triangle.cellZ);
+		const auto first = grid.position(triangle.half == 0 ? cell.topLeftIndex() : cell.bottomLeftIndex());
+		const auto second = grid.position(triangle.half == 0 ? cell.bottomLeftIndex() : cell.bottomRightIndex());
+
+		return sameBits(triangle.a, first) && sameBits(triangle.b, second) && sameBits(triangle.c, grid.position(cell.topRightIndex()));
+	}
+
+	/** The count of triangles that do not give their corners in the documented order. */
+	size_t
+	countMisordered (const Grid< float > & grid, const std::vector< VisitedTriangle > & triangles)
+	{
+		size_t count = 0;
+
+		for ( const auto & triangle : triangles )
+		{
+			count += hasDocumentedCorners(grid, triangle) ? 0U : 1U;
+		}
+
+		return count;
+	}
+
+	/** The count of triangles whose winding does not face up. */
+	size_t
+	countNotFacingUp (const std::vector< VisitedTriangle > & triangles)
+	{
+		size_t count = 0;
+
+		for ( const auto & triangle : triangles )
+		{
+			const auto upward = Math::Vector< 3, float >::crossProduct(triangle.b - triangle.a, triangle.c - triangle.a)[1];
+
+			count += upward > 0.0F ? 0U : 1U;
+		}
+
+		return count;
+	}
+
+	/** Whether the two ends of an edge lie on one side of a square grid centred on the origin. */
+	bool
+	isOnSide (const Math::Vector< 3, float > & start, const Math::Vector< 3, float > & end, float halfSize)
+	{
+		const auto alongZ = start[0] == end[0] && std::abs(start[0]) == halfSize;
+		const auto alongX = start[2] == end[2] && std::abs(start[2]) == halfSize;
+
+		return alongZ || alongX;
+	}
+
+	/** What a search through a list of triangles finds across an edge of one of them. */
+	struct SearchedAcross final
+	{
+		/** The third corner of the last other triangle that holds the edge. */
+		const Math::Vector< 3, float > * apex{nullptr};
+		/** How many other triangles hold it. */
+		size_t holders{0};
+	};
+
+	/** Searches the other triangles of a list that hold an edge of one of them, whatever its direction. */
+	SearchedAcross
+	searchAcross (const std::vector< VisitedTriangle > & triangles, const VisitedTriangle & triangle, uint32_t edge)
+	{
+		const auto & start = cornerOf(triangle, edge);
+		const auto & end = cornerOf(triangle, (edge + 1U) % 3U);
+		SearchedAcross across;
+
+		for ( const auto & other : triangles )
+		{
+			if ( &other == &triangle )
+			{
+				continue;
+			}
+
+			for ( uint32_t corner = 0; corner < 3; ++corner )
+			{
+				const auto & first = cornerOf(other, corner);
+				const auto & second = cornerOf(other, (corner + 1U) % 3U);
+
+				if ( (sameBits(first, start) && sameBits(second, end)) || (sameBits(first, end) && sameBits(second, start)) )
+				{
+					across.apex = &cornerOf(other, (corner + 2U) % 3U);
+
+					++across.holders;
+				}
+			}
+		}
+
+		return across;
+	}
+
+	/** What triangleApexAcross() answers for every edge of every triangle of a grid, against that search. */
+	struct ApexCensus final
+	{
+		/** The edges no other triangle holds: refused, the output left alone, on a side of the grid. */
+		size_t borders{0};
+		/** The edges one other triangle holds: answered with its far corner. */
+		size_t shared{0};
+		/** Every other answer. */
+		size_t wrong{0};
+	};
+
+	/** Counts them, for a square grid centred on the origin. */
+	ApexCensus
+	apexCensus (const Grid< float > & grid, const std::vector< VisitedTriangle > & triangles, float halfSize)
+	{
+		ApexCensus census;
+
+		for ( const auto & triangle : triangles )
+		{
+			for ( uint32_t edge = 0; edge < 3; ++edge )
+			{
+				const auto expected = searchAcross(triangles, triangle, edge);
+				Math::Vector< 3, float > apex{123.0F, 456.0F, 789.0F};
+				const auto found = grid.triangleApexAcross(triangle.cellX, triangle.cellZ, triangle.half, edge, apex);
+
+				if ( expected.apex == nullptr )
+				{
+					/* Only a side of the grid has no triangle across; the output is left alone. */
+					if ( !found && apex[0] == 123.0F && isOnSide(cornerOf(triangle, edge), cornerOf(triangle, (edge + 1U) % 3U), halfSize) )
+					{
+						++census.borders;
+					}
+					else
+					{
+						++census.wrong;
+					}
+				}
+				else if ( expected.holders == 1 && found && sameBits(apex, *expected.apex) )
+				{
+					++census.shared;
+				}
+				else
+				{
+					++census.wrong;
+				}
+			}
+		}
+
+		return census;
+	}
+
+	using Point = std::array< float, 3 >;
+
+	/** The components of some vectors, sorted: two lists of the same points then compare equal. */
+	template< typename range_t >
+	std::vector< Point >
+	sortedPoints (const range_t & vectors)
+	{
+		std::vector< Point > points;
+
+		points.reserve(vectors.size());
+
+		for ( const auto & vector : vectors )
+		{
+			points.push_back({vector[0], vector[1], vector[2]});
+		}
+
+		std::ranges::sort(points);
+
+		return points;
+	}
+
+	/** Every point an edge of a triangle of a list joins to one of their corners, sorted, each one once. */
+	std::vector< Point >
+	searchJoined (const std::vector< VisitedTriangle > & triangles, const Math::Vector< 3, float > & point)
+	{
+		std::vector< Math::Vector< 3, float > > found;
+
+		for ( const auto & other : triangles )
+		{
+			for ( uint32_t corner = 0; corner < 3; ++corner )
+			{
+				if ( sameBits(cornerOf(other, corner), point) )
+				{
+					found.push_back(cornerOf(other, (corner + 1U) % 3U));
+					found.push_back(cornerOf(other, (corner + 2U) % 3U));
+				}
+			}
+		}
+
+		auto joined = sortedPoints(found);
+		const auto repeated = std::ranges::unique(joined);
+
+		joined.erase(repeated.begin(), repeated.end());
+
+		return joined;
+	}
+
+	/** What triangleFanAround() lists around every corner of every triangle of a grid, against that search. */
+	struct FanCensus final
+	{
+		/** The corners listed with exactly the two points an edge joins to them. */
+		size_t two{0};
+		/** The same, with three points. */
+		size_t three{0};
+		/** The same, with four points. */
+		size_t four{0};
+		/** The same, with six points. */
+		size_t six{0};
+		/** The same, with any other count of points. */
+		size_t otherCounts{0};
+		/** The corners refused, or listed with other points than those an edge joins to them. */
+		size_t wrong{0};
+	};
+
+	/** Counts them. */
+	FanCensus
+	fanCensus (const Grid< float > & grid, const std::vector< VisitedTriangle > & triangles)
+	{
+		FanCensus census;
+
+		for ( const auto & triangle : triangles )
+		{
+			for ( uint32_t corner = 0; corner < 3; ++corner )
+			{
+				const auto expected = searchJoined(triangles, cornerOf(triangle, corner));
+				StaticVector< Math::Vector< 3, float >, 8 > fan;
+
+				/* Whatever the output held. */
+				fan.push_back(Math::Vector< 3, float >{123.0F, 456.0F, 789.0F});
+
+				if ( !grid.triangleFanAround(triangle.cellX, triangle.cellZ, triangle.half, corner, fan) || sortedPoints(fan) != expected )
+				{
+					++census.wrong;
+
+					continue;
+				}
+
+				switch ( expected.size() )
+				{
+					case 2U :
+						++census.two;
+						break;
+
+					case 3U :
+						++census.three;
+						break;
+
+					case 4U :
+						++census.four;
+						break;
+
+					case 6U :
+						++census.six;
+						break;
+
+					default :
+						++census.otherCounts;
+						break;
+				}
+			}
+		}
+
+		return census;
+	}
+
+	/** Whether triangleFanAround() refuses a triangle or a corner, and empties what the output held. */
+	bool
+	refusesFanAround (const Grid< float > & grid, uint32_t cellX, uint32_t cellZ, uint32_t half, uint32_t corner)
+	{
+		StaticVector< Math::Vector< 3, float >, 6 > fan;
+
+		fan.push_back(Math::Vector< 3, float >{123.0F, 456.0F, 789.0F});
+
+		return !grid.triangleFanAround(cellX, cellZ, half, corner, fan) && fan.empty();
+	}
+
+	/** The count of edges of a triangle of the first cell of a grid that have a triangle across. */
+	size_t
+	countSharedEdgesInFirstCell (const Grid< float > & grid, uint32_t half)
+	{
+		Math::Vector< 3, float > apex;
+		size_t count = 0;
+
+		for ( uint32_t edge = 0; edge < 3; ++edge )
+		{
+			count += grid.triangleApexAcross(0U, 0U, half, edge, apex) ? 1U : 0U;
+		}
+
+		return count;
+	}
+
+	/** The count of points listed around a corner of a triangle of the first cell of a grid, or 0 when it is refused. */
+	size_t
+	fanSizeInFirstCell (const Grid< float > & grid, uint32_t half, uint32_t corner)
+	{
+		StaticVector< Math::Vector< 3, float >, 6 > fan;
+
+		return grid.triangleFanAround(0U, 0U, half, corner, fan) ? fan.size() : 0U;
+	}
+}
+
+TEST(VertexFactoryGrid, TrianglesGiveTheirCornersInTheDocumentedOrder)
+{
+	/* The corner order is a contract: triangleApexAcross() and triangleFanAround() number the edges and the corners
+	 * from it. Half 0 is (TL, BL, TR), half 1 is (BL, BR, TR), whatever the relief. */
+	Grid< float > grid;
+	ASSERT_TRUE(grid.initializeByGridSize(8.0F, 8U));
+	grid.applyPerlinNoise(2.0F, 30.0F);
+
+	const auto triangles = collectTriangles(grid, -4.0F, -4.0F, 4.0F, 4.0F);
+
+	ASSERT_EQ(triangles.size(), 8U * 8U * 2U);
+	EXPECT_EQ(countMisordered(grid, triangles), 0U);
+	/* Upward whatever the heights: a steep relief (30 for cells of 1) does not turn a triangle over. */
+	EXPECT_EQ(countNotFacingUp(triangles), 0U);
+}
+
+TEST(VertexFactoryGrid, TheApexAcrossAnEdgeIsTheFarCornerOfTheTriangleThatSharesIt)
+{
+	constexpr uint32_t Cells{6};
+
+	Grid< float > grid;
+	ASSERT_TRUE(grid.initializeByGridSize(12.0F, Cells));
+	grid.applyPerlinNoise(2.0F, 1.5F);
+
+	const auto triangles = collectTriangles(grid, -6.0F, -6.0F, 6.0F, 6.0F);
+
+	ASSERT_EQ(triangles.size(), size_t{Cells} * Cells * 2U);
+
+	/* Each edge against the other triangle of the grid that holds it, and its third corner. */
+	const auto census = apexCensus(grid, triangles, 6.0F);
+
+	EXPECT_EQ(census.wrong, 0U);
+	/* 6 cells on each of the 4 sides; every other edge is seen once from each of its two triangles. */
+	EXPECT_EQ(census.borders, size_t{Cells} * 4U);
+	EXPECT_EQ(census.shared, (triangles.size() * 3U) - (size_t{Cells} * 4U));
+}
+
+TEST(VertexFactoryGrid, TheFanAroundACornerHoldsEveryPointAnEdgeJoinsToIt)
+{
+	constexpr uint32_t Cells{6};
+
+	Grid< float > grid;
+	ASSERT_TRUE(grid.initializeByGridSize(12.0F, Cells));
+	grid.applyPerlinNoise(2.0F, 1.5F);
+
+	const auto triangles = collectTriangles(grid, -6.0F, -6.0F, 6.0F, 6.0F);
+
+	ASSERT_EQ(triangles.size(), size_t{Cells} * Cells * 2U);
+
+	/* Each corner against every point an edge of a triangle of the grid joins to it. */
+	const auto census = fanCensus(grid, triangles);
+
+	EXPECT_EQ(census.wrong, 0U);
+	/* Each point is seen once from each triangle that holds it. Inside (5 × 5 points): 6 points joined, 6 triangles.
+	 * On a side (4 × 5 points): 4 joined, 3 triangles. The top-left and bottom-right corners of the grid: 2 joined,
+	 * 1 triangle; the two others: 3 joined, 2 triangles. */
+	EXPECT_EQ(census.six, 25U * 6U);
+	EXPECT_EQ(census.four, 20U * 3U);
+	EXPECT_EQ(census.two, 2U * 1U);
+	EXPECT_EQ(census.three, 2U * 2U);
+	EXPECT_EQ(census.otherCounts, 0U);
+}
+
+TEST(VertexFactoryGrid, TriangleNeighbourQueriesRefuseWhatIsOutOfRange)
+{
+	Grid< float > grid;
+	ASSERT_TRUE(grid.initializeByGridSize(4.0F, 4U));
+
+	Math::Vector< 3, float > apex{123.0F, 456.0F, 789.0F};
+
+	EXPECT_FALSE(grid.triangleApexAcross(4U, 0U, 0U, 1U, apex));
+	EXPECT_FALSE(grid.triangleApexAcross(0U, 4U, 0U, 1U, apex));
+	EXPECT_FALSE(grid.triangleApexAcross(0U, 0U, 2U, 1U, apex));
+	EXPECT_FALSE(grid.triangleApexAcross(0U, 0U, 0U, 3U, apex));
+	EXPECT_FLOAT_EQ(apex[1], 456.0F);
+	/* The diagonal of the very same cell is shared. */
+	EXPECT_TRUE(grid.triangleApexAcross(0U, 0U, 0U, 1U, apex));
+	EXPECT_TRUE(sameBits(apex, grid.position(1U, 1U)));
+
+	/* A fan refused is left empty. */
+	EXPECT_TRUE(refusesFanAround(grid, 4U, 0U, 0U, 0U));
+	EXPECT_TRUE(refusesFanAround(grid, 0U, 4U, 0U, 0U));
+	EXPECT_TRUE(refusesFanAround(grid, 0U, 0U, 2U, 0U));
+	EXPECT_TRUE(refusesFanAround(grid, 0U, 0U, 0U, 3U));
+
+	/* An empty grid has no triangle. */
+	const Grid< float > empty;
+
+	EXPECT_FALSE(empty.triangleApexAcross(0U, 0U, 0U, 1U, apex));
+	EXPECT_TRUE(refusesFanAround(empty, 0U, 0U, 0U, 0U));
+}
+
+TEST(VertexFactoryGrid, ASingleCellSharesItsDiagonalOnly)
+{
+	Grid< float > single;
+	ASSERT_TRUE(single.initializeByGridSize(2.0F, 1U));
+
+	/* Of the three edges of each triangle, the diagonal only has a triangle across. */
+	EXPECT_EQ(countSharedEdgesInFirstCell(single, 0U), 1U);
+	EXPECT_EQ(countSharedEdgesInFirstCell(single, 1U), 1U);
+	/* The half 0 is (TL, BL, TR), the half 1 (BL, BR, TR): an end of the diagonal (BL, TR) is joined to the three other
+	 * points of the cell, each of the two other corners to those two ends only. */
+	EXPECT_EQ(fanSizeInFirstCell(single, 0U, 0U), 2U);
+	EXPECT_EQ(fanSizeInFirstCell(single, 0U, 1U), 3U);
+	EXPECT_EQ(fanSizeInFirstCell(single, 0U, 2U), 3U);
+	EXPECT_EQ(fanSizeInFirstCell(single, 1U, 0U), 3U);
+	EXPECT_EQ(fanSizeInFirstCell(single, 1U, 1U), 2U);
+	EXPECT_EQ(fanSizeInFirstCell(single, 1U, 2U), 3U);
 }
 
 TEST(VertexFactoryGrid, TrianglesOutsideOrInvalidRegionsAreNone)

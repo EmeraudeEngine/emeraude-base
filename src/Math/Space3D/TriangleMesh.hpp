@@ -30,15 +30,19 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 /* Local inclusions for usages. */
 #include "Math/Space3D/Triangle.hpp"
 #include "Math/Space3D/Contacts/ContactManifold.hpp"
+#include "Math/Space3D/Contacts/InternalEdge.hpp"
 #include "Math/Space3D/Contacts/SphereTriangle.hpp"
 #include "Math/Vector.hpp"
 
@@ -50,9 +54,15 @@
  *   stored depth first (a node's left child follows it).
  * - Active edges: a body sliding across two coplanar triangles must not bump on the edge they share. An edge shared
  *   by exactly two triangles is INACTIVE when it is flat (the normals within the threshold) or concave, ACTIVE when it
- *   is convex beyond the threshold; a border, a non-manifold edge (3 triangles or more) or a knife edge is active. A
- *   contact whose points all lie on inactive features takes the face normal (correctInternalEdgeNormal()). The idea of
+ *   is convex beyond the threshold; a border or a knife edge is active (InternalEdge::isSharedEdgeActive()). A
+ *   non-manifold edge (3 triangles or more) is INACTIVE since 2026-12-18 (it was active): a contact normal is judged
+ *   between the two faces of an edge, and there is no such pair there — its contacts take the face normal. The idea of
  *   Jolt's MeshShape "active edges" (J. Rouwé, MIT) — no code taken.
+ * - Neighbours: each triangle keeps, per edge, the triangle that shares it (when exactly one does) and the corner of
+ *   that one away from the edge. They are what the judgement of a contact normal reads on an ACTIVE edge or corner
+ *   (Contacts/InternalEdge.hpp: the normal is kept when no direction of the surface around the contact point runs
+ *   along it — on a convex edge, the cone between its two faces — else the contact takes the face normal); a contact
+ *   on an inactive edge takes the face normal without them. 12 bytes per triangle.
  * - Vertices of the same position are welded first (an exported mesh splits them by normal or by texture coordinate).
  */
 
@@ -80,6 +90,9 @@ namespace EmEn::Base::Math::Space3D
 			static constexpr uint32_t MaxLeafTriangles{4};
 			/** @brief The deepest node (a leaf is forced there; the query stack is sized by it). */
 			static constexpr uint32_t MaxDepth{48};
+			/** @brief The most triangles a mesh holds: a neighbour is kept as its index with, in the two top bits, the
+			 * corner of it away from the shared edge. */
+			static constexpr size_t MaxTriangles{size_t{1} << 30U};
 
 			/** @brief A node of the hierarchy: a leaf when count > 0 (its triangles [first, first + count)), else its left
 			 * child is the next node and its right child is `right`. */
@@ -99,9 +112,9 @@ namespace EmEn::Base::Math::Space3D
 
 			/**
 			 * @brief Builds the mesh from an indexed triangle list.
-			 * @note Refused (false, the mesh left empty): no index, a count not a multiple of 3, an index out of the
-			 * vertices, a non-finite vertex, a cosine outside [-1, 1] or not finite. Degenerate triangles are skipped;
-			 * none left is a refusal too.
+			 * @note Refused (false, the mesh left empty): no index, a count not a multiple of 3, more than MaxTriangles
+			 * triangles, an index out of the vertices, a non-finite vertex, a cosine outside [-1, 1] or not finite.
+			 * Degenerate triangles are skipped; none left is a refusal too.
 			 * @param vertices The positions.
 			 * @param indices Three indices per triangle, counter-clockwise for the front face.
 			 * @param activeEdgeCosine The cosine of the angle under which a convex edge is flat (inactive). Jolt's
@@ -114,7 +127,7 @@ namespace EmEn::Base::Math::Space3D
 			{
 				this->clear();
 
-				if ( indices.empty() || indices.size() % 3 != 0 || !std::isfinite(activeEdgeCosine) || activeEdgeCosine < static_cast< precision_t >(-1) || activeEdgeCosine > static_cast< precision_t >(1) )
+				if ( indices.empty() || indices.size() % 3 != 0 || indices.size() / 3 > MaxTriangles || !std::isfinite(activeEdgeCosine) || activeEdgeCosine < static_cast< precision_t >(-1) || activeEdgeCosine > static_cast< precision_t >(1) )
 				{
 					return false;
 				}
@@ -173,6 +186,7 @@ namespace EmEn::Base::Math::Space3D
 				m_triangles.clear();
 				m_normals.clear();
 				m_activeEdges.clear();
+				m_neighbours.clear();
 				m_nodes.clear();
 				m_minimum.reset();
 				m_maximum.reset();
@@ -231,6 +245,173 @@ namespace EmEn::Base::Math::Space3D
 			activeEdges (size_t index) const noexcept
 			{
 				return m_activeEdges[index];
+			}
+
+			/**
+			 * @brief Returns whether an edge of a triangle is active.
+			 * @pre triangleIndex < triangleCount(), edge < 3.
+			 * @param triangleIndex The triangle.
+			 * @param edge Its edge: 0 for A → B, 1 for B → C, 2 for C → A.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			isEdgeActive (size_t triangleIndex, uint32_t edge) const noexcept
+			{
+				return (m_activeEdges[triangleIndex] & (1U << edge)) != 0;
+			}
+
+			/** @brief The triangle that shares an edge of another one. */
+			struct Neighbour final
+			{
+				/** @brief The index of the triangle across. */
+				uint32_t triangle{0};
+				/** @brief The corner of it (0 for A, 1 for B, 2 for C) that is not on the shared edge. */
+				uint32_t apexCorner{0};
+			};
+
+			/**
+			 * @brief Returns the triangle that shares an edge of a triangle, when exactly one does.
+			 * @pre triangleIndex < triangleCount(), edge < 3.
+			 * @param triangleIndex The triangle.
+			 * @param edge Its edge: 0 for A → B, 1 for B → C, 2 for C → A.
+			 * @return std::optional< Neighbour > Empty on a border and on an edge of three triangles or more.
+			 */
+			[[nodiscard]]
+			std::optional< Neighbour >
+			neighbourAcross (size_t triangleIndex, uint32_t edge) const noexcept
+			{
+				const auto packed = this->packedNeighbour(triangleIndex, edge);
+
+				/* A border, or three triangles and more. */
+				if ( packed >= SeveralNeighbours )
+				{
+					return std::nullopt;
+				}
+
+				return Neighbour{.triangle = packed & NeighbourIndexMask, .apexCorner = packed >> NeighbourCornerShift};
+			}
+
+			/**
+			 * @brief Gives the far corner of the triangle that shares an edge of a triangle.
+			 * @pre triangleIndex < triangleCount(), edge < 3.
+			 * @param triangleIndex The triangle.
+			 * @param edge Its edge: 0 for A → B, 1 for B → C, 2 for C → A.
+			 * @param apex A reference to the corner written on success, in the mesh's space.
+			 * @return bool False on a border and on an edge of three triangles or more.
+			 */
+			[[nodiscard]]
+			bool
+			apexAcross (size_t triangleIndex, uint32_t edge, Vec3 & apex) const noexcept
+			{
+				const auto neighbour = this->neighbourAcross(triangleIndex, edge);
+
+				if ( !neighbour.has_value() )
+				{
+					return false;
+				}
+
+				apex = InternalEdge::cornerOf(m_triangles[neighbour->triangle], neighbour->apexCorner);
+
+				return true;
+			}
+
+			/**
+			 * @brief Collects every vertex joined to a corner of a triangle by an edge of the mesh: the fan around that
+			 * corner, walked from triangle to triangle over the shared edges, both ways up to a border.
+			 * @note False — the fan is not whole — when it holds more than InternalEdge::MaxFanVertices vertices, when the
+			 * triangles around the corner do not agree on it (the walk loses the corner), or when the walk meets an edge
+			 * of three triangles or more.
+			 * @pre triangleIndex < triangleCount(), corner < 3.
+			 * @param triangleIndex The triangle.
+			 * @param corner Its corner: 0 for A, 1 for B, 2 for C.
+			 * @param fan A reference to the vertices written (cleared first), in the mesh's space.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			fanAround (size_t triangleIndex, uint32_t corner, InternalEdge::Fan< precision_t > & fan) const noexcept
+			{
+				fan.clear();
+
+				const auto start = static_cast< uint32_t >(triangleIndex);
+				const Vec3 vertex = InternalEdge::cornerOf(m_triangles[triangleIndex], corner);
+				bool closed = false;
+
+				/* Over the edge that leaves the corner; a closed fan comes back to the triangle with every vertex met. */
+				if ( !this->walkFan({.triangle = start, .pivot = corner, .towards = (corner + 1U) % 3U}, vertex, fan, closed) )
+				{
+					return false;
+				}
+
+				/* An open fan: the other way, over the edge that arrives at the corner, up to the other border. */
+				return closed || this->walkFan({.triangle = start, .pivot = corner, .towards = (corner + 2U) % 3U}, vertex, fan, closed);
+			}
+
+			/**
+			 * @brief What surrounds one triangle of a mesh, in the mesh's own space (the TriangleSurroundings contract of
+			 * Contacts/InternalEdge.hpp).
+			 */
+			class Surroundings final
+			{
+				public:
+
+					/**
+					 * @brief Constructs the surroundings of a triangle.
+					 * @param mesh A reference to the mesh; it outlives this object.
+					 * @param triangleIndex The triangle. @pre triangleIndex < mesh.triangleCount().
+					 */
+					Surroundings (const TriangleMesh & mesh, size_t triangleIndex) noexcept
+						: m_mesh{&mesh},
+						m_triangleIndex{triangleIndex}
+					{
+
+					}
+
+					/** @brief Returns whether an edge of the triangle is active. @pre edge < 3. */
+					[[nodiscard]]
+					bool
+					isEdgeActive (uint32_t edge) const noexcept
+					{
+						return m_mesh->isEdgeActive(m_triangleIndex, edge);
+					}
+
+					/** @brief Gives the far corner of the triangle across an edge; false when none. @pre edge < 3. */
+					[[nodiscard]]
+					bool
+					apexAcross (uint32_t edge, Vec3 & apex) const noexcept
+					{
+						return m_mesh->apexAcross(m_triangleIndex, edge, apex);
+					}
+
+					/** @brief Gives the vertices joined to a corner; false when not all of them. @pre corner < 3. */
+					[[nodiscard]]
+					bool
+					fanAround (uint32_t corner, InternalEdge::Fan< precision_t > & fan) const noexcept
+					{
+						return m_mesh->fanAround(m_triangleIndex, corner, fan);
+					}
+
+				private:
+
+					/* NOTE: Non-owning: the mesh the triangle belongs to. */
+					const TriangleMesh * m_mesh;
+					size_t m_triangleIndex;
+			};
+
+			/**
+			 * @brief Gives a contact with a triangle of the mesh the triangle's face normal, unless its own normal is the
+			 * surface's at one of its points (Space3D::correctInternalEdgeNormal(), Contacts/InternalEdge.hpp).
+			 * @pre triangleIndex < triangleCount().
+			 * @param triangleIndex The triangle the manifold was generated with, in the mesh's space.
+			 * @param tolerances A reference to the tolerances.
+			 * @param manifold A reference to the manifold, A (a body) ↔ B (the triangle).
+			 * @return bool True when the normal was replaced.
+			 */
+			bool
+			correctInternalEdgeNormal (size_t triangleIndex, const InternalEdge::Tolerances< precision_t > & tolerances, ContactManifold< precision_t > & manifold) const noexcept
+			{
+				return Space3D::correctInternalEdgeNormal(m_triangles[triangleIndex], m_normals[triangleIndex], Surroundings{*this, triangleIndex}, tolerances, manifold);
 			}
 
 			/** @brief Returns the nodes of the hierarchy (the root first). */
@@ -318,116 +499,130 @@ namespace EmEn::Base::Math::Space3D
 				}
 			}
 
-			/**
-			 * @brief Gives a contact on an INACTIVE edge or vertex of a triangle the triangle's face normal.
-			 * @note The manifold is A (a body) ↔ B (this triangle), its normal from A to B. When every point lies on an
-			 * inactive feature (an inactive edge, a vertex whose two edges are inactive, or the face) and the normal leans
-			 * away from the face's, the normal becomes the face normal on the body's side and each depth is projected on
-			 * it. Otherwise the manifold is left as it is.
-			 * @pre triangleIndex < triangleCount().
-			 * @param triangleIndex The triangle the manifold was generated with.
-			 * @param manifold A reference to the manifold.
-			 * @return bool True when the normal was replaced.
-			 */
-			bool
-			correctInternalEdgeNormal (size_t triangleIndex, ContactManifold< precision_t > & manifold) const noexcept
-			{
-				return correctInternalEdgeNormal(m_triangles[triangleIndex], m_normals[triangleIndex], m_activeEdges[triangleIndex], manifold);
-			}
-
-			/**
-			 * @brief The same correction for a triangle placed elsewhere (the world copy of a mesh triangle).
-			 * @param triangle A reference to the triangle, in the manifold's space.
-			 * @param faceNormal Its unit front normal in that space.
-			 * @param activeEdges Its active edge flags (activeEdges()).
-			 * @param manifold A reference to the manifold, A (a body) ↔ B (the triangle).
-			 * @return bool True when the normal was replaced.
-			 */
-			static
-			bool
-			correctInternalEdgeNormal (const Triangle< precision_t > & triangle, const Vec3 & faceNormal, uint8_t activeEdges, ContactManifold< precision_t > & manifold) noexcept
-			{
-				if ( manifold.empty() )
-				{
-					return false;
-				}
-
-				const auto previous = manifold.normal();
-				/* From the body to the triangle: against the face normal when the body is in front of it. */
-				const Vec3 target = Vec3::dotProduct(previous, faceNormal) <= 0 ? -faceNormal : faceNormal;
-				const auto cosine = Vec3::dotProduct(previous, target);
-
-				if ( cosine >= AlignedCosine )
-				{
-					return false;
-				}
-
-				for ( const auto & point : manifold.points() )
-				{
-					if ( isActiveAt(triangle, activeEdges, point.position()) )
-					{
-						return false;
-					}
-				}
-
-				const auto points = manifold.points();
-				const auto projection = std::max(cosine, static_cast< precision_t >(0));
-
-				manifold.clear();
-				manifold.setNormal(target);
-
-				for ( const auto & point : points )
-				{
-					static_cast< void >(manifold.addPoint({point.position(), point.depth() * projection, point.featureId()}));
-				}
-
-				return true;
-			}
-
-			/**
-			 * @brief The same correction for ONE surface normal at a point of a triangle (a sweep's hit).
-			 * @param triangle A reference to the triangle.
-			 * @param faceNormal Its unit front normal.
-			 * @param activeEdges Its active edge flags.
-			 * @param point The contact point on (or next to) the triangle.
-			 * @param normal A reference to the surface normal (pointing away from the triangle, towards the body).
-			 * @return bool True when the normal was replaced by the face normal on its side.
-			 */
-			static
-			bool
-			correctInternalEdgeNormal (const Triangle< precision_t > & triangle, const Vec3 & faceNormal, uint8_t activeEdges, const Vec3 & point, Vec3 & normal) noexcept
-			{
-				const Vec3 target = Vec3::dotProduct(normal, faceNormal) >= 0 ? faceNormal : -faceNormal;
-
-				if ( Vec3::dotProduct(normal, target) >= AlignedCosine || isActiveAt(triangle, activeEdges, point) )
-				{
-					return false;
-				}
-
-				normal = target;
-
-				return true;
-			}
-
 		private:
 
 			/** @brief The number of bins of the surface area heuristic. */
 			static constexpr size_t Bins{12};
 
-			/** @brief Within this cosine a normal already is the face normal. */
-			static constexpr auto AlignedCosine = static_cast< precision_t >(1) - static_cast< precision_t >(1.0e-6);
+			/** @brief No triangle shares the edge: a border. */
+			static constexpr uint32_t NoNeighbour{std::numeric_limits< uint32_t >::max()};
 
-			/** @brief Whether the triangle feature closest to a point is an ACTIVE edge or vertex. */
+			/** @brief Three triangles or more share the edge: none of them is "the" triangle across, and no fan is walked
+			 * through it. Like NoNeighbour, above every packed neighbour (their corner is 0, 1 or 2). */
+			static constexpr uint32_t SeveralNeighbours{NoNeighbour - 1U};
+
+			/** @brief A neighbour's corner away from the shared edge sits above this bit. */
+			static constexpr uint32_t NeighbourCornerShift{30};
+
+			/** @brief The bits of a neighbour's index. */
+			static constexpr uint32_t NeighbourIndexMask{(1U << NeighbourCornerShift) - 1U};
+
+			/** @brief Whether two points have the same components (Vector::operator== has a tolerance). */
 			[[nodiscard]]
 			static
 			bool
-			isActiveAt (const Triangle< precision_t > & triangle, uint8_t activeEdges, const Vec3 & point) noexcept
+			samePosition (const Vec3 & lhs, const Vec3 & rhs) noexcept
 			{
-				TriangleDetail::Region region{TriangleDetail::Region::Face};
+				return lhs[X] == rhs[X] && lhs[Y] == rhs[Y] && lhs[Z] == rhs[Z];
+			}
 
-				static_cast< void >(TriangleDetail::closestPointOnTriangle(point, triangle, region));
+			/** @brief Where a walk around a vertex stands: in a triangle, at the corner of it the vertex is, about to
+			 * cross the edge that leads to another of its corners. */
+			struct FanCursor final
+			{
+				/** @brief The triangle. */
+				uint32_t triangle{0};
+				/** @brief The corner of it the vertex is. */
+				uint32_t pivot{0};
+				/** @brief The corner of it the next edge crossed leads to. */
+				uint32_t towards{0};
+			};
 
-				return isActiveRegion(region, activeEdges);
+			/**
+			 * @brief Returns what an edge of a triangle keeps of its neighbour: the triangle across with its far corner
+			 * (packed), NoNeighbour or SeveralNeighbours.
+			 * @pre triangleIndex < triangleCount(), edge < 3.
+			 */
+			[[nodiscard]]
+			uint32_t
+			packedNeighbour (size_t triangleIndex, uint32_t edge) const noexcept
+			{
+				return m_neighbours[(triangleIndex * 3U) + edge];
+			}
+
+			/**
+			 * @brief Walks the fan around a vertex from a triangle, turning each time over the edge that joins the vertex
+			 * to the last corner met, and pushes each corner met (the first one included).
+			 * @param from A reference to where the walk starts: the triangle, the corner of it the vertex is, the corner
+			 * of it the first edge crossed leads to.
+			 * @param vertex A reference to the vertex.
+			 * @param fan A reference to the vertices written.
+			 * @param closed A reference set when the walk came back to the starting triangle.
+			 * @return bool False when the fan is full, when a triangle across does not hold the vertex, or when the walk
+			 * meets an edge of three triangles or more (the vertices beyond it cannot be listed).
+			 */
+			[[nodiscard]]
+			bool
+			walkFan (const FanCursor & from, const Vec3 & vertex, InternalEdge::Fan< precision_t > & fan, bool & closed) const noexcept
+			{
+				FanCursor cursor = from;
+
+				if ( fan.full() )
+				{
+					return false;
+				}
+
+				fan.push_back(InternalEdge::cornerOf(m_triangles[cursor.triangle], cursor.towards));
+
+				/* Each step pushes one vertex or ends the walk: never more steps than the fan holds. */
+				for ( size_t step = 0; step < InternalEdge::MaxFanVertices; ++step )
+				{
+					/* The edge between two corners is numbered by the one it starts from. */
+					const uint32_t edge = (cursor.pivot + 1U) % 3U == cursor.towards ? cursor.pivot : cursor.towards;
+					const auto neighbour = this->neighbourAcross(cursor.triangle, edge);
+
+					if ( !neighbour.has_value() )
+					{
+						/* A border: the fan is open on this side. */
+						return this->packedNeighbour(cursor.triangle, edge) == NoNeighbour;
+					}
+
+					if ( neighbour->triangle == from.triangle )
+					{
+						closed = true;
+
+						return true;
+					}
+
+					const auto & triangle = m_triangles[neighbour->triangle];
+					const uint32_t first = (neighbour->apexCorner + 1U) % 3U;
+					const uint32_t second = (neighbour->apexCorner + 2U) % 3U;
+
+					if ( samePosition(InternalEdge::cornerOf(triangle, first), vertex) )
+					{
+						cursor.pivot = first;
+					}
+					else if ( samePosition(InternalEdge::cornerOf(triangle, second), vertex) )
+					{
+						cursor.pivot = second;
+					}
+					else
+					{
+						return false;
+					}
+
+					if ( fan.full() )
+					{
+						return false;
+					}
+
+					fan.push_back(InternalEdge::cornerOf(triangle, neighbour->apexCorner));
+
+					cursor.triangle = neighbour->triangle;
+					cursor.towards = neighbour->apexCorner;
+				}
+
+				return false;
 			}
 
 			[[nodiscard]]
@@ -467,40 +662,6 @@ namespace EmEn::Base::Math::Space3D
 				const auto extent = maximum - minimum;
 
 				return (extent[X] * extent[Y]) + (extent[Y] * extent[Z]) + (extent[Z] * extent[X]);
-			}
-
-			[[nodiscard]]
-			static
-			bool
-			isActiveRegion (TriangleDetail::Region region, uint8_t flags) noexcept
-			{
-				using TriangleDetail::Region;
-
-				switch ( region )
-				{
-					case Region::EdgeAB :
-						return (flags & EdgeABActive) != 0;
-
-					case Region::EdgeBC :
-						return (flags & EdgeBCActive) != 0;
-
-					case Region::EdgeAC :
-						return (flags & EdgeCAActive) != 0;
-
-					case Region::VertexA :
-						return (flags & (EdgeABActive | EdgeCAActive)) != 0;
-
-					case Region::VertexB :
-						return (flags & (EdgeABActive | EdgeBCActive)) != 0;
-
-					case Region::VertexC :
-						return (flags & (EdgeBCActive | EdgeCAActive)) != 0;
-
-					case Region::Face :
-						return false;
-				}
-
-				return true;
 			}
 
 			/**
@@ -547,9 +708,7 @@ namespace EmEn::Base::Math::Space3D
 					const auto index = order[position];
 
 					/* Exact components (Vector::operator== has a tolerance, the sort above has none). */
-					const auto samePosition = position > 0 && vertices[order[position - 1]][X] == vertices[index][X] && vertices[order[position - 1]][Y] == vertices[index][Y] && vertices[order[position - 1]][Z] == vertices[index][Z];
-
-					if ( samePosition )
+					if ( position > 0 && samePosition(vertices[order[position - 1]], vertices[index]) )
 					{
 						identifiers[index] = identifiers[order[position - 1]];
 					}
@@ -563,16 +722,11 @@ namespace EmEn::Base::Math::Space3D
 			}
 
 			/**
-			 * @brief Sets the active edge flags from the shared edges (by welded vertex).
+			 * @brief Sets the active edge flags and the neighbours from the shared edges (by welded vertex).
 			 */
 			void
 			computeActiveEdges (const std::vector< std::array< uint32_t, 3 > > & identifiers, precision_t activeEdgeCosine) noexcept
 			{
-				/* Opposite normals within this make a knife edge (two faces back to back): active. */
-				constexpr auto KnifeCosine = static_cast< precision_t >(-0.999);
-				/* A vertex this far above a plane makes the edge concave (in units of the mesh, after a unit normal). */
-				constexpr auto ConcaveDistance = static_cast< precision_t >(1.0e-6);
-
 				struct Edge final
 				{
 					uint64_t key;
@@ -602,8 +756,15 @@ namespace EmEn::Base::Math::Space3D
 					return lhs.key != rhs.key ? lhs.key < rhs.key : lhs.triangle < rhs.triangle;
 				});
 
-				/* Every edge starts active; the flat or concave shared ones are cleared. */
+				/* Every edge starts active and alone; the flat or concave shared ones are cleared, and those three
+				 * triangles or more share. */
 				m_activeEdges.assign(identifiers.size(), static_cast< uint8_t >(EdgeABActive | EdgeBCActive | EdgeCAActive));
+				m_neighbours.assign(identifiers.size() * 3, NoNeighbour);
+
+				/* Where an edge keeps its neighbour: three slots per triangle (AB, BC, CA). */
+				const auto slotOf = [] (const Edge & edge) {
+					return (static_cast< size_t >(edge.triangle) * 3U) + edge.slot;
+				};
 
 				const auto vertexOf = [this] (uint32_t triangleIndex, uint32_t slot) -> const Vec3 & {
 					const auto & triangle = m_triangles[triangleIndex];
@@ -636,28 +797,35 @@ namespace EmEn::Base::Math::Space3D
 					{
 						const auto & edgeA = edges[begin];
 						const auto & edgeB = edges[begin + 1];
-						const auto & normalA = m_normals[edgeA.triangle];
-						const auto & normalB = m_normals[edgeB.triangle];
-						const auto cosine = Vec3::dotProduct(normalA, normalB);
-						bool active = true;
+						/* The corner of each triangle away from the edge: C for AB, A for BC, B for CA. */
+						const uint32_t apexA = (edgeA.slot + 2U) % 3U;
+						const uint32_t apexB = (edgeB.slot + 2U) % 3U;
 
-						if ( cosine >= activeEdgeCosine )
-						{
-							active = false;
-						}
-						else if ( cosine > KnifeCosine )
-						{
-							/* Concave: the far vertex of the other triangle stands in front of this one's plane. */
-							const auto & onEdge = vertexOf(edgeA.triangle, edgeA.slot);
-							const auto & farVertex = vertexOf(edgeB.triangle, (edgeB.slot + 2) % 3);
+						m_neighbours[slotOf(edgeA)] = edgeB.triangle | (apexB << NeighbourCornerShift);
+						m_neighbours[slotOf(edgeB)] = edgeA.triangle | (apexA << NeighbourCornerShift);
 
-							active = Vec3::dotProduct(normalA, farVertex - onEdge) <= ConcaveDistance;
-						}
+						const InternalEdge::SharedEdge< precision_t > shared{
+							.normal = m_normals[edgeA.triangle],
+							.normalAcross = m_normals[edgeB.triangle],
+							.onEdge = vertexOf(edgeA.triangle, edgeA.slot),
+							.apexAcross = vertexOf(edgeB.triangle, apexB)
+						};
 
-						if ( !active )
+						if ( !InternalEdge::isSharedEdgeActive(shared, activeEdgeCosine) )
 						{
 							m_activeEdges[edgeA.triangle] &= static_cast< uint8_t >(~(1U << edgeA.slot));
 							m_activeEdges[edgeB.triangle] &= static_cast< uint8_t >(~(1U << edgeB.slot));
+						}
+					}
+					else if ( end - begin > 2 )
+					{
+						/* Three triangles or more: no pair of faces to judge a contact normal between. */
+						for ( size_t index = begin; index < end; ++index )
+						{
+							const auto & edge = edges[index];
+
+							m_neighbours[slotOf(edge)] = SeveralNeighbours;
+							m_activeEdges[edge.triangle] &= static_cast< uint8_t >(~(1U << edge.slot));
 						}
 					}
 
@@ -761,25 +929,48 @@ namespace EmEn::Base::Math::Space3D
 					}
 				}
 
-				/* The triangles in the leaves' order: a leaf's range indexes them directly. */
+				/* The triangles in the leaves' order: a leaf's range indexes them directly. A neighbour is named by the
+				 * place its triangle takes. */
+				std::vector< uint32_t > placeOf(count);
+
+				for ( uint32_t position = 0; position < count; ++position )
+				{
+					placeOf[order[position]] = position;
+				}
+
 				std::vector< Triangle< precision_t > > triangles;
 				std::vector< Vec3 > normals;
 				std::vector< uint8_t > activeEdges;
+				std::vector< uint32_t > neighbours;
 
 				triangles.reserve(count);
 				normals.reserve(count);
 				activeEdges.reserve(count);
+				neighbours.reserve(static_cast< size_t >(count) * 3U);
 
 				for ( const auto index : order )
 				{
 					triangles.push_back(m_triangles[index]);
 					normals.push_back(m_normals[index]);
 					activeEdges.push_back(m_activeEdges[index]);
+
+					for ( uint32_t edge = 0; edge < 3U; ++edge )
+					{
+						auto packed = this->packedNeighbour(index, edge);
+
+						if ( packed < SeveralNeighbours )
+						{
+							packed = placeOf[packed & NeighbourIndexMask] | (packed & ~NeighbourIndexMask);
+						}
+
+						neighbours.push_back(packed);
+					}
 				}
 
 				m_triangles = std::move(triangles);
 				m_normals = std::move(normals);
 				m_activeEdges = std::move(activeEdges);
+				m_neighbours = std::move(neighbours);
 				m_minimum = m_nodes.front().minimum;
 				m_maximum = m_nodes.front().maximum;
 			}
@@ -923,6 +1114,9 @@ namespace EmEn::Base::Math::Space3D
 			std::vector< Triangle< precision_t > > m_triangles;
 			std::vector< Vec3 > m_normals;
 			std::vector< uint8_t > m_activeEdges;
+			/* Three slots per triangle (its edges AB, BC, CA): the triangle across with its far corner (packed),
+			 * NoNeighbour or SeveralNeighbours. */
+			std::vector< uint32_t > m_neighbours;
 			std::vector< Node > m_nodes;
 			Vec3 m_minimum;
 			Vec3 m_maximum;

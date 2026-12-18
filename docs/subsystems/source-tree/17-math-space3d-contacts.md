@@ -80,6 +80,16 @@ a box resting on a face. Open work: `docs/todo/contact-manifold-generation.md`.
   (test `boxOnTheLowPartOfALargeSlopedTriangle`).
 - Feature ids: 0x10000000 | box incident face << 16 | clipped key (triangle face reference); 0x20000000 | box reference
   face << 16 | clipped key; 0x80000000 | box axis << 8 | triangle edge.
+- ⚠️ The axis is that of the PAIR alone: over a surface made of many triangles, a triangle the box overlaps by a corner
+  answers a box-face or an edge-edge axis leaning by 0.8° to 5° off the surface's normal, with a single point on its
+  own edge — a real support, not a duplicate. What a surface does with one such manifold per triangle:
+  [`33-math-space3d-internal-edges.md`](33-math-space3d-internal-edges.md) (2026-12-18).
+
+### One manifold per triangle of a SURFACE — see doc 33
+The generators above answer for ONE triangle as if it stood alone. The normal a surface really carries on a shared edge
+or a corner (the cone rule, every shape) and the filter that judges a round body's contacts with a surface together
+live in `Contacts/InternalEdge.hpp` and `Contacts/InternalEdgeFilter.hpp`:
+[`33-math-space3d-internal-edges.md`](33-math-space3d-internal-edges.md).
 
 ### Round shapes (`Contacts/RoundShapes.hpp`) — sphere ↔ sphere, sphere ↔ capsule, capsule ↔ capsule
 - Each reduces to the closest points of a point or a segment, then two spheres. Two parallel capsules (within

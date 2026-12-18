@@ -31,6 +31,31 @@ TR) — in `position()`'s frame (the world offset included), each wound with an 
   with a zero offset (the grounds today), to reconcile before an offset grid is used for physics.
 - A region outside the grid, inverted or non-finite visits nothing — no flat extension beyond the edge (unlike
   `getHeightAt()`'s clamp). Tests: `VertexFactoryGrid.Triangles*` (3).
+- The corners come in that documented order, ALWAYS (2026-12-18): the triangle is upward by construction — the Y of
+  (B − A) × (C − A) is the product of the cell's two sides, (BL.z − TL.z) × (TR.x − TL.x), whatever the heights — so
+  the swap that "made it upward" was dead code and was removed. The two queries below number the edges and the corners
+  from that order (test `TrianglesGiveTheirCornersInTheDocumentedOrder`, a relief of 30 for cells of 1).
+
+### What surrounds a triangle of the grid (`triangleApexAcross()`, `triangleFanAround()`, 2026-12-18)
+
+What the judgement of a contact normal on an edge or a corner reads (doc
+[`33-math-space3d-internal-edges.md`](33-math-space3d-internal-edges.md); the engine's ground wraps them). The cell
+(cellX, cellZ) has TL = point (cellX, cellZ), BL = (cellX, cellZ + 1), TR = (cellX + 1, cellZ), BR = (cellX + 1,
+cellZ + 1); half 0 is (TL, BL, TR), half 1 is (BL, BR, TR); edges 0 / 1 / 2 start at A / B / C.
+- `triangleApexAcross(cellX, cellZ, half, edge, apex)`: the far corner of the triangle sharing that edge, in
+  `position()`'s frame. The diagonal (edge 1 of half 0, edge 2 of half 1) always has one; a cell side has one unless it
+  is the grid's border (false). False too for a cell, a half or an edge out of range.
+- `triangleFanAround(cellX, cellZ, half, corner, fan)`: every vertex an edge of the triangulation joins to that corner —
+  SIX inside the grid (its two neighbours on each axis and the two ends of the diagonals through it, bottom-left and
+  top-right), fewer on the border. The output is a `StaticVector` of capacity ≥ 6 (a `requires`).
+- No activity flag is stored: whether an edge is active is computed from the two triangles when asked
+  (`InternalEdge::isSharedEdgeActive()`), with the caller's threshold.
+- Tests: `TheApexAcrossAnEdgeIsTheFarCornerOfTheTriangleThatSharesIt` (every edge of every triangle: the border
+  ones refused, the others answered with the corner the neighbour really holds),
+  `TheFanAroundACornerHoldsEveryPointAnEdgeJoinsToIt` (the exact number of corners with 2, 3, 4 and 6 joined
+  points), `TriangleNeighbourQueriesRefuseWhatIsOutOfRange` — on a grid WITH relief — and
+  `ASingleCellSharesItsDiagonalOnly` (a grid of one cell: one shared edge per triangle, fans of 2, 3, 3 and 3, 2, 3
+  points).
 
 ### Fractal noise and edge falloff — an archipelago (2026-10-26)
 

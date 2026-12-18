@@ -35,7 +35,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <iostream>
 #include <limits>
 #include <sstream>
 #include <string>
@@ -53,6 +52,7 @@
 #include "Math/Vector.hpp"
 #include "PixelFactory/Color.hpp"
 #include "PixelFactory/Pixmap.hpp"
+#include "StaticVector.hpp" // IWYU pragma: keep (a template body calls it: a forward declaration is not enough)
 #include "Types.hpp"
 
 /* Local inclusions. */
@@ -1175,9 +1175,11 @@ namespace EmEn::Base::VertexFactory
 			 * @note Each cell is split along its bottom-left → top-right diagonal, as `VertexGridResource`'s triangle strip
 			 * draws it (TL, BL, TR) + (BL, BR, TR). ⚠️ This is not the surface getHeightAt() answers: that one
 			 * interpolates the cell BILINEARLY (a curved patch), which differs from the two triangles inside the cell.
-			 * @note Each triangle is given with an UPWARD winding normal ((B − A) × (C − A) has a positive Y), in the
-			 * frame of position() (the world offset included). A region outside the grid, or a non-finite one, visits
-			 * nothing: unlike getHeightAt(), no flat extension is invented beyond the edge.
+			 * @note Each triangle is given with an UPWARD winding normal, in the frame of position() (the world offset
+			 * included), its corners in the order written above — triangleApexAcross() and triangleFanAround() number
+			 * the edges and the corners from it. Upward by construction: the Y of (B − A) × (C − A) is the product of
+			 * the cell's two sides, (BL.z − TL.z) × (TR.x − TL.x), whatever the heights. A region outside the grid, or a
+			 * non-finite one, visits nothing: unlike getHeightAt(), no flat extension is invented beyond the edge.
 			 * @param minX The region's minimum X.
 			 * @param minZ The region's minimum Z.
 			 * @param maxX The region's maximum X.
@@ -1225,18 +1227,6 @@ namespace EmEn::Base::VertexFactory
 				const index_data_t lastZ = toCell(localMaxZ);
 				size_t visited = 0;
 
-				const auto emit = [&function, &visited] (Math::Vector< 3, vertex_data_t > a, Math::Vector< 3, vertex_data_t > b, Math::Vector< 3, vertex_data_t > c, index_data_t cellX, index_data_t cellZ, uint8_t half) {
-					/* The upward winding: swap two corners when the normal points down. */
-					if ( Math::Vector< 3, vertex_data_t >::crossProduct(b - a, c - a)[Math::Y] < 0 )
-					{
-						std::swap(b, c);
-					}
-
-					function(a, b, c, cellX, cellZ, half);
-
-					++visited;
-				};
-
 				for ( index_data_t cellZ = firstZ; cellZ <= lastZ; ++cellZ )
 				{
 					for ( index_data_t cellX = firstX; cellX <= lastX; ++cellX )
@@ -1247,12 +1237,172 @@ namespace EmEn::Base::VertexFactory
 						const auto topRight = this->position(cell.topRightIndex());
 						const auto bottomRight = this->position(cell.bottomRightIndex());
 
-						emit(topLeft, bottomLeft, topRight, cellX, cellZ, 0);
-						emit(bottomLeft, bottomRight, topRight, cellX, cellZ, 1);
+						function(topLeft, bottomLeft, topRight, cellX, cellZ, uint8_t{0});
+						function(bottomLeft, bottomRight, topRight, cellX, cellZ, uint8_t{1});
+
+						visited += 2;
 					}
 				}
 
 				return visited;
+			}
+
+			/**
+			 * @brief Gives the far corner of the triangle that shares an edge of a triangle of the grid: the vertex
+			 * facing that edge on its other side.
+			 * @note The triangles and their corners are those of forEachTriangleInRegion(): half 0 is (TL, BL, TR), half 1
+			 * is (BL, BR, TR). The edges are numbered by the corner they start from: 0 for A → B, 1 for B → C, 2 for
+			 * C → A. The diagonal of a cell (edge 1 of half 0, edge 2 of half 1) always has a triangle across.
+			 * @param cellX The cell's index on X.
+			 * @param cellZ The cell's index on Z.
+			 * @param half The triangle of the cell: 0 or 1.
+			 * @param edge The edge of that triangle: 0, 1 or 2.
+			 * @param apex A reference to the vertex written on success, in the frame of position().
+			 * @return bool False on the border of the grid (no triangle shares that edge), and for a cell, a half or an
+			 * edge out of range.
+			 */
+			[[nodiscard]]
+			bool
+			triangleApexAcross (index_data_t cellX, index_data_t cellZ, uint32_t half, uint32_t edge, Math::Vector< 3, vertex_data_t > & apex) const noexcept
+			{
+				if ( cellX >= m_squaredQuadCount || cellZ >= m_squaredQuadCount || half > 1U || edge > 2U )
+				{
+					return false;
+				}
+
+				if ( half == 0U )
+				{
+					switch ( edge )
+					{
+						/* TL → BL, the cell's left side: the second triangle of the cell on the left, its BL. */
+						case 0U :
+							if ( cellX == 0 )
+							{
+								return false;
+							}
+
+							apex = this->positionBeside(cellX, cellZ, -1, 1);
+
+							return true;
+
+						/* BL → TR, the diagonal: the second triangle of this cell, its BR. */
+						case 1U :
+							apex = this->positionBeside(cellX, cellZ, 1, 1);
+
+							return true;
+
+						/* TR → TL, the cell's top side: the second triangle of the cell above, its TR. */
+						default :
+							if ( cellZ == 0 )
+							{
+								return false;
+							}
+
+							apex = this->positionBeside(cellX, cellZ, 1, -1);
+
+							return true;
+					}
+				}
+
+				switch ( edge )
+				{
+					/* BL → BR, the cell's bottom side: the first triangle of the cell below, its BL. */
+					case 0U :
+						if ( cellZ + 1 >= m_squaredQuadCount )
+						{
+							return false;
+						}
+
+						apex = this->positionBeside(cellX, cellZ, 0, 2);
+
+						return true;
+
+					/* BR → TR, the cell's right side: the first triangle of the cell on the right, its TR. */
+					case 1U :
+						if ( cellX + 1 >= m_squaredQuadCount )
+						{
+							return false;
+						}
+
+						apex = this->positionBeside(cellX, cellZ, 2, 0);
+
+						return true;
+
+					/* TR → BL, the diagonal: the first triangle of this cell, its TL. */
+					default :
+						apex = this->position(cellX, cellZ);
+
+						return true;
+				}
+			}
+
+			/**
+			 * @brief Gives every vertex joined by an edge of the triangulation to a corner of a triangle of the grid: six
+			 * inside the grid (its two neighbours on each axis and the two ends of the diagonals that pass through it),
+			 * fewer on the border.
+			 * @note The triangles and their corners are those of forEachTriangleInRegion(): half 0 is (TL, BL, TR), half 1
+			 * is (BL, BR, TR); the corners are 0 for A, 1 for B, 2 for C.
+			 * @tparam capacity The capacity of the output: 6 at least.
+			 * @param cellX The cell's index on X.
+			 * @param cellZ The cell's index on Z.
+			 * @param half The triangle of the cell: 0 or 1.
+			 * @param corner The corner of that triangle: 0, 1 or 2.
+			 * @param fan A reference to the vertices written (cleared first), in the frame of position().
+			 * @return bool False for a cell, a half or a corner out of range (the fan left empty).
+			 */
+			template< size_t capacity >
+			requires (capacity >= 6)
+			[[nodiscard]]
+			bool
+			triangleFanAround (index_data_t cellX, index_data_t cellZ, uint32_t half, uint32_t corner, StaticVector< Math::Vector< 3, vertex_data_t >, capacity > & fan) const noexcept
+			{
+				fan.clear();
+
+				if ( cellX >= m_squaredQuadCount || cellZ >= m_squaredQuadCount || half > 1U || corner > 2U )
+				{
+					return false;
+				}
+
+				/* The corner as a point of the grid: TL is the cell's own point, BL the one below, TR the one on the right. */
+				const bool onRight = half == 0U ? corner == 2U : corner != 0U;
+				const bool below = half == 0U ? corner == 1U : corner != 2U;
+				const auto pointX = static_cast< index_data_t >(cellX + (onRight ? 1U : 0U));
+				const auto pointZ = static_cast< index_data_t >(cellZ + (below ? 1U : 0U));
+				/* The highest point index on an axis. */
+				const index_data_t last = m_squaredQuadCount;
+
+				if ( pointX < last )
+				{
+					fan.push_back(this->positionBeside(pointX, pointZ, 1, 0));
+				}
+
+				if ( pointX > 0 )
+				{
+					fan.push_back(this->positionBeside(pointX, pointZ, -1, 0));
+				}
+
+				if ( pointZ < last )
+				{
+					fan.push_back(this->positionBeside(pointX, pointZ, 0, 1));
+				}
+
+				if ( pointZ > 0 )
+				{
+					fan.push_back(this->positionBeside(pointX, pointZ, 0, -1));
+				}
+
+				/* The diagonals run from a cell's bottom-left to its top-right. */
+				if ( pointX < last && pointZ > 0 )
+				{
+					fan.push_back(this->positionBeside(pointX, pointZ, 1, -1));
+				}
+
+				if ( pointX > 0 && pointZ < last )
+				{
+					fan.push_back(this->positionBeside(pointX, pointZ, -1, 1));
+				}
+
+				return true;
 			}
 
 			/**
@@ -2371,6 +2521,22 @@ namespace EmEn::Base::VertexFactory
 			}
 
 		private:
+
+			/**
+			 * @brief Returns the position of the point a few steps away from another one.
+			 * @pre The point reached is a point of the grid.
+			 * @param pointX The point's index on X.
+			 * @param pointZ The point's index on Z.
+			 * @param stepX The signed step on X.
+			 * @param stepZ The signed step on Z.
+			 * @return Math::Vector< 3, vertex_data_t >
+			 */
+			[[nodiscard]]
+			Math::Vector< 3, vertex_data_t >
+			positionBeside (index_data_t pointX, index_data_t pointZ, int32_t stepX, int32_t stepZ) const noexcept
+			{
+				return this->position(static_cast< index_data_t >(static_cast< int64_t >(pointX) + stepX), static_cast< index_data_t >(static_cast< int64_t >(pointZ) + stepZ));
+			}
 
 			/**
 			 * @brief Applies a transformation mode to update a value.
