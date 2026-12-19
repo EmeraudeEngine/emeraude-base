@@ -181,8 +181,8 @@ namespace EmEn::Base::Math::Space3D
 		/** A corner on or under the plane: its signed distance (negative = under) and its index. */
 		struct Candidate final
 		{
-			precision_t distance;
-			uint32_t index;
+			precision_t distance{0};
+			uint32_t index{0};
 		};
 
 		constexpr uint32_t CornerCount{8};

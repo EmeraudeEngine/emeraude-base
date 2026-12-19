@@ -328,8 +328,6 @@ namespace EmEn::Base::Testing
 	std::filesystem::path
 	testExecutablePath () noexcept
 	{
-		std::error_code error;
-
 #if IS_WINDOWS
 		std::wstring buffer(32768, L'\0');
 		const auto length = ::GetModuleFileNameW(nullptr, buffer.data(), static_cast< DWORD >(buffer.size()));
@@ -356,10 +354,12 @@ namespace EmEn::Base::Testing
 
 		buffer.resize(std::char_traits< char >::length(buffer.c_str()));
 
+		std::error_code error;
 		auto canonical = std::filesystem::canonical(buffer, error);
 
 		return error ? std::filesystem::path{} : canonical;
 #else
+		std::error_code error;
 		auto path = std::filesystem::read_symlink("/proc/self/exe", error);
 
 		return error ? std::filesystem::path{} : path;
