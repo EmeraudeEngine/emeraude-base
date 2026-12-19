@@ -26,10 +26,14 @@ usual approach). emeraude-base resolves it automatically and exposes:
 emeraude-base is the **single source of truth** for this path — your project reads these
 variables, it never recomputes them.
 
-The `<config>` architecture comes from `APP_ARCH`. If not passed on the command line, it
-defaults to `x86_64` on Linux/Windows; on macOS it follows `CMAKE_OSX_ARCHITECTURES` when
-set, otherwise the host architecture (`CMAKE_SYSTEM_PROCESSOR`) — so a native build on
-Apple Silicon picks `mac.arm64-*` automatically. A mismatch here is silent at compile time
+The `<config>` architecture comes from `APP_ARCH`. If not passed on the command line, it is
+derived from the target: on Linux from `CMAKE_SYSTEM_PROCESSOR` (`x86_64` → `x86_64`, `aarch64` → `arm64`), with MSVC
+from `CMAKE_CXX_COMPILER_ARCHITECTURE_ID` (`x64` → `x86_64`, `ARM64` → `arm64`, which follows a Visual Studio `-A`
+platform); on macOS it follows `CMAKE_OSX_ARCHITECTURES` when set, otherwise the host architecture
+(`CMAKE_SYSTEM_PROCESSOR`) — so a native build on Apple Silicon or Linux arm64 picks the `arm64` archive
+automatically. Any other architecture, or an `APP_ARCH` other than `x86_64` / `arm64`, stops the configure: those
+are the only two the archives are published for. (Until 2026-12-19 Linux and Windows assumed `x86_64`: a Linux arm64
+configure downloaded the x86_64 archive.) A mismatch here is silent at compile time
 and only surfaces at link time (`ld: ignoring file … found architecture 'x86_64', required
 architecture 'arm64'` followed by a wall of undefined symbols).
 

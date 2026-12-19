@@ -145,15 +145,37 @@ endif ()
 ## External dependencies (ext-deps-generator output)
 # Single source of truth: consumers read EMERAUDE_EXT_LIBS_PATH (+ _INCLUDE_DIR /
 # _LIB_DIR) after add_subdirectory(); they never recompute the path themselves.
+# The architecture token of the archive folder (ext-deps-generator publishes x86_64 and arm64) is DERIVED from the
+# target, never assumed: a hard-coded "x86_64" made a Linux arm64 configure download and extract the x86_64 archive
+# (2026-12-19), which only failed at link time. MSVC reports its target in CMAKE_CXX_COMPILER_ARCHITECTURE_ID (x64,
+# ARM64), which follows a Visual Studio -A platform and a cross vcvars environment; everywhere else the target is
+# CMAKE_SYSTEM_PROCESSOR (x86_64, aarch64, arm64; a toolchain file sets it for a cross build). An unknown
+# architecture is refused, a value passed with -DAPP_ARCH included.
 if ( NOT DEFINED APP_ARCH )
 	if ( APPLE )
 		# Native build: CMAKE_OSX_ARCHITECTURES is usually empty (CLion, plain cmake),
 		# the effective arch is the host one.
 		set(APP_ARCH ${CMAKE_SYSTEM_PROCESSOR})
 	else ()
-		set(APP_ARCH "x86_64")
+		if ( MSVC AND CMAKE_CXX_COMPILER_ARCHITECTURE_ID )
+			set(_emeraude_target_processor "${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}")
+		else ()
+			set(_emeraude_target_processor "${CMAKE_SYSTEM_PROCESSOR}")
+		endif ()
+		string(TOLOWER "${_emeraude_target_processor}" _emeraude_target_processor_lower)
+		if ( _emeraude_target_processor_lower MATCHES "^(x86_64|amd64|x64)$" )
+			set(APP_ARCH "x86_64")
+		elseif ( _emeraude_target_processor_lower MATCHES "^(aarch64|arm64)$" )
+			set(APP_ARCH "arm64")
+		else ()
+			message(FATAL_ERROR "[EmeraudeBase] Unsupported target architecture '${_emeraude_target_processor}' (CMAKE_SYSTEM_PROCESSOR '${CMAKE_SYSTEM_PROCESSOR}'): the external dependencies are published for x86_64 and arm64 only.")
+		endif ()
 	endif ()
 endif ()
+if ( NOT APP_ARCH MATCHES "^(x86_64|arm64)$" )
+	message(FATAL_ERROR "[EmeraudeBase] APP_ARCH '${APP_ARCH}' is not an architecture of the external dependencies (x86_64, arm64).")
+endif ()
+message(STATUS "[EmeraudeBase] Target architecture: ${APP_ARCH}")
 
 # ext-deps-generator only ships two configurations (Release / Debug).
 # Map CMake's optimized build types to "Release" so RelWithDebInfo and
