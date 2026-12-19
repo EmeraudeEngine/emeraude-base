@@ -330,9 +330,11 @@ TEST(String, floatTextRoundTrip)
 
 TEST(String, toNumber)
 {
-	/* Check 8-bit integers. */
-	ASSERT_EQ(String::toNumber< char >("-128"), std::numeric_limits< char >::lowest());
-	ASSERT_EQ(String::toNumber< char >("127"), std::numeric_limits< char >::max());
+	/* Check 8-bit integers. The signedness of a plain char is the ABI's: signed on x86-64 (Linux, macOS, Windows) and on
+	 * Apple arm64, UNSIGNED on Linux arm64 (AAPCS64), where "-128" is out of range and 255 is the maximum. Both bounds
+	 * are written from the type itself. */
+	ASSERT_EQ(String::toNumber< char >(std::to_string(static_cast< int >(std::numeric_limits< char >::lowest()))), std::numeric_limits< char >::lowest());
+	ASSERT_EQ(String::toNumber< char >(std::to_string(static_cast< int >(std::numeric_limits< char >::max()))), std::numeric_limits< char >::max());
 	ASSERT_EQ(String::toNumber< unsigned char >("0"), std::numeric_limits< unsigned char >::lowest());
 	ASSERT_EQ(String::toNumber< unsigned char >("255"), std::numeric_limits< unsigned char >::max());
 	ASSERT_EQ(String::toNumber< int8_t >("-128"), std::numeric_limits< int8_t >::lowest());
