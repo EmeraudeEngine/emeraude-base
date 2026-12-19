@@ -2353,3 +2353,15 @@ brackets there: strip them before parsing the address). Met 2026-12-12 in the en
 - **Proof**: `IOFileUtils.aWriteAsideKeepsTheReplacedFilePermissions` (0604 kept, an owner-read-only 0400 file replaced
   and kept 0400, a new file still written) failed on the former code (0664 both times) and passes. macOS (libc++) runs
   them and passes; Windows skips the two permission tests (2026-12-13, peers).
+
+## IO — a lock that says who owns a file: `IO::FileLock`, on a `.lock` file beside it, one byte past its end on Windows (2026-12-19)
+
+- Two processes of one application wrote the same journal (engine item `tracer-truncates-a-journal-another-process-writes`):
+  a rename that fails (Windows, a file held open) or succeeds silently (Linux, macOS) is no detection. The owner of a
+  file name is told by `IO::FileLock` (`flock` / `LockFileEx`), taken on an empty `<name>.lock` BEFORE anything is
+  done to the file, never on the file itself, and that lock file is never deleted.
+- ⚠️ `flock()`, never `fcntl(F_SETLK)`: record locks belong to the process (a second lock of the same process succeeds,
+  and closing any descriptor of the file drops them all).
+- ⚠️ A Windows range lock is MANDATORY: over the whole range it made the empty lock file unreadable to every other
+  program (an archive of the directory would fail). `FileLock` locks one byte at offset 2^63 - 1, which no read meets.
+- Source-tree § 35 (`docs/subsystems/source-tree/35-io-file-lock.md`).

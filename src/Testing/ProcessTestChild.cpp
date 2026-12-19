@@ -43,6 +43,8 @@
 
 /* Local inclusions. */
 #include "emeraude_platform.hpp"
+#include "IO/FileLock.hpp"
+#include "IO/IO.hpp"
 
 #if IS_WINDOWS
 	#ifndef WIN32_LEAN_AND_MEAN
@@ -272,6 +274,22 @@ namespace
 		if ( mode == "stdin" )
 		{
 			return reportStandardInput();
+		}
+
+		if ( mode == "lock" )
+		{
+			/* NOTE: The lock is released when this process ends: the exit code tells what the attempt found. */
+			const auto lock = EmEn::Base::IO::FileLock::tryAcquire(EmEn::Base::IO::u8path(std::string{parameter}));
+
+			switch ( lock.status() )
+			{
+				case EmEn::Base::IO::FileLockStatus::Acquired : return 10;
+				case EmEn::Base::IO::FileLockStatus::Held : return 11;
+				case EmEn::Base::IO::FileLockStatus::Failed : return 12;
+				case EmEn::Base::IO::FileLockStatus::Empty : return 13;
+			}
+
+			return 2;
 		}
 
 #if !IS_WINDOWS

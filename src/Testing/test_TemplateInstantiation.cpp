@@ -90,6 +90,7 @@
 #include "INIParser.hpp"
 #include "IO/ByteStream.hpp"
 #include "IO/ByteStreamBuffer.hpp"
+#include "IO/FileLock.hpp"
 #include "IO/FileStream.hpp"
 #include "IO/IO.hpp"
 #include "IO/LineReader.hpp"

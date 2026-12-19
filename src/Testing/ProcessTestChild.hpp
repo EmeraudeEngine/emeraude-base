@@ -41,7 +41,7 @@ namespace EmEn::Base::Testing
 	 * @note Modes (the second argument): "exit <code>", "streams" (writes "out" to its standard output, then "err" to its
 	 * standard error), "echo" (writes each following argument on its own line), "write <bytes>" (writes that many 'a'),
 	 * "sleep" (sleeps 60 s), "stdin" (writes "eof" when its standard input is already at its end), "signal" (POSIX:
-	 * raises SIGTERM). The child writes straight to its standard streams: it is the program under test, not a test.
+	 * raises SIGTERM), "lock <path>" (tries IO::FileLock::tryAcquire() on the path: exits 10 Acquired, 11 Held, 12 Failed). The child writes straight to its standard streams: it is the program under test, not a test.
 	 * @param argc The argument count of main().
 	 * @param argv The arguments of main().
 	 * @return std::optional< int > The exit code of the child, or nothing when the binary runs the tests.
