@@ -6,6 +6,7 @@ priority: unranked
 scope: src/MonotonicArena.hpp, src/Testing/test_MonotonicArena.cpp, CMakeLists.txt (APP_OSX_DEPLOYMENT_TARGET)
 opened: 2026-11-24
 tags: [macos, cpp, cleanup]
+needs: [macos]
 ---
 
 # Drop MonotonicBlockArena once every supported macOS has std::pmr (14.0)
