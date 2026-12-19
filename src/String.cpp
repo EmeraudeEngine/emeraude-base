@@ -61,23 +61,29 @@ namespace EmEn::Base::String
 				return character >= '0' && character <= '9';
 			};
 
+			/* NOTE: One bounded read: past the end, a NUL, which no rule below accepts (a NUL inside the text stops the
+			 * syntax as well, the final check then refuses it). */
+			const auto characterAt = [text] (size_t position) noexcept {
+				return position < text.size() ? text[position] : '\0';
+			};
+
 			size_t index = 0;
 
-			if ( index < text.size() && text[index] == '-' )
+			if ( characterAt(index) == '-' )
 			{
 				++index;
 			}
 
 			size_t mantissaDigits = 0;
 
-			for ( ; index < text.size() && isDigit(text[index]); ++index )
+			for ( ; isDigit(characterAt(index)); ++index )
 			{
 				++mantissaDigits;
 			}
 
-			if ( index < text.size() && text[index] == '.' )
+			if ( characterAt(index) == '.' )
 			{
-				for ( ++index; index < text.size() && isDigit(text[index]); ++index )
+				for ( ++index; isDigit(characterAt(index)); ++index )
 				{
 					++mantissaDigits;
 				}
@@ -88,18 +94,18 @@ namespace EmEn::Base::String
 				return false;
 			}
 
-			if ( index < text.size() && ( text[index] == 'e' || text[index] == 'E' ) )
+			if ( characterAt(index) == 'e' || characterAt(index) == 'E' )
 			{
 				++index;
 
-				if ( index < text.size() && ( text[index] == '+' || text[index] == '-' ) )
+				if ( characterAt(index) == '+' || characterAt(index) == '-' )
 				{
 					++index;
 				}
 
 				size_t exponentDigits = 0;
 
-				for ( ; index < text.size() && isDigit(text[index]); ++index )
+				for ( ; isDigit(characterAt(index)); ++index )
 				{
 					++exponentDigits;
 				}

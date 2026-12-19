@@ -250,7 +250,7 @@ namespace
 	struct FloatText final
 	{
 		std::string_view text;
-		float value;
+		float value{0.0F};
 	};
 }
 
@@ -273,10 +273,10 @@ TEST(String, parseFloatAccepts)
 TEST(String, parseFloatRefuses)
 {
 	/* Not exactly one finite float: empty, a sign alone, a leading '+', a space, a comma, a suffix, a hexadecimal
-	 * form, an unfinished exponent, a word, a non-finite name, an overflow, an underflow. */
-	constexpr std::array< std::string_view, 18 > refused{
+	 * form, an unfinished exponent, a word, a non-finite name, an overflow, an underflow, a NUL inside the text. */
+	constexpr std::array< std::string_view, 21 > refused{
 		"", "-", ".", "+1.5", " 1.5", "1.5 ", "1,5", "1.5x", "0x1p3", "1e", "1e+", "noon", "inf", "-inf", "nan", "1e39",
-		"-1e39", "1e-60"
+		"-1e39", "1e-60", std::string_view{"\0", 1}, std::string_view{"1\0", 2}, std::string_view{"1e\0", 3}
 	};
 
 	for ( const auto parse : FloatParsers )
