@@ -32,7 +32,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <initializer_list>
 #include <limits>
 #include <type_traits>
 
@@ -133,112 +132,6 @@ namespace EmEn::Base::Math::Space3D
 					crossing.outgoingEdge = currentInside ? static_cast< uint8_t >(4U + planeIndex) : current.outgoingEdge;
 
 					output.push_back(crossing);
-				}
-			}
-		}
-
-		/** @brief A candidate contact point before the reduction. */
-		template< typename precision_t >
-		struct Candidate final
-		{
-			Vector< 3, precision_t > position;
-			precision_t depth{0};
-			uint32_t featureId{0};
-		};
-
-		/**
-		 * @brief Picks at most 4 candidates that span the contact best (Gregorius, GDC 2015): the deepest, the farthest
-		 * from it, then the two that make the largest triangles on either side of that segment.
-		 * @note Ties break on the feature id, so the choice does not depend on the clipping order.
-		 */
-		template< typename precision_t >
-		void
-		reduceToFour (const StaticVector< Candidate< precision_t >, 8 > & candidates, const Vector< 3, precision_t > & normal, ContactManifold< precision_t > & manifold) noexcept
-		{
-			if ( candidates.size() <= ContactManifold< precision_t >::MaxPoints )
-			{
-				for ( const auto & candidate : candidates )
-				{
-					manifold.addPoint({candidate.position, candidate.depth, candidate.featureId});
-				}
-
-				return;
-			}
-
-			const auto better = [] (precision_t score, uint32_t id, precision_t bestScore, uint32_t bestId) {
-				return score > bestScore || (score == bestScore && id < bestId);
-			};
-
-			/* 1. The deepest point. */
-			size_t first = 0;
-
-			for ( size_t index = 1; index < candidates.size(); ++index )
-			{
-				if ( better(candidates[index].depth, candidates[index].featureId, candidates[first].depth, candidates[first].featureId) )
-				{
-					first = index;
-				}
-			}
-
-			/* 2. The farthest from it. */
-			size_t second = first == 0 ? 1 : 0;
-			precision_t secondScore = -1;
-
-			for ( size_t index = 0; index < candidates.size(); ++index )
-			{
-				if ( index == first )
-				{
-					continue;
-				}
-
-				const precision_t score = (candidates[index].position - candidates[first].position).lengthSquared();
-
-				if ( better(score, candidates[index].featureId, secondScore, candidates[second].featureId) )
-				{
-					second = index;
-					secondScore = score;
-				}
-			}
-
-			/* 3. and 4. The largest signed triangle areas on each side of the first segment. */
-			const auto segment = candidates[second].position - candidates[first].position;
-
-			size_t third = candidates.size();
-			size_t fourth = third;
-			precision_t thirdScore = 0;
-			precision_t fourthScore = 0;
-
-			for ( size_t index = 0; index < candidates.size(); ++index )
-			{
-				if ( index == first || index == second )
-				{
-					continue;
-				}
-
-				const auto toPoint = candidates[index].position - candidates[first].position;
-				const precision_t area = Vector< 3, precision_t >::dotProduct(Vector< 3, precision_t >::crossProduct(segment, toPoint), normal);
-				const uint32_t id = candidates[index].featureId;
-
-				if ( area > 0 && (third == candidates.size() || better(area, id, thirdScore, candidates[third].featureId)) )
-				{
-					third = index;
-					thirdScore = area;
-				}
-
-				if ( area < 0 && (fourth == candidates.size() || better(-area, id, fourthScore, candidates[fourth].featureId)) )
-				{
-					fourth = index;
-					fourthScore = -area;
-				}
-			}
-
-			for ( const auto index : {first, second, third, fourth} )
-			{
-				if ( index < candidates.size() )
-				{
-					const auto & candidate = candidates[index];
-
-					manifold.addPoint({candidate.position, candidate.depth, candidate.featureId});
 				}
 			}
 		}
@@ -507,7 +400,7 @@ namespace EmEn::Base::Math::Space3D
 		const precision_t referencePlane = Vec3::dotProduct(referenceNormal, reference.center()) + reference.halfExtent(referenceAxis);
 		const uint32_t faceBits = (referenceIsB ? 0x40000000U : 0U) | (referenceFace << 24U) | (incidentFace << 16U);
 
-		StaticVector< Candidate< precision_t >, 8 > candidates;
+		StaticVector< ContactPoint< precision_t >, 8 > candidates;
 
 		for ( const auto & vertex : polygon )
 		{
@@ -531,7 +424,7 @@ namespace EmEn::Base::Math::Space3D
 
 		manifold.setNormal(normal);
 
-		reduceToFour(candidates, normal, manifold);
+		reduceContactPoints(candidates, normal, manifold);
 
 		return true;
 	}

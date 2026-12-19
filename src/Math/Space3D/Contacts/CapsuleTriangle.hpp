@@ -30,9 +30,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <type_traits>
 #include <utility>
 
@@ -424,5 +424,22 @@ namespace EmEn::Base::Math::Space3D
 		manifold.flip();
 
 		return true;
+	}
+
+	/**
+	 * @brief Returns the feature of the CAPSULE alone that a capsule ↔ triangle feature id names: none. Its points are
+	 * the ends of its segment CLIPPED to the triangle's prism (an end of the capsule only when the clip left it), or
+	 * its closest point to a feature of the triangle: the triangle shapes every one of them, and the id does not say
+	 * when an end is the capsule's own.
+	 * @note mergeSurfaceContacts() therefore keeps a capsule's points per triangle and reduces them: a capsule lying
+	 * across two triangles keeps the two points of their shared edge.
+	 * @return std::optional< uint32_t > Always nothing.
+	 */
+	[[nodiscard]]
+	constexpr
+	std::optional< uint32_t >
+	capsuleTriangleShapeFeature (uint32_t /*featureId*/) noexcept
+	{
+		return std::nullopt;
 	}
 }

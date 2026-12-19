@@ -35,6 +35,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <numbers>
+#include <optional>
 #include <ranges>
 #include <sstream>
 #include <string>
@@ -1403,6 +1404,149 @@ TEST(MathSpace3DContacts, boxUnderATriangleAndSpecialCases)
 	EXPECT_FALSE(computeContactManifold(makeBox({1.0F, 0.0F, 0.0F}, {0.5F, 0.5F, 0.5F}), collinear, manifold));
 }
 
+namespace
+{
+	/** What a box ↔ triangle manifold along the face holds — a census, so that the test asserts on counts (static
+	 * analysis ledger, § How clang-tidy counts a GoogleTest assertion). */
+	struct AlongFaceCensus
+	{
+		/** The points off the expected depth, off the expected height, outside the expected X strip. */
+		size_t offDepth{0};
+		size_t offHeight{0};
+		size_t offStrip{0};
+		/** The positions of the points whose id names a corner of the box alone. */
+		std::vector< Vec3 > corners;
+	};
+
+	/** What every point of a manifold along the face should be, given BY NAME (four values of one type). */
+	struct AlongFaceExpectation
+	{
+		float depth{0.0F};
+		float height{0.0F};
+		float stripStart{0.0F};
+		float stripEnd{0.0F};
+	};
+
+	AlongFaceCensus
+	alongFaceCensus (const ContactManifold< float > & manifold, const AlongFaceExpectation & expected)
+	{
+		AlongFaceCensus census;
+
+		for ( const auto & point : manifold.points() )
+		{
+			census.offDepth += std::abs(point.depth() - expected.depth) > Tolerance ? 1U : 0U;
+			census.offHeight += std::abs(point.position()[Y] - expected.height) > Tolerance ? 1U : 0U;
+			census.offStrip += point.position()[X] < expected.stripStart - Tolerance || point.position()[X] > expected.stripEnd + Tolerance ? 1U : 0U;
+
+			if ( boxTriangleShapeFeature(point.featureId()).has_value() )
+			{
+				census.corners.push_back(point.position());
+			}
+		}
+
+		return census;
+	}
+
+	/** How many points of two manifolds differ, place by place, in any bit of their id, depth or position; the larger
+	 * count of points when the counts differ. */
+	size_t
+	differingPoints (const ContactManifold< float > & lhs, const ContactManifold< float > & rhs)
+	{
+		if ( lhs.points().size() != rhs.points().size() )
+		{
+			return std::max(lhs.points().size(), rhs.points().size());
+		}
+
+		size_t differing = 0;
+
+		for ( size_t index = 0; index < lhs.points().size(); ++index )
+		{
+			const auto & a = lhs.points()[index];
+			const auto & b = rhs.points()[index];
+			const bool same = a.featureId() == b.featureId() && a.depth() == b.depth() && a.position()[X] == b.position()[X] && a.position()[Y] == b.position()[Y] && a.position()[Z] == b.position()[Z];
+
+			differing += same ? 0U : 1U;
+		}
+
+		return differing;
+	}
+}
+
+TEST(MathSpace3DContacts, boxTriangleAlongTheFaceGivesTheSupportsWhereASideFaceAnswers)
+{
+	/* A 1.04 m box — a 1 m box inflated by a 2 cm speculative margin — 2.2 cm into a flat ground; its -X face overhangs
+	 * the cell beside by 2 cm. The half of that cell under it answers the box's SIDE face: 2 cm sideways is cheaper than
+	 * 2.2 cm up. */
+	const auto box = makeBox({-3.5F, 0.498F, -30.0F}, {0.52F, 0.52F, 0.52F});
+	/* The cell x in [-5, -4], z in [-31, -30], its half that holds (-4, -31), wound upward. */
+	const Triangle< float > beside{Vec3{-5.0F, 0.0F, -31.0F}, Vec3{-4.0F, 0.0F, -30.0F}, Vec3{-4.0F, 0.0F, -31.0F}};
+
+	ContactManifold< float > sideways;
+
+	ASSERT_TRUE(computeContactManifold(box, beside, sideways));
+	/* From the box to the triangle, which lies on its -X side. */
+	expectNormal(sideways, {-1.0F, 0.0F, 0.0F});
+
+	/* Along the triangle's face: the box's bottom over the triangle, at its true depth — its corner among them. */
+	ContactManifold< float > manifold;
+
+	ASSERT_TRUE(computeContactManifoldAlongFace(box, beside, Vec3{0.0F, 1.0F, 0.0F}, manifold));
+	expectNormal(manifold, {0.0F, -1.0F, 0.0F});
+	ASSERT_FALSE(manifold.empty());
+
+	/* Every point 2.2 cm deep, halfway between the box's bottom and the ground, in the strip the box overhangs. */
+	const auto census = alongFaceCensus(manifold, {.depth = 0.022F, .height = -0.011F, .stripStart = -4.02F, .stripEnd = -4.0F});
+
+	EXPECT_EQ(census.offDepth, 0U);
+	EXPECT_EQ(census.offHeight, 0U);
+	EXPECT_EQ(census.offStrip, 0U);
+	ASSERT_EQ(census.corners.size(), 1U);
+	EXPECT_NEAR(census.corners.front()[X], -4.02F, Tolerance);
+	EXPECT_NEAR(census.corners.front()[Z], -30.52F, Tolerance);
+
+	/* The side is the one the direction gives, whatever its length; the winding does not choose it. */
+	ContactManifold< float > again;
+
+	ASSERT_TRUE(computeContactManifoldAlongFace(box, Triangle< float >{beside.pointA(), beside.pointC(), beside.pointB()}, Vec3{0.0F, 3.0F, 0.0F}, again));
+	expectNormal(again, {0.0F, -1.0F, 0.0F});
+	EXPECT_EQ(again.points().size(), manifold.points().size());
+}
+
+TEST(MathSpace3DContacts, boxTriangleAlongTheFaceAndTheFaceCaseAgree)
+{
+	/* Where the face is already the answer, along the face is the same contact, to the bit. */
+	const auto box = makeBox({0.0F, 0.24F, 0.2F}, {0.25F, 0.25F, 0.25F}, {0.0F, 1.0F, 0.0F}, 0.3F);
+
+	ContactManifold< float > generated;
+	ContactManifold< float > alongFace;
+
+	ASSERT_TRUE(computeContactManifold(box, floorTriangle(), generated));
+	ASSERT_TRUE(computeContactManifoldAlongFace(box, floorTriangle(), Vec3{0.0F, 1.0F, 0.0F}, alongFace));
+	EXPECT_GE(generated.points().size(), 1U);
+	EXPECT_EQ(alongFace.normal()[Y], generated.normal()[Y]);
+	EXPECT_EQ(differingPoints(alongFace, generated), 0U);
+}
+
+TEST(MathSpace3DContacts, boxTriangleAlongTheFaceSpecialCases)
+{
+	ContactManifold< float > manifold;
+
+	/* The box's facing side above the plane: nothing goes through it. */
+	EXPECT_FALSE(computeContactManifoldAlongFace(makeBox({0.0F, 0.26F, 0.2F}, {0.25F, 0.25F, 0.25F}), floorTriangle(), Vec3{0.0F, 1.0F, 0.0F}, manifold));
+	EXPECT_TRUE(manifold.empty());
+
+	/* The box beside the triangle: its bottom is over none of it. */
+	EXPECT_FALSE(computeContactManifoldAlongFace(makeBox({3.0F, 0.24F, 0.0F}, {0.25F, 0.25F, 0.25F}), floorTriangle(), Vec3{0.0F, 1.0F, 0.0F}, manifold));
+
+	/* From under the triangle: its top face, the normal up. */
+	ASSERT_TRUE(computeContactManifoldAlongFace(makeBox({0.0F, -0.24F, 0.2F}, {0.25F, 0.25F, 0.25F}), floorTriangle(), Vec3{0.0F, -1.0F, 0.0F}, manifold));
+	expectNormal(manifold, {0.0F, 1.0F, 0.0F});
+
+	const Triangle< float > collinear{Vec3{0.0F, 0.0F, 0.0F}, Vec3{1.0F, 0.0F, 0.0F}, Vec3{2.0F, 0.0F, 0.0F}};
+
+	EXPECT_FALSE(computeContactManifoldAlongFace(makeBox({1.0F, 0.0F, 0.0F}, {0.5F, 0.5F, 0.5F}), collinear, Vec3{0.0F, 1.0F, 0.0F}, manifold));
+}
+
 TEST(MathSpace3DContacts, randomBoxTrianglePairsSeparateAlongTheNormal)
 {
 	Draw draw{0xB07AU};
@@ -1578,4 +1722,58 @@ TEST(MathSpace3DContacts, boxHalfSpaceKeepsTheFourDeepestCorners)
 	ASSERT_TRUE(computeHalfSpaceContactManifold(makeBox({0.0F, -3.0F, 0.0F}, {0.5F, 0.5F, 0.5F}), up, 0.0F, manifold));
 	EXPECT_EQ(manifold.points().size(), ContactManifold< float >::MaxPoints);
 	EXPECT_NEAR(manifold.maximumDepth(), 3.5F, Tolerance);
+}
+
+TEST(MathSpace3DContacts, spanningContactPointsKeepsFourOrFewerInTheirOrder)
+{
+	EmEn::Base::StaticVector< ContactPoint< float >, 8 > candidates;
+
+	candidates.push_back({Vec3{0.0F, 0.0F, 0.0F}, 0.01F, 7U});
+	candidates.push_back({Vec3{1.0F, 0.0F, 0.0F}, 0.03F, 3U});
+	candidates.push_back({Vec3{0.0F, 0.0F, 1.0F}, 0.02F, 5U});
+
+	const auto kept = spanningContactPoints(candidates, Vec3{0.0F, 1.0F, 0.0F});
+
+	ASSERT_EQ(kept.size(), 3U);
+	EXPECT_EQ(kept[0], 0U);
+	EXPECT_EQ(kept[1], 1U);
+	EXPECT_EQ(kept[2], 2U);
+
+	candidates.clear();
+
+	EXPECT_TRUE(spanningContactPoints(candidates, Vec3{0.0F, 1.0F, 0.0F}).empty());
+}
+
+TEST(MathSpace3DContacts, spanningContactPointsTakesTheDeepestTheFarthestThenTheLargestAreas)
+{
+	/* A 2 m square's corners, an inner point, the deepest one inside. */
+	EmEn::Base::StaticVector< ContactPoint< float >, 8 > candidates;
+
+	candidates.push_back({Vec3{1.0F, 0.0F, 1.0F}, 0.01F, 1U});
+	candidates.push_back({Vec3{-1.0F, 0.0F, 1.0F}, 0.01F, 2U});
+	candidates.push_back({Vec3{-1.0F, 0.0F, -1.0F}, 0.01F, 3U});
+	candidates.push_back({Vec3{1.0F, 0.0F, -1.0F}, 0.01F, 4U});
+	candidates.push_back({Vec3{0.2F, 0.0F, 0.1F}, 0.05F, 5U});
+	candidates.push_back({Vec3{0.5F, 0.0F, 0.0F}, 0.01F, 6U});
+
+	const auto kept = spanningContactPoints(candidates, Vec3{0.0F, 1.0F, 0.0F});
+
+	/* The deepest (the inner point), the farthest from it (−1, −1), then the largest triangle on each side of that
+	 * segment: (−1, 1) on one side, (1, −1) on the other. */
+	ASSERT_EQ(kept.size(), 4U);
+	EXPECT_EQ(kept[0], 4U);
+	EXPECT_EQ(kept[1], 2U);
+	EXPECT_EQ(kept[2], 1U);
+	EXPECT_EQ(kept[3], 3U);
+
+	/* The same, through a manifold. */
+	ContactManifold< float > manifold;
+
+	reduceContactPoints(candidates, Vec3{0.0F, 1.0F, 0.0F}, manifold);
+
+	ASSERT_EQ(manifold.points().size(), 4U);
+	EXPECT_EQ(manifold.points()[0].featureId(), 5U);
+	EXPECT_EQ(manifold.points()[1].featureId(), 3U);
+	EXPECT_EQ(manifold.points()[2].featureId(), 2U);
+	EXPECT_EQ(manifold.points()[3].featureId(), 4U);
 }

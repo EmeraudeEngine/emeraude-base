@@ -166,6 +166,7 @@
 #include "Math/Space3D/Contacts/HalfSpace.hpp"
 #include "Math/Space3D/Contacts/InternalEdge.hpp"
 #include "Math/Space3D/Contacts/InternalEdgeFilter.hpp"
+#include "Math/Space3D/Contacts/ManifoldMerge.hpp"
 #include "Math/Space3D/Contacts/RoundShapes.hpp"
 #include "Math/Space3D/Contacts/SphereBox.hpp"
 #include "Math/Space3D/Contacts/SphereTriangle.hpp"
@@ -400,6 +401,10 @@ template class EmEn::Base::Math::Space3D::InternalEdge::Filter< float, uint32_t,
 template class EmEn::Base::Math::Space3D::InternalEdge::Filter< float, uint64_t >;
 template struct EmEn::Base::Math::Space3D::InternalEdge::Tolerances< double >;
 template struct EmEn::Base::Math::Space3D::InternalEdge::Tolerances< float >;
+template class EmEn::Base::Math::Space3D::MergedContactPoint<>;
+template class EmEn::Base::Math::Space3D::MergedContactPoint< double >;
+template class EmEn::Base::Math::Space3D::MergedManifold<>;
+template class EmEn::Base::Math::Space3D::MergedManifold< double >;
 template class EmEn::Base::Math::Space3D::Line<>;
 template class EmEn::Base::Math::Space3D::Line< double >;
 template class EmEn::Base::Math::Space3D::OrientedBox<>;

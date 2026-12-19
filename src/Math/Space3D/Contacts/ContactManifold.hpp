@@ -27,11 +27,14 @@
 #pragma once
 
 /* STL inclusions. */
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list> // IWYU pragma: keep (a range-for over a braced list uses std::initializer_list, [dcl.init.list])
 #include <sstream>
 #include <string>
 #include <type_traits>
+#include <utility>
 
 /* Local inclusions for usages. */
 #include "Math/Vector.hpp"
@@ -309,4 +312,211 @@ namespace EmEn::Base::Math::Space3D
 			Vector< 3, precision_t > m_normal;
 			StaticVector< ContactPoint< precision_t >, MaxPoints > m_points;
 	};
+
+	/**
+	 * @brief A candidate of spanningContactPoints(): a point with a position, a depth and a feature id.
+	 * @note ContactPoint is one; so is MergedContactPoint (ManifoldMerge.hpp), whose id is 64 bits.
+	 */
+	template< typename point_t, typename precision_t >
+	concept ContactCandidate = requires (const point_t & point) {
+		{ point.position() } -> std::convertible_to< const Vector< 3, precision_t > & >;
+		{ point.depth() } -> std::convertible_to< precision_t >;
+		{ point.featureId() } -> std::unsigned_integral;
+	};
+
+	namespace ContactManifoldDetail
+	{
+		/**
+		 * @brief Whether a candidate's score beats the best one's: higher, or as high with a lower feature id.
+		 * @param score The candidate's score.
+		 * @param id The candidate's feature id.
+		 * @param bestScore The best score so far.
+		 * @param bestId The best candidate's feature id.
+		 * @return bool
+		 */
+		template< typename precision_t, typename id_t >
+		[[nodiscard]]
+		constexpr
+		bool
+		beats (precision_t score, id_t id, precision_t bestScore, id_t bestId) noexcept
+		{
+			return score > bestScore || (score == bestScore && id < bestId);
+		}
+
+		/**
+		 * @brief Returns the index of the deepest candidate (of two as deep, the lower feature id).
+		 * @param candidates A reference to the candidates. @pre Not empty.
+		 * @return size_t
+		 */
+		template< typename precision_t, typename point_t, size_t capacity >
+		[[nodiscard]]
+		size_t
+		deepestCandidate (const StaticVector< point_t, capacity > & candidates) noexcept
+		{
+			size_t first = 0;
+
+			for ( size_t index = 1; index < candidates.size(); ++index )
+			{
+				if ( beats< precision_t >(candidates[index].depth(), candidates[index].featureId(), candidates[first].depth(), candidates[first].featureId()) )
+				{
+					first = index;
+				}
+			}
+
+			return first;
+		}
+
+		/**
+		 * @brief Returns the index of the candidate farthest from another (of two as far, the lower feature id).
+		 * @param candidates A reference to the candidates. @pre At least 2.
+		 * @param first The index of the other candidate.
+		 * @return size_t
+		 */
+		template< typename precision_t, typename point_t, size_t capacity >
+		[[nodiscard]]
+		size_t
+		farthestCandidate (const StaticVector< point_t, capacity > & candidates, size_t first) noexcept
+		{
+			size_t second = first == 0 ? 1 : 0;
+			precision_t secondScore = -1;
+
+			for ( size_t index = 0; index < candidates.size(); ++index )
+			{
+				if ( index == first )
+				{
+					continue;
+				}
+
+				const precision_t score = (candidates[index].position() - candidates[first].position()).lengthSquared();
+
+				if ( beats(score, candidates[index].featureId(), secondScore, candidates[second].featureId()) )
+				{
+					second = index;
+					secondScore = score;
+				}
+			}
+
+			return second;
+		}
+
+		/**
+		 * @brief Returns the indices of the candidates that make the largest signed triangle area with a segment, one on
+		 * each side of it as seen along the normal (of two as large, the lower feature id); `candidates.size()` for a side
+		 * no candidate stands on.
+		 * @param candidates A reference to the candidates.
+		 * @param first The index of the segment's start.
+		 * @param second The index of the segment's end.
+		 * @param normal A reference to the contact normal.
+		 * @return std::pair< size_t, size_t > The positive side's, then the negative side's.
+		 */
+		template< typename precision_t, typename point_t, size_t capacity >
+		[[nodiscard]]
+		std::pair< size_t, size_t >
+		largestAreasOnEachSide (const StaticVector< point_t, capacity > & candidates, size_t first, size_t second, const Vector< 3, precision_t > & normal) noexcept
+		{
+			const auto segment = candidates[second].position() - candidates[first].position();
+
+			size_t third = candidates.size();
+			size_t fourth = third;
+			precision_t thirdScore = 0;
+			precision_t fourthScore = 0;
+
+			for ( size_t index = 0; index < candidates.size(); ++index )
+			{
+				if ( index == first || index == second )
+				{
+					continue;
+				}
+
+				const auto toPoint = candidates[index].position() - candidates[first].position();
+				const precision_t area = Vector< 3, precision_t >::dotProduct(Vector< 3, precision_t >::crossProduct(segment, toPoint), normal);
+				const auto id = candidates[index].featureId();
+
+				if ( area > 0 && (third == candidates.size() || beats(area, id, thirdScore, candidates[third].featureId())) )
+				{
+					third = index;
+					thirdScore = area;
+				}
+
+				if ( area < 0 && (fourth == candidates.size() || beats(-area, id, fourthScore, candidates[fourth].featureId())) )
+				{
+					fourth = index;
+					fourthScore = -area;
+				}
+			}
+
+			return {third, fourth};
+		}
+	}
+
+	/**
+	 * @brief Picks, among candidate contact points, the at most 4 that span the contact best (D. Gregorius, "Robust
+	 * Contact Creation for Physics Simulations", GDC 2015): the deepest, the farthest from it, then the two that make the
+	 * largest triangles with that segment, one on each side of it as seen along the normal.
+	 * @note Every candidate is kept, in its order, when there are 4 or fewer. Ties break on the feature id (the lower
+	 * wins), so the choice does not depend on the order of equal candidates.
+	 * @note Used by the box generators (BoxBox, BoxTriangle) on their clipped polygons, and by the merge of a body's
+	 * contacts with several triangles (mergeSurfaceContacts()).
+	 * @tparam precision_t The precision type.
+	 * @tparam point_t The candidate type (ContactCandidate).
+	 * @tparam capacity The capacity of the candidates.
+	 * @param candidates A reference to the candidates.
+	 * @param normal A reference to the contact normal (unit length).
+	 * @return StaticVector< size_t, ContactManifold< precision_t >::MaxPoints > The indices of the kept candidates: when
+	 * there are more than 4, the deepest, the farthest from it, then the largest triangle on each side (an absent side
+	 * is left out).
+	 */
+	template< typename precision_t, typename point_t, size_t capacity >
+	[[nodiscard]]
+	StaticVector< size_t, ContactManifold< precision_t >::MaxPoints >
+	spanningContactPoints (const StaticVector< point_t, capacity > & candidates, const Vector< 3, precision_t > & normal) noexcept requires (std::is_floating_point_v< precision_t > && ContactCandidate< point_t, precision_t >)
+	{
+		/* NOTE: every push below is proven in capacity — at most MaxPoints candidates in the first branch, four indices in
+		 * the second. */
+		StaticVector< size_t, ContactManifold< precision_t >::MaxPoints > kept;
+
+		if ( candidates.size() <= ContactManifold< precision_t >::MaxPoints )
+		{
+			for ( size_t index = 0; index < candidates.size(); ++index )
+			{
+				kept.push_back(index);
+			}
+
+			return kept;
+		}
+
+		/* 1. The deepest point. 2. The farthest from it. 3. and 4. The largest signed triangle areas on each side of the
+		 * first segment. */
+		const size_t first = ContactManifoldDetail::deepestCandidate< precision_t >(candidates);
+		const size_t second = ContactManifoldDetail::farthestCandidate< precision_t >(candidates, first);
+		const auto [third, fourth] = ContactManifoldDetail::largestAreasOnEachSide(candidates, first, second, normal);
+
+		for ( const auto index : {first, second, third, fourth} )
+		{
+			if ( index < candidates.size() )
+			{
+				kept.push_back(index);
+			}
+		}
+
+		return kept;
+	}
+
+	/**
+	 * @brief Adds to a manifold the at most 4 candidates that span the contact best (spanningContactPoints()).
+	 * @tparam precision_t The precision type.
+	 * @tparam capacity The capacity of the candidates.
+	 * @param candidates A reference to the candidates.
+	 * @param normal A reference to the contact normal (unit length); the manifold's own is not changed.
+	 * @param manifold A reference to the manifold the kept points are added to.
+	 */
+	template< typename precision_t, size_t capacity >
+	void
+	reduceContactPoints (const StaticVector< ContactPoint< precision_t >, capacity > & candidates, const Vector< 3, precision_t > & normal, ContactManifold< precision_t > & manifold) noexcept requires (std::is_floating_point_v< precision_t >)
+	{
+		for ( const auto index : spanningContactPoints(candidates, normal) )
+		{
+			static_cast< void >(manifold.addPoint(candidates[index]));
+		}
+	}
 }

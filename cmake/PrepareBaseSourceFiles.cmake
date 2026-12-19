@@ -164,6 +164,7 @@ set(EMERAUDE_BASE_TEST_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_MathSpace3DContacts.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_MathSpace3DConvexDistance.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_MathSpace3DInternalEdge.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_MathSpace3DManifoldMerge.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_MathSpace3DTriangleMesh.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_MathTransformConversions.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_MathVector.cpp

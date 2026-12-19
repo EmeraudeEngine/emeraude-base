@@ -29,6 +29,7 @@
 /* STL inclusions. */
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <type_traits>
 
 /* Local inclusions for usages. */
@@ -261,5 +262,25 @@ namespace EmEn::Base::Math::Space3D
 		manifold.flip();
 
 		return true;
+	}
+
+	/** @brief The id sphereTriangleShapeFeature() gives: the sphere's one surface point (computeContactManifold() of a
+	 * sphere and a triangle never gives 0). */
+	inline constexpr uint32_t SphereShapeFeature{0U};
+
+	/**
+	 * @brief Returns the feature of the SPHERE alone that a sphere ↔ triangle feature id names: always the sphere's one
+	 * surface point. A sphere touches a locally flat surface at the point under its centre along the normal, whatever
+	 * triangle — or feature of a triangle — reports it.
+	 * @note mergeSurfaceContacts() keeps the points of one sphere along one direction as ONE point (the deepest), with an
+	 * id that does not change when the sphere rolls from one triangle to the next.
+	 * @return std::optional< uint32_t > Always SphereShapeFeature.
+	 */
+	[[nodiscard]]
+	constexpr
+	std::optional< uint32_t >
+	sphereTriangleShapeFeature (uint32_t /*featureId*/) noexcept
+	{
+		return SphereShapeFeature;
 	}
 }

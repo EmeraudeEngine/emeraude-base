@@ -17,6 +17,9 @@ a box resting on a face. Open work: `docs/todo/contact-manifold-generation.md`.
 - Up to `MaxPoints` = 4 points (`StaticVector`), each with its position HALFWAY between the two surfaces, its own
   depth (positive = penetrating) and a feature id that stays the same while the same features touch — what a solver
   matches to warm-start its accumulated impulses. `addPoint()` refuses a fifth point (`false`).
+- Beside it (2026-12-19): `spanningContactPoints(candidates, normal)` / `reduceContactPoints(candidates, normal,
+  manifold)`, the reduction to 4 points the box generators use (formerly `BoxBoxDetail::reduceToFour()`), public for
+  the merge of a body's manifolds with a surface: [`34-math-space3d-manifold-merge.md`](34-math-space3d-manifold-merge.md).
 
 ### Box ↔ box (`src/Math/Space3D/Contacts/BoxBox.hpp`, `computeContactManifold(boxA, boxB, manifold)`)
 - SAT on the 15 axes (3 + 3 faces, 9 edge cross products; a cross product under 1e-6² is skipped as parallel).
@@ -84,12 +87,26 @@ a box resting on a face. Open work: `docs/todo/contact-manifold-generation.md`.
   answers a box-face or an edge-edge axis leaning by 0.8° to 5° off the surface's normal, with a single point on its
   own edge — a real support, not a duplicate. What a surface does with one such manifold per triangle:
   [`33-math-space3d-internal-edges.md`](33-math-space3d-internal-edges.md) (2026-12-18).
+- `computeContactManifoldAlongFace(box, triangle, towardsBox, manifold)` (2026-12-19): the FACE case forced — the
+  box's incident face clipped by the triangle's 3 edge planes, true depths along the face normal on the side
+  `towardsBox` names, the same feature ids as the face case (bit-identical to it when the face is the chosen axis:
+  test `boxTriangleAlongTheFaceAndTheFaceCaseAgree`); false and empty for a collinear triangle or when no point of the
+  incident face lies over the triangle and through its plane. For a contact whose normal the cone rule replaced by the
+  face normal (doc 33): ⚠️ that contact's depths are PROJECTIONS — a box's SIDE face that met a triangle beside, turned
+  upward, keeps about none of its depth at a place off the box's bottom (test
+  `boxTriangleAlongTheFaceGivesTheSupportsWhereASideFaceAnswers`: the side contact answers −X; along the face, the
+  box's corner over that triangle at its true 2.2 cm). The two share `BoxTriangleDetail::incidentFaceCandidates()`.
+- `boxTriangleShapeFeature(id)` names the ids of a corner of the box's incident face (a feature of the box alone);
+  `sphereTriangleShapeFeature()` (always the sphere's one point) and `capsuleTriangleShapeFeature()` (never) are its
+  twins in their headers — the classifiers of the merge, doc 34.
 
-### One manifold per triangle of a SURFACE — see doc 33
+### One manifold per triangle of a SURFACE — see docs 33 and 34
 The generators above answer for ONE triangle as if it stood alone. The normal a surface really carries on a shared edge
 or a corner (the cone rule, every shape) and the filter that judges a round body's contacts with a surface together
 live in `Contacts/InternalEdge.hpp` and `Contacts/InternalEdgeFilter.hpp`:
-[`33-math-space3d-internal-edges.md`](33-math-space3d-internal-edges.md).
+[`33-math-space3d-internal-edges.md`](33-math-space3d-internal-edges.md). The manifolds of one body with one surface
+whose normals are within 5° are then ONE manifold (`Contacts/ManifoldMerge.hpp`):
+[`34-math-space3d-manifold-merge.md`](34-math-space3d-manifold-merge.md).
 
 ### Round shapes (`Contacts/RoundShapes.hpp`) — sphere ↔ sphere, sphere ↔ capsule, capsule ↔ capsule
 - Each reduces to the closest points of a point or a segment, then two spheres. Two parallel capsules (within
@@ -100,7 +117,7 @@ live in `Contacts/InternalEdge.hpp` and `Contacts/InternalEdgeFilter.hpp`:
 - Feature ids: sphere ↔ capsule = the capsule region (1 start cap, 2 end cap, 3 cylinder); capsule ↔ capsule =
   region A << 4 | region B, or 0x100 | end for the parallel pair.
 
-### Tests (`src/Testing/test_MathSpace3DContacts.cpp`, 57)
+### Tests (`src/Testing/test_MathSpace3DContacts.cpp`, 67)
 Flat (4 points, depth and positions exact), swapped A/B (normal negated), on an edge (2), on a corner (1), yawed 45°
 (the 4 corners), the 45° stacked cubes (octagon → 4 spanning points), feature ids stable under a 1 mm / 0.1° move,
 crossed edges (1 edge point), deep penetration, a zero-thickness box, determinism, the manifold's capacity.
@@ -112,8 +129,9 @@ a capsule lying (2), overhanging (clipped to the prism, x ±0.6), standing, pier
 sides), across an edge, degenerate = sphere. Round shapes: two spheres (and coincident), sphere vs capsule cylinder and
 cap, crossed capsules, parallel capsules (2 points, x 0 … 1), crossing axes. Box ↔ triangle: resting flat (4), the
 low part of a large slope, straddling an edge (clipped to the triangle), a large box on a small triangle (its 3
-corners), on an edge (2), under it (two-sided), apart, collinear; randomised: moving the box back along the normal by
-its depth separates them (2000 draws).
+corners), on an edge (2), under it (two-sided), apart, collinear; along the face (where a side face answers, the face
+case's bits, the special cases); randomised: moving the box back along the normal by its depth separates them (2000
+draws). The reduction: 4 or fewer kept in their order; the deepest, the farthest, then the largest areas.
 Randomised properties (2000 draws each, a local LCG so the draws are identical on every platform): box pairs — moving B
 along the normal by the deepest depth separates them; spheres and capsules — the depth equals radius minus the
 densely sampled exact distance (1e-4 / 1e-3), no contact beyond the radius; spheres vs triangles against a 300 × 300
