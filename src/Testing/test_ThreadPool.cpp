@@ -1478,7 +1478,10 @@ TEST(ThreadPool, ParallelPixmapDrawing)
 	constexpr uint32_t imageHeight = 1080;
 	constexpr size_t operationCount = 15000;
 	constexpr size_t iterationCount = 64;
-	constexpr double minSpeedup = 1.5;
+	/* The floor (owner decision 2026-12-19, was 1.5): a serialized pool stays at about 1.0, while a 4-core machine with a
+	 * narrow memory bandwidth reaches only 1.16 to 1.29 (Raspberry Pi 5, the test alone, two states of one binary) and
+	 * failed the 1.5 at random. 1.10 keeps a margin over the slower state. */
+	constexpr double minSpeedup = 1.10;
 
 	/* Seed for reproducible random generation. */
 	std::mt19937 rng{42}; // NOLINT(cert-msc32-c, cert-msc51-cpp)
@@ -1596,7 +1599,9 @@ TEST(ThreadPool, ParallelPixmapDrawing)
 	RecordProperty("sequentialMs", (std::stringstream{} << sequentialMs).str());
 	RecordProperty("parallelMs", (std::stringstream{} << parallelMs << " (" << pool.threadCount() << " threads)").str());
 	RecordProperty("speedup", (std::stringstream{} << speedup).str());
+	RecordProperty("threadCount", (std::stringstream{} << pool.threadCount()).str());
 
+	/* Asserted only above the serialized case (see minSpeedup): the measured ratio itself goes to the report above. */
 	if ( pool.threadCount() >= 4 )
 	{
 		EXPECT_GT(speedup, minSpeedup) << "Parallel run did not reach the expected speedup (" << minSpeedup << "x) with " << pool.threadCount() << " threads.";
