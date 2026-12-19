@@ -1037,7 +1037,7 @@ input, same output, every run). Across OS the floating point differs: macOS arm6
 `-ffp-contract=off` its counts match Linux), and MSVC (`/fp:precise`, SSE2: no FMA) differs through its libm / its
 evaluation of the same expressions — on Windows 4 of the 8 goldens equal Linux's (sphere48, hollowedCube, capsule,
 cylinder), sphere300 has 11112 vertices against 11113, torus / geodesic / sphere48-normalmap the same counts with other
-hashes. `-ffp-contract=off` is opt-in (`EMERAUDE_PORTABLE_FLOATING_POINT`, Off by default, `docs/integration.md`; its correctly rounded trigonometry does not touch the decimator). The ITERATION order is portable (below): only the arithmetic differs.
+hashes. `-ffp-contract=off` was opt-in (`EMERAUDE_PORTABLE_FLOATING_POINT`) until 2026-12-19 and is unconditional since (GCC / Clang, `docs/integration.md`), so macOS arm64 now counts like Linux; the option's correctly rounded trigonometry does not touch the decimator. The ITERATION order is portable (below): only the arithmetic differs.
 
 ### ⚠️ No `.at()` in the base: an inconsistent shape is REFUSED, a construction invariant is `find()` + Debug `assert` (2026-10-08, FIXED)
 

@@ -3,7 +3,8 @@
 `src/Math/CorrectlyRounded.hpp` (header-only, module `math`): `CorrectlyRounded::sin()`, `cos()`, `tan()`, `atan2()`
 of a `float`, and the dispatching wrappers `Math::sine()`, `cosine()`, `tangent()`, `arcTangent2()` of
 `src/Math/Base.hpp`. Owner decisions 2026-12-17: port CORE-MATH, behind the same opt-in option as the contraction
-(`EMERAUDE_PORTABLE_FLOATING_POINT`, Off by default), through wrappers, at the sites the physics proved plus the rotation
+(`EMERAUDE_PORTABLE_FLOATING_POINT`, Off by default; the contraction half left the option on 2026-12-19 and is always
+off, see below), through wrappers, at the sites the physics proved plus the rotation
 primitives, proven by golden values and an exhaustive comparison.
 
 **Why.** The C libraries' float `sinf` / `cosf` / `tanf` / `atan2f` are not correctly rounded, and each one rounds
@@ -20,7 +21,14 @@ emeraude-engine `docs/rundb/2026-12-17-multi-libm-float-trig-cross-os-drift.md` 
 `sinf.c`, `cosf.c`, `tanf.c` (Alexei Sibidanov) and `atan2f.c` (Alexei Sibidanov, Paul Zimmermann). A correctly
 rounded function returns the float nearest to the exact value: there is only one right answer, so every correct
 implementation, every compiler and every CPU gives the same bits. The authors state the correct rounding of their code
-with or without FMA contraction (README § FMA contraction): it does not depend on `-ffp-contract`.
+with or without FMA contraction, provided it is used "either everywhere or nowhere" (README § FMA contraction, which
+recommends `-ffp-contract=off` or `on` in production and cites GCC bug 106902): GCC's C++ default,
+`-ffp-contract=fast`, fuses across statements and is NOT covered. Built that way on Linux arm64 (GCC 14, 2026-12-19),
+`sin()` returned 0xB3BBBD2F for π (0x40490FDB) instead of the correctly rounded 0xB3BBBD2E (the exact value lies at
+0.483 of the ulp), and `cos()` the same one-ulp error on ±π/2: `SineIsGolden` and `CosineIsGolden` failed (run
+`docs/rundb/2026-12-19-rpi5-base-suite-linux-arm64.md`). Hence the
+base's `EMERAUDE_COMPILE_OPTIONS` carry `-ffp-contract=off` unconditionally since that day (`docs/integration.md`); a
+target that compiles this header without those options is outside its contract.
 
 **The port** keeps every floating-point expression of the original, in the same order and grouping. What changed (the
 header's comment lists it too): `std::bit_cast` for the type punning; a portable 64 × 64 → 128 multiplication for the

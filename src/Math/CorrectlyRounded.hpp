@@ -69,7 +69,10 @@
  *   SOFTWARE.
  *
  * The port keeps every floating-point expression of the original in the same order and grouping (its authors state
- * the correct rounding of that code with or without FMA contraction, CORE-MATH README § FMA contraction). What
+ * the correct rounding of that code with or without FMA contraction used "either everywhere or nowhere", and
+ * recommend -ffp-contract=off or on: GCC's default -ffp-contract=fast, which fuses across statements, is not covered,
+ * CORE-MATH README § FMA contraction; Linux arm64 GCC gave sin(π) one ulp off with it, 2026-12-19. The base's
+ * EMERAUDE_COMPILE_OPTIONS carry -ffp-contract=off unconditionally, docs/integration.md). What
  * changed: the type punning goes through std::bit_cast (no union), the 128-bit products through a portable 64 × 64 →
  * 128 multiplication (MSVC has no __int128), roundeven through the 1.5 × 2^52 shift (the same integer, no library
  * call), the integer wrap-arounds through unsigned arithmetic (a signed overflow is undefined behaviour in C++), errno

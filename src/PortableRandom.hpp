@@ -214,7 +214,9 @@ namespace EmEn::Base::PortableRandom
 
 		/* ⚠️ One operation per statement: clang contracts a * b + c inside ONE expression into a fused multiply-add
 		 * by default (-ffp-contract=on, arm64), which rounds once instead of twice — macOS would differ from Linux in
-		 * the last bit. Across statements it does not. */
+		 * the last bit. GCC's default (-ffp-contract=fast) fuses across statements too: the portability of this
+		 * mapping relies on the base's unconditional -ffp-contract=off (EMERAUDE_COMPILE_OPTIONS, docs/integration.md;
+		 * Linux arm64 GCC failed RealsAreGolden without it, 2026-12-19). */
 		const auto width = maximum - minimum;
 		real_t value;
 

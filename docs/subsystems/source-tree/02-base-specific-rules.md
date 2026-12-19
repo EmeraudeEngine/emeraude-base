@@ -40,6 +40,14 @@
 - MD5, SHA-1, SHA-256, SHA-512, CRC-32 (IEEE 802.3 / zlib / PNG), FNV-1a
 - For checksums, identifiers, caching
 - All cryptographic-style classes share the same API: `update(bytes, length)`, `final(digest)`, `reset()`. Free helpers in `Hash.hpp` (`md5/sha1/sha256/sha512/crc32(string)`) return lowercase hex strings. SHA-1 is cryptographically broken — legacy interop / checksums only.
+- `Hash::FNV1a()` (`FNV1a.hpp`, 64-bit, `constexpr`, `operator""_hash`) hashes every character as an UNSIGNED octet, like
+  the reference algorithm, so the value is the same on every architecture: a plain `char` is signed on x86-64 and Apple
+  arm64 but unsigned on Linux arm64 (AAPCS64), and the former direct conversion sign-extended a byte >= 0x80 on the
+  former only (found on Linux arm64, 2026-12-19; the values of ASCII input did not change; a consumer that stores such
+  hashes of binary or non-ASCII input on disk, a content-addressed cache, saw its keys change once on x86-64, Windows
+  and macOS). Known answers:
+  `test_Hash.cpp` `Hash.fnv1aKnownAnswers`. Never convert a plain `char` to a wider integer for a hash or an
+  arithmetic result that must match across platforms: go through `unsigned char`.
 
 **IO/** - Generic I/O abstractions (shared foundation for all factories)
 - **ByteStream**: Abstract polymorphic interface for byte-level I/O (`read/write/seek/tell/size/isOpen`)

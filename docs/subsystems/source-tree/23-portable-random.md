@@ -37,8 +37,12 @@ engine's `IrradianceProbeVolume` (its ray rotation), projet-alpha's `forest` and
 
 ### ⚠️ Traps
 - **Floating-point contraction**: clang fuses `a * b + c` inside ONE expression into an FMA by default
-  (`-ffp-contract=on`, arm64), rounding once instead of twice. `uniformReal()` does one operation per statement so
-  the mapping is the same everywhere. Code that only USES the numbers (a noise's interpolation) may still move by an
+  (`-ffp-contract=on`, arm64), rounding once instead of twice, and GCC (`-ffp-contract=fast`, its C++ default) fuses
+  ACROSS statements too: `uniformReal()`'s one operation per statement protects against clang only. Built with GCC on
+  Linux arm64 without `-ffp-contract=off`, `RealsAreGolden` failed (`uniformReal< double >(-5, 5)` gave
+  -1.8745751703066571 for -1.8745751703066569; run `docs/rundb/2026-12-19-rpi5-base-suite-linux-arm64.md`). The base's `EMERAUDE_COMPILE_OPTIONS` carry
+  `-ffp-contract=off` unconditionally since then (`docs/integration.md`): a target that includes this header without
+  those options is outside the contract. Code that only USES the numbers (a noise's interpolation) may still move by an
   ulp between platforms — never by the tenths a different permutation gives.
 - Changing the generator, the order of the draws or a mapping changes every seeded world: the golden tests catch it.
 

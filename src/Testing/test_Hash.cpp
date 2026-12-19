@@ -29,12 +29,16 @@
 
 /* STL inclusions. */
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <string>
+#include <string_view>
 #include <vector>
 
 /* Local inclusions. */
 #include "Hash/CRC32.hpp"
+#include "Hash/FNV1a.hpp"
 #include "Hash/Hash.hpp"
 #include "Hash/SHA1.hpp"
 #include "Hash/SHA256.hpp"
@@ -42,6 +46,21 @@
 #include "Hash/Types.hpp"
 
 using namespace EmEn::Base;
+
+TEST(Hash, fnv1aKnownAnswers)
+{
+	/* The reference FNV-1a 64-bit vectors (http://www.isthe.com/chongo/tech/comp/fnv/), then bytes >= 0x80, hashed as
+	 * unsigned octets on every architecture (a plain char is unsigned on Linux arm64 only). */
+	static_assert(sizeof(std::size_t) == 8, "FNV-1a 64-bit expects a 64-bit std::size_t.");
+
+	ASSERT_EQ(Hash::FNV1a(""), 0xCBF29CE484222325U);
+	ASSERT_EQ(Hash::FNV1a("a"), 0xAF63DC4C8601EC8CU);
+	ASSERT_EQ(Hash::FNV1a("foobar"), 0x85944171F73967E8U);
+	ASSERT_EQ(Hash::FNV1a("\xC3\xA9"), 0x0AC21707B7181E01U);
+	ASSERT_EQ(Hash::FNV1a("\xFF"), 0xAF64724C8602EB6EU);
+
+	static_assert(Hash::FNV1a("\xFF") == 0xAF64724C8602EB6EU, "FNV-1a stays usable in a constant expression.");
+}
 
 TEST(Hash, md5)
 {

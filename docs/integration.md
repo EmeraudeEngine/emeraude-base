@@ -93,33 +93,41 @@ Options:
 | `EMERAUDE_EXT_LIBS_LINUX_LIBC_TAG` | *(auto)* | Linux only. Host glibc tag (e.g. `glibc2.41`) selecting the exact ext-deps archive; auto-detected via `getconf GNU_LIBC_VERSION`. Override to force a specific published tag. |
 | `EMERAUDE_EXT_LIBS_LINUX_LIBC_FALLBACK_TAG` | `glibc2.35` | Linux only. Floor tag tried when no archive matches the host tag, and the direct target when the host glibc is undetectable. |
 
-**Portable floating point** (`EMERAUDE_PORTABLE_FLOATING_POINT`, default **Off**; owner decisions, 2026-12-17; it was
-`EMERAUDE_DISABLE_FP_CONTRACTION` for one day, renamed when it grew its second half): the same floating-point results on
-Linux, macOS and Windows for the computations that ask for it (the engine's physics). Turned On, it does two things:
-1. **No floating-point contraction**: `EMERAUDE_COMPILE_OPTIONS` carries `-ffp-contract=off` on GCC and Clang in every
-   configuration (MSVC: nothing to do). Without it Clang fuses `a * b + c` written in one expression into a fused
-   multiply-add wherever the target has one (arm64: always; GCC fuses across statements too), while the cascade's
-   baseline x86-64 (no `-march`) and MSVC x64 (no `/arch`) have no FMA instruction: the same source gave arm64 other
-   roundings (42 of the engine's 53 physics bench stations differing from x86-64 at the bit level on an Apple M6; 13
-   without contraction). Cost on the Apple M6: none measurable (logic and render threads within 1.6 %); x86-64:
-   bit-identical.
-2. **Correctly rounded trigonometry**: `EMERAUDE_COMPILE_DEFINITIONS` carries the define
+**Portable floating point** (`EMERAUDE_PORTABLE_FLOATING_POINT`, default **Off**; owner decisions, 2026-12-17 and
+2026-12-19; it was `EMERAUDE_DISABLE_FP_CONTRACTION` for one day, renamed when it grew its second half): the same
+floating-point results on Linux, macOS and Windows for the computations that ask for it (the engine's physics). Two halves:
+1. **No floating-point contraction — ALWAYS, whatever the option (owner, 2026-12-19)**: `EMERAUDE_COMPILE_OPTIONS`
+   carries `-ffp-contract=off` on GCC and Clang in every configuration (MSVC: nothing to do). Without it Clang fuses
+   `a * b + c` written in one expression into a fused multiply-add wherever the target has one (arm64: always), and GCC,
+   whose C++ default is `-ffp-contract=fast`, fuses ACROSS statements too, while the cascade's baseline x86-64 (no
+   `-march`) and MSVC x64 (no `/arch`) have no FMA instruction: the same source gave arm64 other roundings (42 of the
+   engine's 53 physics bench stations differing from x86-64 at the bit level on an Apple M6; 13 without contraction).
+   Cost on the Apple M6: none measurable (logic and render threads within 1.6 %); x86-64: bit-identical.
+   From 2026-12-17 to 2026-12-19 this half was opt-in, under the option. On Linux arm64 (GCC 14) the base's own suite
+   then FAILED with the option Off: `CorrectlyRounded::sin()` / `cos()` one ulp off on ±π, ±2π, ±π/2 (CORE-MATH
+   supports `-ffp-contract=off` or `on`, never GCC's `fast`: its README § FMA contraction) and
+   `PortableRandom::uniformReal< double >()` different in its last bits. The flag therefore left the option: those
+   two contracts hold by construction for every consumer of the flags.
+2. **Correctly rounded trigonometry — the option**: `EMERAUDE_COMPILE_DEFINITIONS` carries the define
    `EMERAUDE_PORTABLE_FLOATING_POINT` (all three platforms), and `Math::sine()`, `cosine()`, `tangent()`,
    `arcTangent2()` of a float then call `Math/CorrectlyRounded.hpp` (a port of CORE-MATH) instead of the C library,
    whose `sinf` / `cosf` / `tanf` / `atan2f` differ between glibc, Apple and the MSVC UCRT. With both halves the
    engine's physics bench is bit-identical on the three OS (53 of 53 stations). Source-tree doc 32.
 
-It is opt-in so that a downstream application which passes `${EMERAUDE_COMPILE_OPTIONS}` /
-`${EMERAUDE_COMPILE_DEFINITIONS}` to its own targets builds exactly as before (Off: no flag, no define, `Math/Base.hpp`
-does not even include the port); the testbed turns it On. Set it as a normal variable before `add_subdirectory()`
-(CMP0077) or with `-D`. Every target that includes the base's headers must see the same define (the wrappers are inline):
-take it from `EMERAUDE_COMPILE_DEFINITIONS` or from the engine's PUBLIC definitions, never by hand on one target.
+The trigonometry half is opt-in so that a downstream application which passes `${EMERAUDE_COMPILE_OPTIONS}` /
+`${EMERAUDE_COMPILE_DEFINITIONS}` to its own targets keeps its C library's results (Off: no define, `Math/Base.hpp`
+does not even include the port); the testbed turns it On. The contraction half reaches that application too: its
+x86-64 and MSVC builds are bit-identical (no FMA there), its arm64 builds stop fusing. Set the option as a normal
+variable before `add_subdirectory()` (CMP0077) or with `-D`. Every target that includes the base's headers must see the
+same define (the wrappers are inline): take it from `EMERAUDE_COMPILE_DEFINITIONS` or from the engine's PUBLIC
+definitions, never by hand on one target.
 Combined with `EMERAUDE_ENABLE_FP_OPTIMIZATION` the explicit `-ffp-contract=off` comes after `-ffast-math` and wins, but
 `-ffast-math` may still reassociate the port's expressions: the two do not go together. Runs in emeraude-engine's
 `docs/rundb/` (`2026-12-17-apple-m6-fp-contract-off-bench`, `…-apple-m6-fp-contract-off-cpu-cost`,
-`…-rtx-3070-ti-fp-contract-off-bench`, `…-multi-libm-float-trig-cross-os-drift`, and the port's run). ⚠️ Do not add
-`-march=…` with FMA (x86-64-v3, native) to an x86-64 build without turning the option On: GCC's default is
-`-ffp-contract=fast`. ⚠️ An Objective-C file gets only `CMAKE_C_FLAGS` / its target's options, not this list's C++
+`…-rtx-3070-ti-fp-contract-off-bench`, `…-multi-libm-float-trig-cross-os-drift`, and the port's run). ⚠️ A target that
+does not take `${EMERAUDE_COMPILE_OPTIONS}` keeps its compiler's default: GCC's is `-ffp-contract=fast` wherever the
+target has FMA (arm64, x86-64 with `-march=x86-64-v3` / `native`), and it then breaks the two contracts above in the
+base's inline headers it compiles. ⚠️ An Objective-C file gets only `CMAKE_C_FLAGS` / its target's options, not this list's C++
 consumers (glfw's `.m` files are built without it; no math there).
 
 > Note: only `EMERAUDE_BASE_LIBRARY_TYPE` keeps the `_BASE_` prefix (native to this repo).

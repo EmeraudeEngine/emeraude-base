@@ -33,7 +33,11 @@
 namespace EmEn::Base::Hash
 {
 	/**
-	 * @brief Hashes a string using the FNV-1a algorithm.
+	 * @brief Hashes a string using the FNV-1a algorithm (64-bit).
+	 * @note Every character is hashed as an unsigned octet, as the reference algorithm does. A plain char is signed on
+	 * x86-64 and Apple arm64 but UNSIGNED on Linux arm64 (AAPCS64): converted directly, a byte >= 0x80 was sign-extended
+	 * on the former only, so a non-ASCII string or binary data hashed differently across architectures (found on Linux
+	 * arm64, 2026-12-19; docs/subsystems/source-tree/02-base-specific-rules.md § Hash).
 	 * @param string A string view.
 	 * @return std::size_t
 	 */
@@ -49,7 +53,7 @@ namespace EmEn::Base::Hash
 
 		for ( const char character : string )
 		{
-			value = (value ^ static_cast< std::size_t >(character)) * Prime;
+			value = (value ^ static_cast< std::size_t >(static_cast< unsigned char >(character))) * Prime;
 		}
 
 		return value;
