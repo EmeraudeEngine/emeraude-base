@@ -678,7 +678,13 @@ include(PrepareBaseSourceFiles)
 function(emeraude_base_object_module name)
 	add_library(emeraude_base_${name} OBJECT ${ARGN})
 	target_link_libraries(emeraude_base_${name} PUBLIC emeraude_base_flags)
-	set_target_properties(emeraude_base_${name} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+	# The ISO dialect, as the umbrella and the tests: CMake's default (EXTENSIONS ON) would compile every library
+	# source with -std=gnu++20, where a GNU extension used by mistake compiles on GCC / Clang and fails on MSVC only.
+	set_target_properties(emeraude_base_${name} PROPERTIES
+		C_EXTENSIONS Off
+		CXX_EXTENSIONS Off
+		POSITION_INDEPENDENT_CODE ON
+	)
 	emeraude_base_target_enable_pch(emeraude_base_${name} "${EMERAUDE_BASE_STL_PCH_HEADERS}")
 	add_library(emeraude::base::${name} ALIAS emeraude_base_${name})
 endfunction()
