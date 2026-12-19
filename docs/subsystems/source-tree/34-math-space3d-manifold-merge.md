@@ -3,9 +3,10 @@
 The generators of doc 17 answer for ONE triangle at a time. A body that overlaps several triangles of one surface (a
 ground, a static mesh) gets one manifold per triangle: a 1 m box resting on a 1 m grid got 7 manifolds and 25 points
 for a contact its 4 corners describe, most of them duplicates on the shared edges and corners, and a solver whose
-answer depended on those redundant rows (engine item `per-triangle-manifolds-not-reduced-per-pair`, engine
-`docs/subsystems/physics/23-manifold-merge.md`). `src/Math/Space3D/Contacts/ManifoldMerge.hpp` merges them. It is
-header-only and knows nothing of a ground or a mesh: it takes manifolds tagged with their triangle's index.
+answer depended on those redundant rows (engine item `per-triangle-manifolds-not-reduced-per-pair`, closed on
+2026-12-19; engine `docs/subsystems/physics/23-manifold-merge.md`). `src/Math/Space3D/Contacts/ManifoldMerge.hpp`
+merges them. It is header-only and knows nothing of a ground or a mesh: it takes manifolds tagged with their
+triangle's index.
 
 Owner decisions (2026-12-18): the merge angle is 5° ("Normale à 5°", Jolt's and PhysX's value), the reduction is the
 one the box generators already used, made public ("Gregorius de la base"), every shape is merged ("Toutes formes"),
