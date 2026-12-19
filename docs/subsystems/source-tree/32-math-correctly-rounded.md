@@ -58,9 +58,42 @@ split between a library and its application).
   every substep);
 - engine: the wheel slip angles of `SoftStepSolver`, the Ackermann steering of `Vehicle`, `rotatedAbout()` and the
   slope cosine of `Scene.physics.cpp`, the walkable cosine of `CharacterController`.
-- NOT routed (no measurement asked for them, or no port): `Quaternion` slerp / `toEulerAngles()` (`acos`, `asin`), the
-  degree helpers (`cotan()`…), every other `std::sin` of the cascade (rendering, audio, generators). A new deterministic
-  computation calls the wrappers.
+- **Every other call of the base since 2026-12-19** (owner decision 2026-12-17, the whole base in one lot): `Math/`
+  (`Astronomy`, `SolarSystem`, `Quaternion` slerp and `eulerAngles()`, `Vector::angle2D()` and `rotateTowards()`, the
+  degree helpers `cotan()` / `fastCotan()`, `cosineInterpolation()`), `VertexFactory/` (`ShapeGenerator`, `TreeSkinner`,
+  `TreeParameters`, `TextureCoordinates`, `FileFormatMDx`), `WaveFactory/` (`Synthesizer`, `FileFormatMIDI`) and
+  `PixelFactory/Reduction.cpp`: 201 lines in 13 files. Only the wrappers themselves (8 lines) and the definitions of
+  `CorrectlyRounded.hpp` call the C functions; projet-alpha's gate step `portable-math` refuses any other direct call of
+  the base (the tests keep theirs: they compute expected values with the standard library on purpose). `std::asin` /
+  `acos` / `atan` / `exp` / `log` have no wrapper and stay direct (no port).
+- Not yet routed: the engine's and projet-alpha's remaining direct calls (their own items `portable-trigonometry-migration`).
+  A new deterministic computation calls the wrappers.
+
+**What the base migration moved** (2026-12-19, measured on Linux arm64, Raspberry Pi 5, glibc 2.41, GCC 14.2.0, Release,
+base `ebf2675` + the lot; run `docs/rundb/2026-12-19-rpi5-portable-trig-migration.md`). Of the 201 lines, 61 take a `double` (Astronomy, SolarSystem, Reduction, one line each of
+Synthesizer and FileFormatMIDI), 9 a `float` (FileFormatMDx, four lines of FileFormatMIDI, two of Synthesizer) and 131
+are templates (111 in ShapeGenerator, float in every engine use).
+- Option Off: nothing moves by construction (the wrappers call the same `std::` function); the base suite passes, 3025 of
+  3025, before and after.
+- Option On: a `double` does not move; a `float` takes the correctly rounded value where glibc's differs. The base suite
+  passes, 3025 of 3025 (no gated test pins those bits). The decimator's golden fingerprints
+  (`VertexFactoryShapeDecimator.DISABLED_PrintGoldenFingerprints`, FNV of positions, normals, UVs and tangents) change in
+  2 of 8 cases; the other six (sphere48, geodesic, hollowedCube, capsule, cylinder, sphere48-normalmap) are identical:
+
+  | Case | Before (std, On or Off) | After (On) |
+  |---|---|---|
+  | sphere300 | 21900 tris, 11113 verts, `300b5a9479f1f25d` | 21900 tris, 11112 verts, `a50699b142af9ba` |
+  | torus | 1228 tris, 713 verts, `691551392794e85c` | 1228 tris, 713 verts, `f7b9a411a41dce34` |
+
+  One ulp on a generated vertex can change the decimator's TOPOLOGY (sphere300 loses a vertex), not only a coordinate.
+- The four float cylinders of projet-alpha's `city` demo (bin 0.24/0.26/0.9/12 slices, signal pole 0.06/0.06/2.45/8, lamp
+  pole 0.09/0.06/6/8, signal lens 0.1/0.1/0.02/12: their collision meshes feed the replay) are bit-identical before and
+  after on this machine: glibc 2.41 already returns the correctly rounded value at those angles. On macOS and Windows the
+  migration moves them onto these bits wherever their libm differed: that is the fix, and the three-OS replay is its
+  proof.
+- Linux x86-64 (glibc 2.41, GCC 14.2.0, Release, option On, 2026-12-20): projet-alpha's physics bench
+  (`physics-bench.py`, the `collision-debug` stations) is identical to the bit before and after the migration, 58
+  stations × 1800 cycles, every quantity.
 
 **Proof.**
 - Exhaustive, against the ORIGINAL C code (compiled by GCC 14, Linux x86-64): `sin`, `cos`, `tan` on all 2^32 floats,
@@ -90,6 +123,12 @@ static UCRT: 2.8-3.4 / 6.3-7.5, 2.8-3.1 / 6.4-7.5, 3.6-4.0 / 6.1-6.7, 6.0-6.5 / 
 - ⚠️ Never "simplify" an expression of the port (regroup a sum, hoist a product, replace the shift by `std::round`):
   the correct rounding was established for THESE operations. Rerun the exhaustive comparison after any edit.
 - ⚠️ A local variable named `sine` / `cosine` hides the wrappers in its own initializer (`const auto sine = sine(x)`
-  does not compile): the base's rotation code names them `sinAngle` / `cosAngle`.
+  does not compile): the base's rotation code names them `sinAngle` / `cosAngle`. Inside `Math/` the wrappers are called
+  unqualified, so a local or a parameter named `cosine` / `tangent` in the same scope (there are such values in
+  `SolarSystem`, `CurveTessellation`, `Space3D/Casts/ShapeCast`, `Space3D/Contacts`) hides them too: the call fails to
+  compile, never silently; qualify it `Math::cosine()` as `Vector::rotateTowards()` does.
+- ⚠️ A migrated `float` site that feeds the physics changes its bits with the option On: `Vector::rotateTowards()` (the
+  turning of projet-alpha's walkers and drone) and `ShapeGenerator` (the city's collision meshes) are such sites. Record a
+  new replay after the change and run the physics bench (`physics-bench.py --compare`), never compare across it.
 - ⚠️ `-ffast-math` (`EMERAUDE_ENABLE_FP_OPTIMIZATION`) may fold `(x + C) - C` and reassociate the polynomials: the
   port's guarantee does not hold under it.

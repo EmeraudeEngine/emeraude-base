@@ -32,6 +32,9 @@
 #include <numbers>
 #include <string>
 
+/* Local inclusions for usages. */
+#include "Math/Base.hpp"
+
 namespace EmEn::Base::Math::Astronomy
 {
 	/**
@@ -247,7 +250,7 @@ namespace EmEn::Base::Math::Astronomy
 
 			for ( int iteration = 0; iteration < 50; ++iteration )
 			{
-				const auto delta = (E - (e * std::sin(E)) - M) / (1.0 - (e * std::cos(E)));
+				const auto delta = (E - (e * sine(E)) - M) / (1.0 - (e * cosine(E)));
 
 				E -= delta;
 
@@ -271,7 +274,7 @@ namespace EmEn::Base::Math::Astronomy
 		{
 			const auto halfE = 0.5 * anomaly;
 
-			return 2.0 * std::atan2(std::sqrt(1.0 + eccentricity) * std::sin(halfE), std::sqrt(1.0 - eccentricity) * std::cos(halfE));
+			return 2.0 * arcTangent2(std::sqrt(1.0 + eccentricity) * sine(halfE), std::sqrt(1.0 - eccentricity) * cosine(halfE));
 		}
 
 		/**
@@ -284,9 +287,9 @@ namespace EmEn::Base::Math::Astronomy
 		meanAnomaly (double anomaly) const noexcept
 		{
 			const auto halfNu = 0.5 * anomaly;
-			const auto E = 2.0 * std::atan2(std::sqrt(1.0 - eccentricity) * std::sin(halfNu), std::sqrt(1.0 + eccentricity) * std::cos(halfNu));
+			const auto E = 2.0 * arcTangent2(std::sqrt(1.0 - eccentricity) * sine(halfNu), std::sqrt(1.0 + eccentricity) * cosine(halfNu));
 
-			return E - (eccentricity * std::sin(E));
+			return E - (eccentricity * sine(E));
 		}
 	};
 
@@ -363,7 +366,7 @@ namespace EmEn::Base::Math::Astronomy
 
 		const auto eccentricity = std::clamp(planet.eccentricity, 0.0, 0.999999);
 
-		return planet.semiMajorAxis * (1.0 - (eccentricity * std::cos(orbitalEccentricAnomaly(planet, time))));
+		return planet.semiMajorAxis * (1.0 - (eccentricity * cosine(orbitalEccentricAnomaly(planet, time))));
 	}
 
 	/**
@@ -382,8 +385,8 @@ namespace EmEn::Base::Math::Astronomy
 		const auto argument = meanLongitude - orbit.ascendingNode;
 
 		return {
-			.longitude = wrapAngle(orbit.ascendingNode + std::atan2(std::cos(orbit.inclination) * std::sin(argument), std::cos(argument))),
-			.latitude = std::asin(std::sin(orbit.inclination) * std::sin(argument))
+			.longitude = wrapAngle(orbit.ascendingNode + arcTangent2(cosine(orbit.inclination) * sine(argument), cosine(argument))),
+			.latitude = std::asin(sine(orbit.inclination) * sine(argument))
 		};
 	}
 
@@ -398,13 +401,13 @@ namespace EmEn::Base::Math::Astronomy
 	Equatorial
 	toEquatorial (const Ecliptic & ecliptic, double axialTilt) noexcept
 	{
-		const auto sinLongitude = std::sin(ecliptic.longitude);
-		const auto cosTilt = std::cos(axialTilt);
-		const auto sinTilt = std::sin(axialTilt);
+		const auto sinLongitude = sine(ecliptic.longitude);
+		const auto cosTilt = cosine(axialTilt);
+		const auto sinTilt = sine(axialTilt);
 
 		return {
-			.rightAscension = wrapAngle(std::atan2((sinLongitude * cosTilt) - (std::tan(ecliptic.latitude) * sinTilt), std::cos(ecliptic.longitude))),
-			.declination = std::asin(std::clamp((std::sin(ecliptic.latitude) * cosTilt) + (std::cos(ecliptic.latitude) * sinTilt * sinLongitude), -1.0, 1.0))
+			.rightAscension = wrapAngle(arcTangent2((sinLongitude * cosTilt) - (tangent(ecliptic.latitude) * sinTilt), cosine(ecliptic.longitude))),
+			.declination = std::asin(std::clamp((sine(ecliptic.latitude) * cosTilt) + (cosine(ecliptic.latitude) * sinTilt * sinLongitude), -1.0, 1.0))
 		};
 	}
 
@@ -438,14 +441,14 @@ namespace EmEn::Base::Math::Astronomy
 		const auto latitude = observer.latitude;
 		/* The hour angle: 0 on the meridian, growing westward. */
 		const auto hourAngle = localSiderealAngle - position.rightAscension;
-		const auto cosDeclination = std::cos(position.declination);
-		const auto sinDeclination = std::sin(position.declination);
-		const auto cosHour = std::cos(hourAngle);
+		const auto cosDeclination = cosine(position.declination);
+		const auto sinDeclination = sine(position.declination);
+		const auto cosHour = cosine(hourAngle);
 
 		return {
-			.east = -cosDeclination * std::sin(hourAngle),
-			.north = (std::cos(latitude) * sinDeclination) - (std::sin(latitude) * cosDeclination * cosHour),
-			.up = (std::sin(latitude) * sinDeclination) + (std::cos(latitude) * cosDeclination * cosHour)
+			.east = -cosDeclination * sine(hourAngle),
+			.north = (cosine(latitude) * sinDeclination) - (sine(latitude) * cosDeclination * cosHour),
+			.up = (sine(latitude) * sinDeclination) + (cosine(latitude) * cosDeclination * cosHour)
 		};
 	}
 
@@ -460,7 +463,7 @@ namespace EmEn::Base::Math::Astronomy
 	Horizontal
 	celestialPole (const Observer & observer) noexcept
 	{
-		return {.east = 0.0, .north = std::cos(observer.latitude), .up = std::sin(observer.latitude)};
+		return {.east = 0.0, .north = cosine(observer.latitude), .up = sine(observer.latitude)};
 	}
 
 	/**
@@ -597,7 +600,7 @@ namespace EmEn::Base::Math::Astronomy
 			return 1.0;
 		}
 
-		const auto tanPhase = std::tan(phase);
+		const auto tanPhase = tangent(phase);
 
 		/* The limit at zero phase: tan φ / 2g × (1 − e^(−g / tan φ)) × (3 − e^(−g / tan φ)) → 0. */
 		if ( !(tanPhase > 1e-12) )
@@ -621,10 +624,10 @@ namespace EmEn::Base::Math::Astronomy
 	lunarScattering (double phaseAngle) noexcept
 	{
 		const auto phase = std::min(std::abs(phaseAngle), std::numbers::pi);
-		const auto cosPhase = std::cos(phase);
+		const auto cosPhase = cosine(phase);
 		const auto forward = 1.0 - (0.5 * cosPhase);
 
-		return ((std::sin(phase) + ((std::numbers::pi - phase) * cosPhase)) / std::numbers::pi) + (LunarForwardScattering * forward * forward);
+		return ((sine(phase) + ((std::numbers::pi - phase) * cosPhase)) / std::numbers::pi) + (LunarForwardScattering * forward * forward);
 	}
 
 	/**
@@ -696,7 +699,7 @@ namespace EmEn::Base::Math::Astronomy
 
 		const auto half = 0.5 * phase;
 
-		return std::clamp(1.0 - (std::sin(half) * std::tan(half) * std::log(1.0 / std::tan(0.25 * phase))), 0.0, 1.0);
+		return std::clamp(1.0 - (sine(half) * tangent(half) * std::log(1.0 / tangent(0.25 * phase))), 0.0, 1.0);
 	}
 
 	/**

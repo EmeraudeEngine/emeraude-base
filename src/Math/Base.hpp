@@ -471,7 +471,7 @@ namespace EmEn::Base::Math
 	{
 		degree = Radian(degree);
 
-		return std::cos(degree) / std::sin(degree);
+		return cosine(degree) / sine(degree);
 	}
 
 	/**
@@ -487,7 +487,7 @@ namespace EmEn::Base::Math
 	fastCotan (number_t degree) noexcept
 		requires (std::is_floating_point_v< number_t >)
 	{
-		return std::tan(Radian< number_t >(QuartRevolution< number_t >) - Radian(degree));
+		return tangent(Radian< number_t >(QuartRevolution< number_t >) - Radian(degree));
 	}
 
 	/**
@@ -552,7 +552,7 @@ namespace EmEn::Base::Math
 		requires (LinearlyInterpolable< number_t, scale_number_t > && std::is_floating_point_v< scale_number_t >)
 	{
 		/* Cosine version only modifies 'factor' before performing a simple linear interpolation. */
-		factor = (static_cast< scale_number_t >(1) - std::cos(factor * std::numbers::pi_v< scale_number_t >)) / static_cast< scale_number_t >(2);
+		factor = (static_cast< scale_number_t >(1) - cosine(factor * std::numbers::pi_v< scale_number_t >)) / static_cast< scale_number_t >(2);
 
 		return linearInterpolation(operandA, operandB, factor);
 	}

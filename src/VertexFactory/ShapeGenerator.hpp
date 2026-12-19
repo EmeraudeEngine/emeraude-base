@@ -32,7 +32,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <iostream>
 #include <limits>
 #include <numbers>
 #include <sstream>
@@ -944,15 +943,15 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 		{
 			const auto RHO = dRHO * static_cast< vertex_data_t >(stackIndex);
 
-			const auto sineRHO = std::sin(RHO);
-			const auto cosineRHO = std::cos(RHO);
+			const auto sineRHO = Math::sine(RHO);
+			const auto cosineRHO = Math::cosine(RHO);
 
 			/* NOTE: The -Y pole is set exactly: sin(π) in float is -8.74e-8, not 0, which left the pole
 			 * vertices on a ~1e-7 ring, a hole no position welding closes (VertexFactory::Silhouette
 			 * reported its slivers). The +Y pole is already exact, sin(0) = 0. */
 			const auto isLastStack = stackIndex + 1 == stacks;
-			const auto sineRHOdRHO = isLastStack ? static_cast< vertex_data_t >(0) : std::sin(RHO + dRHO);
-			const auto cosineRHOdRHO = isLastStack ? -one : std::cos(RHO + dRHO);
+			const auto sineRHOdRHO = isLastStack ? static_cast< vertex_data_t >(0) : Math::sine(RHO + dRHO);
+			const auto cosineRHOdRHO = isLastStack ? -one : Math::cosine(RHO + dRHO);
 
 			/* Many sources of OpenGL sphere drawing code uses a triangle fan
 			 * for the caps of the sphere. This however introduces texturing
@@ -970,8 +969,8 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 			for ( index_data_t sliceIndex = 0; sliceIndex < slices; ++sliceIndex)
 			{
 				auto theta = static_cast< vertex_data_t >(sliceIndex) * dTheta;
-				auto sTheta = -std::sin(theta);
-				auto cTheta = std::cos(theta);
+				auto sTheta = -Math::sine(theta);
+				auto cTheta = Math::cosine(theta);
 
 				auto normalX = sTheta * sineRHO;
 				auto normalY = cosineRHO;
@@ -990,8 +989,8 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 				normals[1] = {normalX, normalY, normalZ};
 
 				theta = sliceIndex + 1 == slices ? 0 : static_cast< vertex_data_t >(sliceIndex + 1) * dTheta;
-				sTheta = -std::sin(theta);
-				cTheta = std::cos(theta);
+				sTheta = -Math::sine(theta);
+				cTheta = Math::cosine(theta);
 
 				normalX = sTheta * sineRHO;
 				normalY = cosineRHO;
@@ -1102,7 +1101,7 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 			const auto sphericalUV = [one](const Math::Vector< 3, vertex_data_t > & v) {
 				/* The positive rotation about +Y carries +Z onto +X, and atan2(X, Z) grows along
 				 * exactly that rotation: this is what makes U grow eastward. */
-				auto longitude = std::atan2(v[Math::X], v[Math::Z]) / twoPi;
+				auto longitude = Math::arcTangent2(v[Math::X], v[Math::Z]) / twoPi;
 
 				if ( longitude < zero )
 				{
@@ -1387,10 +1386,10 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 				const auto theta = stepSizeSlice * sliceIndexF;
 				const auto thetaNext = sliceIndex == slices - 1 ? 0 : stepSizeSlice * sliceIndexPlusOneF;
 
-				const auto cosTheta = std::cos(theta);
-				const auto sinTheta = std::sin(theta);
-				const auto cosThetaNext = std::cos(thetaNext);
-				const auto sinThetaNext = std::sin(thetaNext);
+				const auto cosTheta = Math::cosine(theta);
+				const auto sinTheta = Math::sine(theta);
+				const auto cosThetaNext = Math::cosine(thetaNext);
+				const auto sinThetaNext = Math::sine(thetaNext);
 
 				/* Inner First */
 				positions[0] = {cosTheta * currentRadius, currentY, sinTheta * currentRadius};
@@ -1470,10 +1469,10 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 					const auto theta = stepSizeSlice * static_cast< vertex_data_t >(sliceIndex);
 					const auto thetaNext = sliceIndex + 1 == slices ? static_cast< vertex_data_t >(0) : stepSizeSlice * static_cast< vertex_data_t >(sliceIndex + 1);
 
-					const auto cosA = std::cos(theta);
-					const auto sinA = std::sin(theta);
-					const auto cosB = std::cos(thetaNext);
-					const auto sinB = std::sin(thetaNext);
+					const auto cosA = Math::cosine(theta);
+					const auto sinA = Math::sine(theta);
+					const auto cosB = Math::cosine(thetaNext);
+					const auto sinB = Math::sine(thetaNext);
 
 					const Math::Vector< 3, vertex_data_t > edgeA{cosA * capRadius, y, sinA * capRadius};
 					const Math::Vector< 3, vertex_data_t > edgeB{cosB * capRadius, y, sinB * capRadius};
@@ -1654,10 +1653,10 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 				const auto theta = stepSizeSlice * static_cast< vertex_data_t >(sliceIndex);
 				const auto thetaNext = sliceIndex == slices - 1 ? zero : stepSizeSlice * static_cast< vertex_data_t >(sliceIndex + 1);
 
-				const auto cosTheta = std::cos(theta);
-				const auto sinTheta = std::sin(theta);
-				const auto cosThetaNext = std::cos(thetaNext);
-				const auto sinThetaNext = std::sin(thetaNext);
+				const auto cosTheta = Math::cosine(theta);
+				const auto sinTheta = Math::sine(theta);
+				const auto cosThetaNext = Math::cosine(thetaNext);
+				const auto sinThetaNext = Math::sine(thetaNext);
 
 				/* Inner First */
 				positions[0] = {cosTheta * inner, 0, sinTheta * inner};
@@ -1791,12 +1790,12 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 			const auto stackIndexF = static_cast< vertex_data_t >(stackIndex);
 
 			const auto tempXZA = stackIndexF * majorStep;
-			const auto positionXA = std::cos(tempXZA);
-			const auto positionZA = std::sin(tempXZA);
+			const auto positionXA = Math::cosine(tempXZA);
+			const auto positionZA = Math::sine(tempXZA);
 
 			const auto tempXZB = tempXZA + majorStep;
-			const auto positionXB = std::cos(tempXZB);
-			const auto positionZB = std::sin(tempXZB);
+			const auto positionXB = Math::cosine(tempXZB);
+			const auto positionZB = Math::sine(tempXZB);
 
 			/* Texture coordinates U.
 			 * NOTE: Inverted for Vulkan. */
@@ -1808,14 +1807,14 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 				const auto sliceIndexF = static_cast< vertex_data_t >(sliceIndex);
 
 				const auto stepB = sliceIndexF * minorStep;
-				const auto norm = std::cos(stepB);
+				const auto norm = Math::cosine(stepB);
 				const auto radius = (minorRadius * norm) + majorRadius;
-				const auto positionY = minorRadius * std::sin(stepB);
+				const auto positionY = minorRadius * Math::sine(stepB);
 
 				const auto nextStepB = (sliceIndexF + one) * minorStep;
-				const auto nextNorm = std::cos(nextStepB);
+				const auto nextNorm = Math::cosine(nextStepB);
 				const auto nextRadius = (minorRadius * nextNorm) + majorRadius;
-				const auto nextPositionY = minorRadius * std::sin(nextStepB);
+				const auto nextPositionY = minorRadius * Math::sine(nextStepB);
 
 				/* Texture coordinates V.
 				 * NOTE: V is inverted for Vulkan. */
@@ -2661,10 +2660,10 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 			 * float is -4.37e-8, not 0, which left the pole vertices on a ~1e-8 ring, a hole. */
 			const auto isPoleStack = stack == 0;
 			const auto isEquatorStack = stack + 1 == stacks;
-			const auto cosBetaA = isPoleStack ? static_cast< vertex_data_t >(0) : std::cos(betaA);
-			const auto sinBetaA = isPoleStack ? one : std::sin(betaA);
-			const auto cosBetaB = isEquatorStack ? one : std::cos(betaB);
-			const auto sinBetaB = isEquatorStack ? static_cast< vertex_data_t >(0) : std::sin(betaB);
+			const auto cosBetaA = isPoleStack ? static_cast< vertex_data_t >(0) : Math::cosine(betaA);
+			const auto sinBetaA = isPoleStack ? one : Math::sine(betaA);
+			const auto cosBetaB = isEquatorStack ? one : Math::cosine(betaB);
+			const auto sinBetaB = isEquatorStack ? static_cast< vertex_data_t >(0) : Math::sine(betaB);
 
 			const auto yA = halfLen + (radius * sinBetaA);
 			const auto yB = halfLen + (radius * sinBetaB);
@@ -2681,10 +2680,10 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 			{
 				const auto phi = static_cast< vertex_data_t >(slice) * dPhi;
 				const auto phiNext = slice + 1 == slices ? 0 : static_cast< vertex_data_t >(slice + 1) * dPhi;
-				const auto cosPhi = std::cos(phi);
-				const auto sinPhi = std::sin(phi);
-				const auto cosPhiN = std::cos(phiNext);
-				const auto sinPhiN = std::sin(phiNext);
+				const auto cosPhi = Math::cosine(phi);
+				const auto sinPhi = Math::sine(phi);
+				const auto cosPhiN = Math::cosine(phiNext);
+				const auto sinPhiN = Math::sine(phiNext);
 
 				const auto texUA = static_cast< vertex_data_t >(slice) * deltaU;
 				const auto texUB = static_cast< vertex_data_t >(slice + 1) * deltaU;
@@ -2708,10 +2707,10 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 			{
 				const auto phi = static_cast< vertex_data_t >(slice) * dPhi;
 				const auto phiNext = slice + 1 == slices ? 0 : static_cast< vertex_data_t >(slice + 1) * dPhi;
-				const auto cosPhi = std::cos(phi);
-				const auto sinPhi = std::sin(phi);
-				const auto cosPhiN = std::cos(phiNext);
-				const auto sinPhiN = std::sin(phiNext);
+				const auto cosPhi = Math::cosine(phi);
+				const auto sinPhi = Math::sine(phi);
+				const auto cosPhiN = Math::cosine(phiNext);
+				const auto sinPhiN = Math::sine(phiNext);
 
 				const auto texUA = static_cast< vertex_data_t >(slice) * deltaU;
 				const auto texUB = static_cast< vertex_data_t >(slice + 1) * deltaU;
@@ -2732,12 +2731,12 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 			const auto alphaA = static_cast< vertex_data_t >(stack) * dAngle;
 			const auto alphaB = static_cast< vertex_data_t >(stack + 1) * dAngle;
 
-			const auto cosAlphaA = std::cos(alphaA);
-			const auto sinAlphaA = std::sin(alphaA);
+			const auto cosAlphaA = Math::cosine(alphaA);
+			const auto sinAlphaA = Math::sine(alphaA);
 			/* NOTE: The -Y pole (last stack) is set exactly, see the top hemisphere. alphaA = 0 is exact. */
 			const auto isPoleStack = stack + 1 == stacks;
-			const auto cosAlphaB = isPoleStack ? static_cast< vertex_data_t >(0) : std::cos(alphaB);
-			const auto sinAlphaB = isPoleStack ? one : std::sin(alphaB);
+			const auto cosAlphaB = isPoleStack ? static_cast< vertex_data_t >(0) : Math::cosine(alphaB);
+			const auto sinAlphaB = isPoleStack ? one : Math::sine(alphaB);
 
 			const auto yA = -halfLen - (radius * sinAlphaA);
 			const auto yB = -halfLen - (radius * sinAlphaB);
@@ -2754,10 +2753,10 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 			{
 				const auto phi = static_cast< vertex_data_t >(slice) * dPhi;
 				const auto phiNext = slice + 1 == slices ? 0 : static_cast< vertex_data_t >(slice + 1) * dPhi;
-				const auto cosPhi = std::cos(phi);
-				const auto sinPhi = std::sin(phi);
-				const auto cosPhiN = std::cos(phiNext);
-				const auto sinPhiN = std::sin(phiNext);
+				const auto cosPhi = Math::cosine(phi);
+				const auto sinPhi = Math::sine(phi);
+				const auto cosPhiN = Math::cosine(phiNext);
+				const auto sinPhiN = Math::sine(phiNext);
 
 				const auto texUA = static_cast< vertex_data_t >(slice) * deltaU;
 				const auto texUB = static_cast< vertex_data_t >(slice + 1) * deltaU;
@@ -2852,10 +2851,10 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 			 * float is -4.37e-8, not 0, which left the pole vertices on a ~1e-8 ring, a hole. */
 			const auto isPoleStack = stack == 0;
 			const auto isEquatorStack = stack + 1 == stacks;
-			const auto cosBetaA = isPoleStack ? static_cast< vertex_data_t >(0) : std::cos(betaA);
-			const auto sinBetaA = isPoleStack ? one : std::sin(betaA);
-			const auto cosBetaB = isEquatorStack ? one : std::cos(betaB);
-			const auto sinBetaB = isEquatorStack ? static_cast< vertex_data_t >(0) : std::sin(betaB);
+			const auto cosBetaA = isPoleStack ? static_cast< vertex_data_t >(0) : Math::cosine(betaA);
+			const auto sinBetaA = isPoleStack ? one : Math::sine(betaA);
+			const auto cosBetaB = isEquatorStack ? one : Math::cosine(betaB);
+			const auto sinBetaB = isEquatorStack ? static_cast< vertex_data_t >(0) : Math::sine(betaB);
 
 			const auto yA = radius * sinBetaA;
 			const auto yB = radius * sinBetaB;
@@ -2869,10 +2868,10 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 			{
 				const auto phi = static_cast< vertex_data_t >(slice) * dPhi;
 				const auto phiNext = slice + 1 == slices ? 0 : static_cast< vertex_data_t >(slice + 1) * dPhi;
-				const auto cosPhi = std::cos(phi);
-				const auto sinPhi = std::sin(phi);
-				const auto cosPhiN = std::cos(phiNext);
-				const auto sinPhiN = std::sin(phiNext);
+				const auto cosPhi = Math::cosine(phi);
+				const auto sinPhi = Math::sine(phi);
+				const auto cosPhiN = Math::cosine(phiNext);
+				const auto sinPhiN = Math::sine(phiNext);
 
 				const auto texUA = static_cast< vertex_data_t >(slice) * deltaU;
 				const auto texUB = static_cast< vertex_data_t >(slice + 1) * deltaU;
@@ -2905,10 +2904,10 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 			{
 				const auto phi = static_cast< vertex_data_t >(slice) * dPhi;
 				const auto phiNext = slice + 1 == slices ? 0 : static_cast< vertex_data_t >(slice + 1) * dPhi;
-				const auto cosPhi = std::cos(phi);
-				const auto sinPhi = std::sin(phi);
-				const auto cosPhiN = std::cos(phiNext);
-				const auto sinPhiN = std::sin(phiNext);
+				const auto cosPhi = Math::cosine(phi);
+				const auto sinPhi = Math::sine(phi);
+				const auto cosPhiN = Math::cosine(phiNext);
+				const auto sinPhiN = Math::sine(phiNext);
 
 				/* Outer edge at equator → center at origin. */
 				const Math::Vector< 3, vertex_data_t > pEdgeA{cosPhi * radius, 0, sinPhi * radius};
@@ -3025,10 +3024,10 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 		{
 			const auto phi = static_cast< vertex_data_t >(slice) * dPhi;
 			const auto phiNext = slice + 1 == slices ? 0 : static_cast< vertex_data_t >(slice + 1) * dPhi;
-			const auto cosPhi = std::cos(phi);
-			const auto sinPhi = std::sin(phi);
-			const auto cosPhiN = std::cos(phiNext);
-			const auto sinPhiN = std::sin(phiNext);
+			const auto cosPhi = Math::cosine(phi);
+			const auto sinPhi = Math::sine(phi);
+			const auto cosPhiN = Math::cosine(phiNext);
+			const auto sinPhiN = Math::sine(phiNext);
 
 			/* --- 1. Shaft base cap (Y = 0, normal -Y, facing down) --- */
 			{
@@ -3174,10 +3173,10 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 				{
 					const auto phi = static_cast< vertex_data_t >(slice) * dPhi;
 					const auto phiNext = slice + 1 == slices ? 0 : static_cast< vertex_data_t >(slice + 1) * dPhi;
-					const auto cosPhi = std::cos(phi);
-					const auto sinPhi = std::sin(phi);
-					const auto cosPhiN = std::cos(phiNext);
-					const auto sinPhiN = std::sin(phiNext);
+					const auto cosPhi = Math::cosine(phi);
+					const auto sinPhi = Math::sine(phi);
+					const auto cosPhiN = Math::cosine(phiNext);
+					const auto sinPhiN = Math::sine(phiNext);
 
 					const auto texUA = static_cast< vertex_data_t >(slice) * deltaU;
 					const auto texUB = static_cast< vertex_data_t >(slice + 1) * deltaU;
@@ -3261,10 +3260,10 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 			{
 				const auto phi = static_cast< vertex_data_t >(slice) * dPhi;
 				const auto phiNext = slice + 1 == slices ? 0 : static_cast< vertex_data_t >(slice + 1) * dPhi;
-				const auto cosPhi = std::cos(phi);
-				const auto sinPhi = std::sin(phi);
-				const auto cosPhiN = std::cos(phiNext);
-				const auto sinPhiN = std::sin(phiNext);
+				const auto cosPhi = Math::cosine(phi);
+				const auto sinPhi = Math::sine(phi);
+				const auto cosPhiN = Math::cosine(phiNext);
+				const auto sinPhiN = Math::sine(phiNext);
 
 				const Math::Vector< 3, vertex_data_t > outerA{cosPhi * outerRadius, y, sinPhi * outerRadius};
 				const Math::Vector< 3, vertex_data_t > outerB{cosPhiN * outerRadius, y, sinPhiN * outerRadius};
@@ -3462,8 +3461,8 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 
 		/* Compute key dimensions. */
 		const auto tableRadius = radius * tableRatio;
-		const auto crownHeight = (radius - tableRadius) * std::tan(crownAngleRad);
-		const auto pavilionDepth = radius * std::tan(pavilionAngleRad);
+		const auto crownHeight = (radius - tableRadius) * Math::tangent(crownAngleRad);
+		const auto pavilionDepth = radius * Math::tangent(pavilionAngleRad);
 
 		/* Precompute ring vertices. */
 		const auto twoPi = static_cast< vertex_data_t >(2) * pi;
@@ -3475,8 +3474,8 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 		for ( size_t index = 0; index < n; ++index )
 		{
 			const auto theta = static_cast< vertex_data_t >(index) * angleStep;
-			const auto cosT = std::cos(theta);
-			const auto sinT = std::sin(theta);
+			const auto cosT = Math::cosine(theta);
+			const auto sinT = Math::sine(theta);
 
 			tableRing[index] = Vec3(tableRadius * cosT, crownHeight, tableRadius * sinT);
 			girdleRing[index] = Vec3(radius * cosT, zero, radius * sinT);
@@ -3604,7 +3603,7 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 			{
 				const auto theta = static_cast< vertex_data_t >(index) * angleStep;
 
-				tableUV[index] = Vec3((std::cos(theta) + one) * half, (std::sin(theta) + one) * half, zero);
+				tableUV[index] = Vec3((Math::cosine(theta) + one) * half, (Math::sine(theta) + one) * half, zero);
 			}
 
 			/* Fan from T_0: triangles (T_0, T_i, T_{i+1}) for i=1..n-2 */
@@ -4539,9 +4538,9 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 
 		/* Equilateral triangle corners at 90°, 210°, 330° (pointing +X). */
 		const std::array< Vec3, 3 > cornerDirs = {{
-			Vec3(std::cos(halfPi), zero, std::sin(halfPi)),
-			Vec3(std::cos(halfPi + (pi * static_cast< vertex_data_t >(2) / static_cast< vertex_data_t >(3))), zero, std::sin(halfPi + (pi * static_cast< vertex_data_t >(2) / static_cast< vertex_data_t >(3)))),
-			Vec3(std::cos(halfPi + (pi * static_cast< vertex_data_t >(4) / static_cast< vertex_data_t >(3))), zero, std::sin(halfPi + (pi * static_cast< vertex_data_t >(4) / static_cast< vertex_data_t >(3))))
+			Vec3(Math::cosine(halfPi), zero, Math::sine(halfPi)),
+			Vec3(Math::cosine(halfPi + (pi * static_cast< vertex_data_t >(2) / static_cast< vertex_data_t >(3))), zero, Math::sine(halfPi + (pi * static_cast< vertex_data_t >(2) / static_cast< vertex_data_t >(3)))),
+			Vec3(Math::cosine(halfPi + (pi * static_cast< vertex_data_t >(4) / static_cast< vertex_data_t >(3))), zero, Math::sine(halfPi + (pi * static_cast< vertex_data_t >(4) / static_cast< vertex_data_t >(3))))
 		}};
 
 		/* Build a beveled triangle ring at scale s and height y. */
@@ -4812,8 +4811,8 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 
 		const auto avgRadius = (length + width) * half;
 		const auto tableRadius = avgRadius * tableRatio;
-		const auto crownHeight = (avgRadius - tableRadius) * std::tan(crownAngleRad);
-		const auto pavilionDepth = avgRadius * std::tan(pavilionAngleRad);
+		const auto crownHeight = (avgRadius - tableRadius) * Math::tangent(crownAngleRad);
+		const auto pavilionDepth = avgRadius * Math::tangent(pavilionAngleRad);
 
 		const auto twoPi = static_cast< vertex_data_t >(2) * pi;
 		const auto angleStep = twoPi / static_cast< vertex_data_t >(n);
@@ -4824,8 +4823,8 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 		for ( size_t index = 0; index < n; ++index )
 		{
 			const auto theta = static_cast< vertex_data_t >(index) * angleStep;
-			const auto cosT = std::cos(theta);
-			const auto sinT = std::sin(theta);
+			const auto cosT = Math::cosine(theta);
+			const auto sinT = Math::sine(theta);
 
 			tableRing[index] = Vec3(length * tableRatio * cosT, crownHeight, width * tableRatio * sinT);
 			girdleRing[index] = Vec3(length * cosT, zero, width * sinT);
@@ -4936,7 +4935,7 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 			{
 				const auto theta = static_cast< vertex_data_t >(index) * angleStep;
 
-				tableUV[index] = Vec3((std::cos(theta) + one) * half, (std::sin(theta) + one) * half, zero);
+				tableUV[index] = Vec3((Math::cosine(theta) + one) * half, (Math::sine(theta) + one) * half, zero);
 			}
 
 			for ( size_t index = 1; index + 1 < n; ++index )
@@ -5030,8 +5029,8 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 
 		const auto avgRadius = (length + width) * half;
 		const auto tableAvg = avgRadius * tableRatio;
-		const auto crownHeight = (avgRadius - tableAvg) * std::tan(crownAngleRad);
-		const auto pavilionDepth = avgRadius * std::tan(pavilionAngleRad);
+		const auto crownHeight = (avgRadius - tableAvg) * Math::tangent(crownAngleRad);
+		const auto pavilionDepth = avgRadius * Math::tangent(pavilionAngleRad);
 
 		const auto twoPi = static_cast< vertex_data_t >(2) * pi;
 		const auto angleStep = twoPi / static_cast< vertex_data_t >(n);
@@ -5041,8 +5040,8 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 		const auto invP = static_cast< vertex_data_t >(2) / power;
 
 		const auto superEllipsePoint = [invP] (vertex_data_t a, vertex_data_t b, vertex_data_t theta) -> std::pair< vertex_data_t, vertex_data_t > {
-			const auto cosT = std::cos(theta);
-			const auto sinT = std::sin(theta);
+			const auto cosT = Math::cosine(theta);
+			const auto sinT = Math::sine(theta);
 			const auto signCos = cosT < 0 ? static_cast< vertex_data_t >(-1) : static_cast< vertex_data_t >(1);
 			const auto signSin = sinT < 0 ? static_cast< vertex_data_t >(-1) : static_cast< vertex_data_t >(1);
 
@@ -5172,7 +5171,7 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 			{
 				const auto theta = static_cast< vertex_data_t >(index) * angleStep;
 
-				tableUV[index] = Vec3((std::cos(theta) + one) * half, (std::sin(theta) + one) * half, zero);
+				tableUV[index] = Vec3((Math::cosine(theta) + one) * half, (Math::sine(theta) + one) * half, zero);
 			}
 
 			for ( size_t index = 1; index + 1 < n; ++index )
@@ -5265,16 +5264,16 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 
 		const auto avgRadius = (length + width) * half;
 		const auto tableAvg = avgRadius * tableRatio;
-		const auto crownHeight = (avgRadius - tableAvg) * std::tan(crownAngleRad);
-		const auto pavilionDepth = avgRadius * std::tan(pavilionAngleRad);
+		const auto crownHeight = (avgRadius - tableAvg) * Math::tangent(crownAngleRad);
+		const auto pavilionDepth = avgRadius * Math::tangent(pavilionAngleRad);
 
 		const auto twoPi = static_cast< vertex_data_t >(2) * pi;
 		const auto angleStep = twoPi / static_cast< vertex_data_t >(n);
 
 		/* Marquise outline: x = length * cos(θ), z = width * sign(sin(θ)) * |sin(θ)|^sharpness */
 		const auto marquisePoint = [&](vertex_data_t a, vertex_data_t b, vertex_data_t theta) -> std::pair< vertex_data_t, vertex_data_t > {
-			const auto cosT = std::cos(theta);
-			const auto sinT = std::sin(theta);
+			const auto cosT = Math::cosine(theta);
+			const auto sinT = Math::sine(theta);
 			const auto signSin = sinT < zero ? static_cast< vertex_data_t >(-1) : one;
 
 			return {
@@ -5400,7 +5399,7 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 			{
 				const auto theta = static_cast< vertex_data_t >(index) * angleStep;
 
-				tableUV[index] = Vec3((std::cos(theta) + one) * half, (std::sin(theta) + one) * half, zero);
+				tableUV[index] = Vec3((Math::cosine(theta) + one) * half, (Math::sine(theta) + one) * half, zero);
 			}
 
 			for ( size_t index = 1; index + 1 < n; ++index )
@@ -5494,8 +5493,8 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 
 		const auto avgRadius = (length + width) * half;
 		const auto tableAvg = avgRadius * tableRatio;
-		const auto crownHeight = (avgRadius - tableAvg) * std::tan(crownAngleRad);
-		const auto pavilionDepth = avgRadius * std::tan(pavilionAngleRad);
+		const auto crownHeight = (avgRadius - tableAvg) * Math::tangent(crownAngleRad);
+		const auto pavilionDepth = avgRadius * Math::tangent(pavilionAngleRad);
 
 		const auto twoPi = static_cast< vertex_data_t >(2) * pi;
 		const auto angleStep = twoPi / static_cast< vertex_data_t >(n);
@@ -5503,8 +5502,8 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 		/* Pear outline: asymmetric — pointed at +X, rounded at -X.
 		 * Smoothly blend sharpness from max at θ=0 (pointed end) to 1 at θ=π (round end). */
 		const auto pearPoint = [&] (vertex_data_t a, vertex_data_t b, vertex_data_t theta) -> std::pair< vertex_data_t, vertex_data_t > {
-			const auto cosT = std::cos(theta);
-			const auto sinT = std::sin(theta);
+			const auto cosT = Math::cosine(theta);
+			const auto sinT = Math::sine(theta);
 			const auto blendFactor = (one + cosT) * half;
 			const auto localSharpness = one + ((sharpness - one) * blendFactor);
 			const auto signSin = sinT < zero ? static_cast< vertex_data_t >(-1) : one;
@@ -5607,7 +5606,7 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 			{
 				const auto theta = static_cast< vertex_data_t >(index) * angleStep;
 
-				tableUV[index] = Vec3((std::cos(theta) + one) * half, (std::sin(theta) + one) * half, zero);
+				tableUV[index] = Vec3((Math::cosine(theta) + one) * half, (Math::sine(theta) + one) * half, zero);
 			}
 
 			for ( size_t index = 1; index + 1 < n; ++index )
@@ -5691,8 +5690,8 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 		const auto crownAngleRad = crownAngle * degToRad;
 		const auto pavilionAngleRad = pavilionAngle * degToRad;
 
-		const auto crownHeight = size * static_cast< vertex_data_t >(0.15) * std::tan(crownAngleRad);
-		const auto pavilionDepth = size * static_cast< vertex_data_t >(0.5) * std::tan(pavilionAngleRad);
+		const auto crownHeight = size * static_cast< vertex_data_t >(0.15) * Math::tangent(crownAngleRad);
+		const auto pavilionDepth = size * static_cast< vertex_data_t >(0.5) * Math::tangent(pavilionAngleRad);
 
 		const auto twoPi = static_cast< vertex_data_t >(2) * pi;
 		const auto angleStep = twoPi / static_cast< vertex_data_t >(n);
@@ -5700,11 +5699,11 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 		/* Heart curve parametric: x = sin(t)³, z = (13cos(t) - 5cos(2t) - 2cos(3t) - cos(4t)) / 16
 		 * Rotated so bottom tip points to +X (along length axis). */
 		const auto heartPoint = [&] (vertex_data_t scale, vertex_data_t t) -> std::pair< vertex_data_t, vertex_data_t > {
-			const auto sinT = std::sin(t);
-			const auto cosT = std::cos(t);
-			const auto cos2T = std::cos(static_cast< vertex_data_t >(2) * t);
-			const auto cos3T = std::cos(static_cast< vertex_data_t >(3) * t);
-			const auto cos4T = std::cos(static_cast< vertex_data_t >(4) * t);
+			const auto sinT = Math::sine(t);
+			const auto cosT = Math::cosine(t);
+			const auto cos2T = Math::cosine(static_cast< vertex_data_t >(2) * t);
+			const auto cos3T = Math::cosine(static_cast< vertex_data_t >(3) * t);
+			const auto cos4T = Math::cosine(static_cast< vertex_data_t >(4) * t);
 
 			const auto hx = sinT * sinT * sinT;
 			const auto hz = ((static_cast< vertex_data_t >(13) * cosT) - (static_cast< vertex_data_t >(5) * cos2T) - (static_cast< vertex_data_t >(2) * cos3T) - cos4T) / static_cast< vertex_data_t >(16);
@@ -5830,7 +5829,7 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 			{
 				const auto theta = static_cast< vertex_data_t >(index) * angleStep;
 
-				tableUV[index] = Vec3((std::cos(theta) + one) * half, (std::sin(theta) + one) * half, zero);
+				tableUV[index] = Vec3((Math::cosine(theta) + one) * half, (Math::sine(theta) + one) * half, zero);
 			}
 
 			for ( size_t index = 1; index + 1 < n; ++index )
@@ -6014,7 +6013,7 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 			{
 				const auto theta = static_cast< vertex_data_t >(index) * angleStep;
 
-				domeRings[ring][index] = Vec3(ringRadius * std::cos(theta), ringY, ringRadius * std::sin(theta));
+				domeRings[ring][index] = Vec3(ringRadius * Math::cosine(theta), ringY, ringRadius * Math::sine(theta));
 			}
 		}
 
@@ -6035,7 +6034,7 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 			{
 				const auto theta = static_cast< vertex_data_t >(index) * angleStep;
 
-				baseUV[index] = Vec3((std::cos(theta) + one) * half, (std::sin(theta) + one) * half, zero);
+				baseUV[index] = Vec3((Math::cosine(theta) + one) * half, (Math::sine(theta) + one) * half, zero);
 			}
 
 			for ( size_t index = 1; index + 1 < n; ++index )

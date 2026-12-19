@@ -713,12 +713,12 @@ namespace EmEn::Base::Math
 
 				if ( PiOver2 - std::abs(vector[Y]) > std::numeric_limits< precision_t >::epsilon() )
 				{
-					vector[Z] = static_cast< precision_t >(std::atan2(
+					vector[Z] = static_cast< precision_t >(arcTangent2(
 						Two * ((m_data[0] * m_data[1]) + (m_data[3] * m_data[2])), 
 						sqx - sqy - sqz + sqw
 					));
 					
-					vector[X] = static_cast< precision_t >(std::atan2(
+					vector[X] = static_cast< precision_t >(arcTangent2(
 						Two * ((m_data[3] * m_data[0]) + (m_data[1] * m_data[2])), 
 						sqw - sqx - sqy + sqz
 					));
@@ -726,7 +726,7 @@ namespace EmEn::Base::Math
 				else
 				{
 					/* Compute heading from local 'down' vector. */
-					vector[Z] = static_cast< precision_t >(std::atan2(
+					vector[Z] = static_cast< precision_t >(arcTangent2(
 						(Two * m_data[1] * m_data[2]) - (Two * m_data[0] * m_data[3]), 
 						(Two * m_data[0] * m_data[2]) + (Two * m_data[1] * m_data[3])
 					));
@@ -982,10 +982,10 @@ namespace EmEn::Base::Math
 				}
 
 				const auto omega = std::acos(cosOmega);
-				const auto sinOmega = std::sin(omega);
+				const auto sinOmega = sine(omega);
 
-				const auto scaleA = std::sin((One - time) * omega) / sinOmega;
-				const auto scaleB = std::sin(time * omega) / sinOmega;
+				const auto scaleA = sine((One - time) * omega) / sinOmega;
+				const auto scaleB = sine(time * omega) / sinOmega;
 
 				return (qA * scaleA) + (qBCopy * scaleB);
 			}
@@ -1020,9 +1020,9 @@ namespace EmEn::Base::Math
 				if ( angle <= One - threshold )
 				{
 					const auto theta = std::acos(angle);
-					const auto invSinTheta = reciprocal(std::sin(theta));
-					const auto scale = std::sin(theta * (One - time)) * invSinTheta;
-					const auto invScale = std::sin(theta * time) * invSinTheta;
+					const auto invSinTheta = reciprocal(sine(theta));
+					const auto scale = sine(theta * (One - time)) * invSinTheta;
+					const auto invScale = sine(theta * time) * invSinTheta;
 
 					return (qACopy * scale) + (qB * invScale);
 				}

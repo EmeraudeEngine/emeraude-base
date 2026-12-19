@@ -41,6 +41,7 @@
 
 /* Local inclusions for usages. */
 #include "BaseUtility.hpp"
+#include "Math/Base.hpp"
 #include "Randomizer.hpp"
 #include "String.hpp"
 
@@ -1394,7 +1395,7 @@ namespace EmEn::Base::Math
 			angle2D () const noexcept
 				requires (dim_t == 2 && std::is_floating_point_v< precision_t >)
 			{
-				return std::atan2(this->y(), this->x());
+				return arcTangent2(this->y(), this->x());
 			}
 
 			/**
@@ -2123,7 +2124,7 @@ namespace EmEn::Base::Math
 				axis = axis.normalized();
 
 				/* Rodrigues' rotation of `current` around `axis` (perpendicular to it, so the (axis · current) term is 0). */
-				return ((current * std::cos(maxRadians)) + (crossProduct(axis, current) * std::sin(maxRadians))).normalized();
+				return ((current * Math::cosine(maxRadians)) + (crossProduct(axis, current) * Math::sine(maxRadians))).normalized();
 			}
 
 			/**

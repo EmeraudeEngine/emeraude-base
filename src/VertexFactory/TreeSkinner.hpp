@@ -39,6 +39,7 @@
 #include <vector>
 
 /* Local inclusions for usages. */
+#include "Math/Base.hpp"
 #include "Math/Vector.hpp"
 #include "Shape.hpp"
 #include "ShapeBuilder.hpp"
@@ -223,8 +224,8 @@ namespace EmEn::Base::VertexFactory
 				{
 					const auto angle = std::numbers::pi_v< vertex_data_t > * static_cast< vertex_data_t >(quad) / static_cast< vertex_data_t >(quadCount);
 
-					const Math::Vector< 3, vertex_data_t > across{std::cos(angle), 0, std::sin(angle)};
-					const Math::Vector< 3, vertex_data_t > normal{-std::sin(angle), 0, std::cos(angle)};
+					const Math::Vector< 3, vertex_data_t > across{Math::cosine(angle), 0, Math::sine(angle)};
+					const Math::Vector< 3, vertex_data_t > normal{-Math::sine(angle), 0, Math::cosine(angle)};
 
 					const Math::Vector< 3, vertex_data_t > centreBottom{centreX, minimum[Math::Y], centreZ};
 
@@ -756,7 +757,7 @@ namespace EmEn::Base::VertexFactory
 				{
 					const auto angle = static_cast< vertex_data_t >(2) * std::numbers::pi_v< vertex_data_t > * static_cast< vertex_data_t >(side) / static_cast< vertex_data_t >(radial);
 
-					const auto outward = reference * std::cos(angle) + binormal * std::sin(angle);
+					const auto outward = (reference * Math::cosine(angle)) + (binormal * Math::sine(angle));
 
 					SkinVertex vertex;
 					vertex.position = position + outward * radius;

@@ -32,7 +32,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <iostream>
 #include <limits>
 #include <numbers>
 #include <random>
@@ -43,6 +42,7 @@
 
 /* Local inclusions. */
 #include "Logging/Logging.hpp"
+#include "Math/Base.hpp"
 #include "Types.hpp"
 #include "Wave.hpp"
 
@@ -129,11 +129,15 @@ namespace EmEn::Base::WaveFactory
 			{
 				std::array< float, SinTableSize > table{};
 
-				for ( size_t i = 0; i < SinTableSize; ++i )
+				size_t index = 0;
+
+				for ( auto & value : table )
 				{
 					/* Use double precision for table generation, cast to float. */
-					const double angle = (static_cast< double >(i) / static_cast< double >(SinTableSize)) * (2.0 * std::numbers::pi);
-					table[i] = static_cast< float >(std::sin(angle));
+					const double angle = (static_cast< double >(index) / static_cast< double >(SinTableSize)) * (2.0 * std::numbers::pi);
+					value = static_cast< float >(Math::sine(angle));
+
+					++index;
 				}
 
 				return table;
@@ -405,7 +409,7 @@ namespace EmEn::Base::WaveFactory
 				/* exp2f(log2(x) * n) = x^n, faster than pow(). */
 				const float frequency = MinFreq * std::exp2f(std::log2f(maxFreq / MinFreq) * normalized);
 
-				return std::min(1.0F, 2.0F * std::sin(std::numbers::pi_v< float > * frequency / sampleRate));
+				return std::min(1.0F, 2.0F * Math::sine(std::numbers::pi_v< float > * frequency / sampleRate));
 			}
 
 			/**
@@ -1972,7 +1976,7 @@ namespace EmEn::Base::WaveFactory
 
 					/* Calculate all-pass coefficient. */
 					const auto w0 = 2.0F * std::numbers::pi_v< float > * sweepFreq / sampleRateFloat;
-					const auto allpassCoeff = (1.0F - std::tan(w0 / 2.0F)) / (1.0F + std::tan(w0 / 2.0F));
+					const auto allpassCoeff = (1.0F - Math::tangent(w0 / 2.0F)) / (1.0F + Math::tangent(w0 / 2.0F));
 
 					auto inputSample = Synthesizer::fromSampleFormat(data[sampleIndex]);
 

@@ -36,6 +36,7 @@
 #include <istream>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <random>
 #include <span>
@@ -57,6 +58,7 @@
 #include "IO/ByteStream.hpp"
 #include "IO/MemoryStreamBuffer.hpp"
 #include "Logging/Logging.hpp"
+#include "Math/Base.hpp"
 #include "Processor.hpp"
 #include "StaticVector.hpp"
 #include "Synthesizer.hpp"
@@ -1374,7 +1376,7 @@ namespace EmEn::Base::WaveFactory
 							/* Apply vibrato LFO to pitch wheel for channels with modulation. */
 							if ( hasVibrato )
 							{
-								const double vibratoValue = std::sin(vibratoPhase * 2.0 * 3.14159265358979323846);
+								const double vibratoValue = Math::sine(vibratoPhase * 2.0 * std::numbers::pi);
 
 								for ( uint8_t ch = 0; ch < 16; ++ch )
 								{
@@ -1798,8 +1800,8 @@ namespace EmEn::Base::WaveFactory
 					/* Calculate stereo pan gains. */
 					const float panValue = static_cast< float >(channelStates[note.channel].pan) / 127.0F;
 					const float panAngle = panValue * 1.5707963F;
-					const float leftGain = std::cos(panAngle);
-					const float rightGain = std::sin(panAngle);
+					const float leftGain = Math::cosine(panAngle);
+					const float rightGain = Math::sine(panAngle);
 
 					/* Initialize control cache for this note's channel. */
 					ChannelControlCache cache;
@@ -1865,13 +1867,13 @@ namespace EmEn::Base::WaveFactory
 						constexpr float VibratoRate = 5.5F;
 						constexpr float MaxVibratoDepth = 0.02F;
 						const float vibratoTime = static_cast< float >(localSample) / sampleRateF;
-						const float vibratoMultiplier = 1.0F + MaxVibratoDepth * modulationDepth * std::sin(2.0F * 3.14159265F * VibratoRate * vibratoTime);
+						const float vibratoMultiplier = 1.0F + (MaxVibratoDepth * modulationDepth * Math::sine(2.0F * std::numbers::pi_v< float > * VibratoRate * vibratoTime));
 
 						/* Calculate tremolo (amplitude modulation) from CC#92.
 						 * Tremolo rate is typically 4-7 Hz, we use 5.0 Hz.
 						 * The effect oscillates between (1.0 - depth) and 1.0. */
 						constexpr float TremoloRate = 5.0F;
-						const float tremoloMultiplier = 1.0F - tremoloDepth * 0.5F * (1.0F - std::sin(2.0F * 3.14159265F * TremoloRate * vibratoTime));
+						const float tremoloMultiplier = 1.0F - (tremoloDepth * 0.5F * (1.0F - Math::sine(2.0F * std::numbers::pi_v< float > * TremoloRate * vibratoTime)));
 
 						/* Calculate portamento glide (logarithmic interpolation between frequencies).
 						 * During the portamento period, glide from prevFrequency to baseFrequency. */

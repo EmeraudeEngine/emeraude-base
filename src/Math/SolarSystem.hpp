@@ -38,6 +38,7 @@
 
 /* Local inclusions. */
 #include "Math/Astronomy.hpp"
+#include "Math/Base.hpp"
 #include "Math/Vector.hpp"
 
 namespace EmEn::Base::Math::SolarSystem
@@ -446,12 +447,12 @@ namespace EmEn::Base::Math::SolarSystem
 		const auto zeta = Astronomy::radians(((2306.2181 * t) + (0.30188 * t * t) + (0.017998 * t * t * t)) / 3600.0);
 		const auto z = Astronomy::radians(((2306.2181 * t) + (1.09468 * t * t) + (0.018203 * t * t * t)) / 3600.0);
 		const auto theta = Astronomy::radians(((2004.3109 * t) - (0.42665 * t * t) - (0.041833 * t * t * t)) / 3600.0);
-		const auto cz = std::cos(zeta);
-		const auto sz = std::sin(zeta);
-		const auto cZ = std::cos(z);
-		const auto sZ = std::sin(z);
-		const auto cT = std::cos(theta);
-		const auto sT = std::sin(theta);
+		const auto cz = cosine(zeta);
+		const auto sz = sine(zeta);
+		const auto cZ = cosine(z);
+		const auto sZ = sine(z);
+		const auto cT = cosine(theta);
+		const auto sT = sine(theta);
 
 		return {{{
 			{(cz * cT * cZ) - (sz * sZ), (-sz * cT * cZ) - (cz * sZ), -sT * cZ},
@@ -471,8 +472,8 @@ namespace EmEn::Base::Math::SolarSystem
 	Vector< 3, double >
 	eclipticToEquatorial (const Vector< 3, double > & ecliptic, double obliquity) noexcept
 	{
-		const auto c = std::cos(obliquity);
-		const auto s = std::sin(obliquity);
+		const auto c = cosine(obliquity);
+		const auto s = sine(obliquity);
 
 		return {ecliptic.x(), (c * ecliptic.y()) - (s * ecliptic.z()), (s * ecliptic.y()) + (c * ecliptic.z())};
 	}
@@ -504,14 +505,14 @@ namespace EmEn::Base::Math::SolarSystem
 		const auto argument = perihelion - node;
 		const Astronomy::KeplerOrbit orbit{.eccentricity = e};
 		const auto E = orbit.eccentricAnomaly(L - perihelion);
-		const auto xOrbit = a * (std::cos(E) - e);
-		const auto yOrbit = a * std::sqrt(1.0 - (e * e)) * std::sin(E);
-		const auto cw = std::cos(argument);
-		const auto sw = std::sin(argument);
-		const auto cO = std::cos(node);
-		const auto sO = std::sin(node);
-		const auto cI = std::cos(I);
-		const auto sI = std::sin(I);
+		const auto xOrbit = a * (cosine(E) - e);
+		const auto yOrbit = a * std::sqrt(1.0 - (e * e)) * sine(E);
+		const auto cw = cosine(argument);
+		const auto sw = sine(argument);
+		const auto cO = cosine(node);
+		const auto sO = sine(node);
+		const auto cI = cosine(I);
+		const auto sI = sine(I);
 
 		return {
 			(((cw * cO) - (sw * sO * cI)) * xOrbit) + (((-sw * cO) - (cw * sO * cI)) * yOrbit),
@@ -544,16 +545,16 @@ namespace EmEn::Base::Math::SolarSystem
 
 		const Astronomy::KeplerOrbit orbit{.eccentricity = e};
 		const auto E = orbit.eccentricAnomaly(M);
-		const auto xv = a * (std::cos(E) - e);
-		const auto yv = a * std::sqrt(1.0 - (e * e)) * std::sin(E);
-		const auto v = std::atan2(yv, xv);
+		const auto xv = a * (cosine(E) - e);
+		const auto yv = a * std::sqrt(1.0 - (e * e)) * sine(E);
+		const auto v = arcTangent2(yv, xv);
 		auto r = std::sqrt((xv * xv) + (yv * yv));
 		const auto vw = v + w;
-		const auto xh = r * ((std::cos(N) * std::cos(vw)) - (std::sin(N) * std::sin(vw) * std::cos(i)));
-		const auto yh = r * ((std::sin(N) * std::cos(vw)) + (std::cos(N) * std::sin(vw) * std::cos(i)));
-		const auto zh = r * std::sin(vw) * std::sin(i);
-		auto longitude = std::atan2(yh, xh);
-		auto latitude = std::atan2(zh, std::sqrt((xh * xh) + (yh * yh)));
+		const auto xh = r * ((cosine(N) * cosine(vw)) - (sine(N) * sine(vw) * cosine(i)));
+		const auto yh = r * ((sine(N) * cosine(vw)) + (cosine(N) * sine(vw) * cosine(i)));
+		const auto zh = r * sine(vw) * sine(i);
+		auto longitude = arcTangent2(yh, xh);
+		auto latitude = arcTangent2(zh, std::sqrt((xh * xh) + (yh * yh)));
 
 		/* The mean longitudes, elongation and argument of latitude the perturbations are written in. */
 		const auto Ls = Ms + ws;
@@ -561,7 +562,7 @@ namespace EmEn::Base::Math::SolarSystem
 		const auto D = Lm - Ls;
 		const auto F = Lm - N;
 		const auto term = [] (double degrees, double argument) {
-			return Astronomy::radians(degrees) * std::sin(argument);
+			return Astronomy::radians(degrees) * sine(argument);
 		};
 
 		longitude += term(-1.274, M - (2.0 * D)) + term(0.658, 2.0 * D) + term(-0.186, Ms) + term(-0.059, (2.0 * M) - (2.0 * D))
@@ -569,9 +570,9 @@ namespace EmEn::Base::Math::SolarSystem
 			+ term(-0.035, D) + term(-0.031, M + Ms) + term(-0.015, (2.0 * F) - (2.0 * D)) + term(0.011, M - (4.0 * D));
 		latitude += term(-0.173, F - (2.0 * D)) + term(-0.055, M - F - (2.0 * D)) + term(-0.046, M + F - (2.0 * D))
 			+ term(0.033, F + (2.0 * D)) + term(0.017, (2.0 * M) + F);
-		r += (-0.58 * std::cos(M - (2.0 * D))) - (0.46 * std::cos(2.0 * D));
+		r += (-0.58 * cosine(M - (2.0 * D))) - (0.46 * cosine(2.0 * D));
 
-		return {r * std::cos(latitude) * std::cos(longitude), r * std::cos(latitude) * std::sin(longitude), r * std::sin(latitude)};
+		return {r * cosine(latitude) * cosine(longitude), r * cosine(latitude) * sine(longitude), r * sine(latitude)};
 	}
 
 	/**
@@ -681,7 +682,7 @@ namespace EmEn::Base::Math::SolarSystem
 		const auto & equatorialOfDate = body.direction;
 		const auto distanceAU = body.distance;
 		const Astronomy::Equatorial position{
-			.rightAscension = std::atan2(equatorialOfDate.y(), equatorialOfDate.x()),
+			.rightAscension = arcTangent2(equatorialOfDate.y(), equatorialOfDate.x()),
 			.declination = std::asin(std::clamp(equatorialOfDate.z(), -1.0, 1.0))
 		};
 		const auto geocentric = Astronomy::toHorizontal(position, localSiderealAngle, observer);
@@ -760,7 +761,7 @@ namespace EmEn::Base::Math::SolarSystem
 		/* Saturn's north pole, J2000: right ascension 40.589°, declination 83.537° (IAU WGCCRE 2015). */
 		const auto ra = Astronomy::radians(40.589);
 		const auto dec = Astronomy::radians(83.537);
-		const auto pole = precessionFromJ2000(centuriesTT)(Vector< 3, double >{std::cos(dec) * std::cos(ra), std::cos(dec) * std::sin(ra), std::sin(dec)});
+		const auto pole = precessionFromJ2000(centuriesTT)(Vector< 3, double >{cosine(dec) * cosine(ra), cosine(dec) * sine(ra), sine(dec)});
 
 		return std::min(std::abs(Vector< 3, double >::dotProduct(pole, saturn.direction)), 1.0);
 	}
@@ -922,9 +923,9 @@ namespace EmEn::Base::Math::SolarSystem
 			{
 				const auto N = Astronomy::radians(357.85 + (52.316 * T));
 
-				alpha = 299.36 + (0.70 * std::sin(N));
-				delta = 43.46 - (0.51 * std::cos(N));
-				meridian = 249.978 + (541.1397757 * d) - (0.48 * std::sin(N));
+				alpha = 299.36 + (0.70 * sine(N));
+				delta = 43.46 - (0.51 * cosine(N));
+				meridian = 249.978 + (541.1397757 * d) - (0.48 * sine(N));
 				break;
 			}
 
@@ -939,11 +940,11 @@ namespace EmEn::Base::Math::SolarSystem
 		const auto dec = Astronomy::radians(delta);
 		/* The meridian wraps first: 350.89° per day reaches 1e7 degrees, the fraction is what turns. */
 		const auto w = Astronomy::radians(meridian - (360.0 * std::floor(meridian / 360.0)));
-		const Vector< 3, double > pole{std::cos(dec) * std::cos(a), std::cos(dec) * std::sin(a), std::sin(dec)};
+		const Vector< 3, double > pole{cosine(dec) * cosine(a), cosine(dec) * sine(a), sine(dec)};
 		/* The ascending node of the body's equator on the J2000 equator, at right ascension α + 90°. */
-		const Vector< 3, double > node{-std::sin(a), std::cos(a), 0.0};
+		const Vector< 3, double > node{-sine(a), cosine(a), 0.0};
 		const auto east = Vector< 3, double >::crossProduct(pole, node);
 
-		return {.pole = pole, .primeMeridian = (node * std::cos(w)) + (east * std::sin(w))};
+		return {.pole = pole, .primeMeridian = (node * cosine(w)) + (east * sine(w))};
 	}
 }

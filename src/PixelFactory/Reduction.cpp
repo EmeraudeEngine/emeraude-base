@@ -39,6 +39,7 @@
 #include <span>
 
 /* Local inclusions. */
+#include "Math/Base.hpp"
 #include "PixelFactory/Types.hpp"
 
 namespace EmEn::Base::PixelFactory
@@ -335,7 +336,7 @@ namespace EmEn::Base::PixelFactory
 		}
 
 		const auto argument = std::numbers::pi * x * static_cast< double >(KaiserStretch);
-		const auto sinc = std::abs(argument) < 1.0e-9 ? 1.0 : std::sin(argument) / argument;
+		const auto sinc = std::abs(argument) < 1.0e-9 ? 1.0 : Math::sine(argument) / argument;
 
 		static const auto normalization = bessel0(static_cast< double >(KaiserAlpha));
 

@@ -34,6 +34,9 @@
 #include <numbers>
 #include <type_traits>
 
+/* Local inclusions for usages. */
+#include "Math/Base.hpp"
+
 namespace EmEn::Base::VertexFactory
 {
 	/**
@@ -78,10 +81,10 @@ namespace EmEn::Base::VertexFactory
 				return static_cast< vertex_data_t >(0.2) + static_cast< vertex_data_t >(0.8) * ratio;
 
 			case TreeCrownShape::Spherical :
-				return static_cast< vertex_data_t >(0.2) + static_cast< vertex_data_t >(0.8) * std::sin(std::numbers::pi_v< vertex_data_t > * ratio);
+				return static_cast< vertex_data_t >(0.2) + (static_cast< vertex_data_t >(0.8) * Math::sine(std::numbers::pi_v< vertex_data_t > * ratio));
 
 			case TreeCrownShape::Hemispherical :
-				return static_cast< vertex_data_t >(0.2) + static_cast< vertex_data_t >(0.8) * std::sin(Half * std::numbers::pi_v< vertex_data_t > * ratio);
+				return static_cast< vertex_data_t >(0.2) + (static_cast< vertex_data_t >(0.8) * Math::sine(Half * std::numbers::pi_v< vertex_data_t > * ratio));
 
 			case TreeCrownShape::Cylindrical :
 				return One;

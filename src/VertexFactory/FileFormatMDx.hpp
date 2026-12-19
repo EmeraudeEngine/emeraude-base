@@ -48,6 +48,7 @@
 #include "IO/ByteStreamBuffer.hpp"
 #include "IO/MemoryStreamBuffer.hpp"
 #include "Logging/Logging.hpp"
+#include "Math/Base.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/Vector.hpp"
 #include "PixelFactory/Color.hpp"
@@ -950,9 +951,9 @@ namespace EmEn::Base::VertexFactory
 							constexpr float StepAngle = std::numbers::pi_v< float > * 2.0F / 256.0F;
 							const float lat = static_cast< float >(v.normal[1]) * StepAngle;
 							const float lng = static_cast< float >(v.normal[0]) * StepAngle;
-							const float nx = std::cos(lat) * std::sin(lng);
-							const float ny = std::sin(lat) * std::sin(lng);
-							const float nz = std::cos(lng);
+							const float nx = Math::cosine(lat) * Math::sine(lng);
+							const float ny = Math::sine(lat) * Math::sine(lng);
+							const float nz = Math::cosine(lng);
 
 							/* ID Tech (X forward, Y left, Z up) -> engine (Y up, +Z model front): (q.y, q.z, q.x).
 						 * ⚠️ This is a ROTATION (det +1), NOT a mirror. It used to be (q.y, -q.z, q.x),
