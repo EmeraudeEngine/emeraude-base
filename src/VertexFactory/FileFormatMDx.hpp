@@ -1503,8 +1503,23 @@ namespace EmEn::Base::VertexFactory
 								allWeights[w] = {weight.jointIndex, weight.bias};
 							}
 
+							/* NOTE: Of two weights as strong, the lower joint first (owner decision 2026-12-20): a total
+							 * order, so equal biases (hand-authored meshes have them) keep the same four joints with every
+							 * standard library. Two entries equal on both are the same influence. */
 							std::partial_sort(allWeights.begin(), allWeights.begin() + 4, allWeights.end(),
-								[] (const WeightEntry & a, const WeightEntry & b) { return a.bias > b.bias; });
+								[] (const WeightEntry & a, const WeightEntry & b) {
+									if ( a.bias > b.bias )
+									{
+										return true;
+									}
+
+									if ( b.bias > a.bias )
+									{
+										return false;
+									}
+
+									return a.jointIndex < b.jointIndex;
+								});
 
 							float totalBias = 0;
 

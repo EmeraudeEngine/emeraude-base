@@ -86,6 +86,10 @@ are templates (111 in ShapeGenerator, float in every engine use).
   | torus | 1228 tris, 713 verts, `691551392794e85c` | 1228 tris, 713 verts, `f7b9a411a41dce34` |
 
   One ulp on a generated vertex can change the decimator's TOPOLOGY (sphere300 loses a vertex), not only a coordinate.
+  Later, independently of the trigonometry (2026-12-20, On and Off alike): `sphere48-normalmap` moved from
+  `adc1eeaf7761a280 nm 309dab5bb6746ed9` to `542eada1dd431769 nm 2d68e5b7a00ba288` (594 tris, 2112 verts) when the
+  lightmap packing stopped leaving its height ties to `std::sort` (it was `acc1eb9d8acf852f nm c931022e27154289` with
+  MSVC); the other seven did not move (`36-orders-the-standard-leaves-open.md`).
 - The four float cylinders of projet-alpha's `city` demo (bin 0.24/0.26/0.9/12 slices, signal pole 0.06/0.06/2.45/8, lamp
   pole 0.09/0.06/6/8, signal lens 0.1/0.1/0.02/12: their collision meshes feed the replay) are bit-identical before and
   after on this machine: glibc 2.41 already returns the correctly rounded value at those angles. On macOS and Windows the

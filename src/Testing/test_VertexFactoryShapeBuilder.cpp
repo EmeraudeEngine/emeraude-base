@@ -602,6 +602,100 @@ TEST(VertexFactoryShapeProcessor, uvUnwrapOfAClosedSmoothSurfaceStaysFinite)
 	}
 }
 
+namespace
+{
+	/* 64 copies of one right triangle, apart on X (integer coordinates: every copy flattens to the same bits), so every
+	 * packing key ties. 64 is far above the 16 elements under which libstdc++'s std::sort falls back on an insertion
+	 * sort, which keeps equal elements in order and would hide the defect. */
+	[[nodiscard]]
+	Shape< float, uint32_t >
+	congruentTriangles ()
+	{
+		Shape< float, uint32_t > shape;
+		const EmEn::Base::Math::Vector< 3, float > normal{0.0F, 0.0F, 1.0F};
+
+		for ( uint32_t copy = 0; copy < 64; ++copy )
+		{
+			const auto x = static_cast< float >(copy * 3U);
+			const auto a = shape.saveVertex({x, 0.0F, 0.0F}, normal);
+			const auto b = shape.saveVertex({x + 1.0F, 0.0F, 0.0F}, normal);
+			const auto c = shape.saveVertex({x, 1.0F, 0.0F}, normal);
+			ShapeTriangle< float > triangle{a, b, c};
+			shape.addTriangle(triangle);
+		}
+
+		return shape;
+	}
+
+	/* True when the triangles were packed in their own order: shelf after shelf, left to right inside a shelf. */
+	[[nodiscard]]
+	bool
+	packedInTriangleOrder (const Shape< float, uint32_t > & shape, std::string & failure)
+	{
+		const auto corner = [&shape] (const ShapeTriangle< float > & triangle) {
+			std::array< float, 2 > lowest{std::numeric_limits< float >::max(), std::numeric_limits< float >::max()};
+
+			for ( uint32_t index = 0; index < 3; ++index )
+			{
+				const auto & uv = shape.vertex(triangle.vertexIndex(index)).textureCoordinates();
+				lowest[0] = std::min(lowest[0], uv[0]);
+				lowest[1] = std::min(lowest[1], uv[1]);
+			}
+
+			return lowest;
+		};
+
+		for ( size_t index = 1; index < shape.triangles().size(); ++index )
+		{
+			const auto previous = corner(shape.triangles()[index - 1]);
+			const auto current = corner(shape.triangles()[index]);
+			const bool nextShelf = current[1] > previous[1];
+			const bool sameShelfRightward = current[1] == previous[1] && current[0] > previous[0];
+
+			if ( !nextShelf && !sameShelfRightward )
+			{
+				failure = "triangle " + std::to_string(index) + " packed before triangle " + std::to_string(index - 1);
+
+				return false;
+			}
+		}
+
+		return true;
+	}
+}
+
+/* 2026-12-20 (item lightmap-uv-order-depends-on-the-standard-library): the lightmap packing sorted the triangles by
+ * height alone with std::sort, which leaves equal elements in an order of the standard library's choosing — libstdc++
+ * and MSVC's STL gave the decimator's sphere48-normalmap two different UV layouts. Ties now go to the lower triangle. */
+TEST(VertexFactoryShapeProcessor, lightmapPackingBreaksHeightTiesOnTheTriangleIndex)
+{
+	auto shape = congruentTriangles();
+
+	ShapeProcessor< float, uint32_t > processor{shape};
+
+	ASSERT_TRUE(processor.generateLightmapUV());
+	ASSERT_EQ(shape.triangles().size(), 64U);
+
+	std::string failure;
+
+	EXPECT_TRUE(packedInTriangleOrder(shape, failure)) << failure;
+}
+
+/* The same defect in the chart packing of the UV unwrap: disjoint triangles are one chart each, all as tall. */
+TEST(VertexFactoryShapeProcessor, uvUnwrapPackingBreaksHeightTiesOnTheChartIndex)
+{
+	auto shape = congruentTriangles();
+
+	ShapeProcessor< float, uint32_t > processor{shape};
+
+	ASSERT_TRUE(processor.generateUVUnwrap());
+	ASSERT_EQ(shape.triangles().size(), 64U);
+
+	std::string failure;
+
+	EXPECT_TRUE(packedInTriangleOrder(shape, failure)) << failure;
+}
+
 /* 2026-10-19: getDistances() took a vector of vectors and read position() on it — it had never compiled — and
  * getDistancesAggregate() dereferenced end() for fewer than two vertices. */
 TEST(VertexFactoryShapeBuilder, distancesBetweenEveryPairOfVertices)

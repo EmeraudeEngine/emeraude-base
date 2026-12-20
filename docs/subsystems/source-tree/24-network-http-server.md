@@ -159,6 +159,17 @@ an error. Tests `test_NetworkSecureRandom.cpp` (4).
   `NetworkHTTPSClient.aStopRequestedDuringADownloadEndsItAndRemovesThePartialFile` (none existed for the flag).
   And a `download()` overload with `HTTPRequestOptions` (headers, stop token; a body is refused: `BadRequest`).
 
+## The fields are written sorted by lowercase name (owner decision, 2026-12-20)
+
+`HTTPRequest::toString()` and `HTTPResponse::toString()` wrote the fields in the walk order of `HTTPHeaders`' hash table:
+the bytes on the wire differed per standard library. They now go through `HTTPHeaders::serializeFields()`, which sorts
+them by lowercase name (ASCII: a valid field name is a token). RFC 9110 § 5.3 makes the order of DIFFERENT field names
+meaningless and the table holds one value per name, so nothing changes in meaning; the bytes are the same everywhere and a
+test can pin them (`NetworkHTTPRequest.fieldsAreSerializedSortedByLowercaseName`, `NetworkHTTPResponse.…`). No API
+change. Set aside: the insertion order curl and the UE5 / Unity HTTP clients keep (a container change: a vector plus a
+case-insensitive index), with no consumer that needs it. The library-wide sweep:
+`36-orders-the-standard-leaves-open.md`.
+
 ## Tests (`src/Testing/test_NetworkHTTPServer.cpp`, 23)
 
 Ranges, loopback answer, foreign Host / Origin, bearer, non-loopback without token, smuggling and framing, oversized

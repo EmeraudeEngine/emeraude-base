@@ -324,13 +324,23 @@ namespace EmEn::Base::VertexFactory
 				/* Adjacency: canonical vertex → list of (next_canonical, actual_vertex_for_this_end). */
 				std::unordered_map< index_data_t, std::vector< std::pair< index_data_t, index_data_t > > > adjacency;
 
+				/* NOTE: The boundary edges in the order of their key, never the hash table's: the walk order of an
+				 * unordered_map is its standard library's, and it decides the order of each adjacency list, so the loops
+				 * found (owner decision 2026-12-20: the same result with every standard library). */
+				std::vector< std::pair< uint64_t, EdgeInfo > > boundaryEdges;
+
 				for ( const auto & [key, info] : edgeMap )
 				{
-					if ( info.count != 1 )
+					if ( info.count == 1 )
 					{
-						continue;
+						boundaryEdges.emplace_back(key, info);
 					}
+				}
 
+				std::ranges::sort(boundaryEdges, {}, [] (const auto & edge) { return edge.first; });
+
+				for ( const auto & [key, info] : boundaryEdges )
+				{
 					const auto canonA = canonicalMap[info.actualA];
 					const auto canonB = canonicalMap[info.actualB];
 
@@ -354,8 +364,21 @@ namespace EmEn::Base::VertexFactory
 					return m_shape.vertex(canonIdx).position();
 				};
 
-				for ( const auto & [startCanonical, neighbors] : adjacency )
+				/* NOTE: The loops start from the vertices in increasing order, never in the hash table's: the start decides
+				 * which loop comes first and where each one begins. */
+				std::vector< index_data_t > loopStarts;
+				loopStarts.reserve(adjacency.size());
+
+				for ( const auto & entry : adjacency )
 				{
+					loopStarts.push_back(entry.first);
+				}
+
+				std::ranges::sort(loopStarts);
+
+				for ( const auto startCanonical : loopStarts )
+				{
+					const auto & neighbors = adjacency.find(startCanonical)->second;
 					bool hasUnused = false;
 
 					for ( const auto & [neighborCanon, neighborActual] : neighbors )
@@ -934,7 +957,24 @@ namespace EmEn::Base::VertexFactory
 						return std::ranges::max(rings[ring].points, {}, [] (const Point & point) { return point[Math::X]; })[Math::X];
 					};
 
-					std::ranges::sort(contour.holes, [&maxX] (size_t a, size_t b) { return maxX(a) > maxX(b); });
+					/* NOTE: Of two holes as far right, the lower ring index first: a total order, the same bridges with
+					 * every standard library. */
+					std::ranges::sort(contour.holes, [&maxX] (size_t a, size_t b) {
+						const auto maxA = maxX(a);
+						const auto maxB = maxX(b);
+
+						if ( maxA > maxB )
+						{
+							return true;
+						}
+
+						if ( maxB > maxA )
+						{
+							return false;
+						}
+
+						return a < b;
+					});
 
 					for ( const auto holeIndex : contour.holes )
 					{
@@ -1159,10 +1199,23 @@ namespace EmEn::Base::VertexFactory
 					return false;
 				}
 
-				/* Step 2: Sort by decreasing height for shelf packing. */
+				/* Step 2: Sort by decreasing height for shelf packing; of two as tall, the lower triangle index first.
+				 * NOTE: A total order (owner decision 2026-12-20): std::sort leaves equal elements in the order of its
+				 * standard library, and triangles of equal height are common (11 of 594 on sphere48), so libstdc++ and
+				 * MSVC's STL packed different UVs. The index tie gives a stable sort's result without its buffer. */
 				std::sort(flatTris.begin(), flatTris.end(), [] (const auto & a, const auto & b)
 				{
-					return a.height > b.height;
+					if ( a.height > b.height )
+					{
+						return true;
+					}
+
+					if ( b.height > a.height )
+					{
+						return false;
+					}
+
+					return a.triIndex < b.triIndex;
 				});
 
 				/* Step 3: Shelf packing. Estimate bin width from total bounding area. */
@@ -1629,8 +1682,12 @@ namespace EmEn::Base::VertexFactory
 					}
 				}
 
-				/* If no boundary, use all vertices. */
-				const auto & candidates = boundaryVerts.empty() ? std::unordered_set< index_data_t >(chart.vertexIndices.begin(), chart.vertexIndices.end()) : boundaryVerts;
+				/* If no boundary, use all vertices.
+				 * NOTE: In increasing order, never the hash table's: a symmetric chart has several pairs at the same
+				 * distance, and the strict '>' below keeps the first one walked, so the walk order picked the pins. */
+				std::vector< index_data_t > candidates = boundaryVerts.empty() ? chart.vertexIndices : std::vector< index_data_t >(boundaryVerts.begin(), boundaryVerts.end());
+
+				std::ranges::sort(candidates);
 
 				/* Find the two farthest apart. */
 				size_t bestA = 0;
@@ -1969,10 +2026,21 @@ namespace EmEn::Base::VertexFactory
 					rects.push_back({c, maxU - minU, maxV - minV});
 				}
 
-				/* Sort by decreasing height. */
+				/* Sort by decreasing height; of two as tall, the lower chart index first (a total order: the same packing
+				 * with every standard library, as generateLightmapUV()). */
 				std::sort(rects.begin(), rects.end(), [] (const auto & a, const auto & b)
 				{
-					return a.height > b.height;
+					if ( a.height > b.height )
+					{
+						return true;
+					}
+
+					if ( b.height > a.height )
+					{
+						return false;
+					}
+
+					return a.index < b.index;
 				});
 
 				/* Shelf packing. */

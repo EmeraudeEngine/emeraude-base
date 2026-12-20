@@ -841,8 +841,21 @@ namespace EmEn::Base::VertexFactory
 					return (static_cast< uint64_t >(lo) << 32) | static_cast< uint64_t >(hi);
 				};
 
-				for ( const auto & [startVertex, neighbors] : adjacency )
+				/* NOTE: The loops start from the vertices in increasing order, never in the hash table's: the start decides
+				 * which loop comes first and where each one begins (the same loops with every standard library). */
+				std::vector< index_data_t > loopStarts;
+				loopStarts.reserve(adjacency.size());
+
+				for ( const auto & entry : adjacency )
 				{
+					loopStarts.push_back(entry.first);
+				}
+
+				std::ranges::sort(loopStarts);
+
+				for ( const auto startVertex : loopStarts )
+				{
+					const auto & neighbors = adjacency.find(startVertex)->second;
 					bool hasUnused = false;
 
 					for ( const auto neighbor : neighbors )

@@ -32,6 +32,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <tuple>
 #include <type_traits>
 #include <unordered_map>
 #include <vector>
@@ -177,13 +178,10 @@ namespace EmEn::Base::VertexFactory
 				}
 
 				/* Group the half-edges sharing the same welded endpoints. */
+				/* NOTE: A total order on every field: a shared edge is emitted from the FIRST side of its group that faces
+				 * the viewer, so the order inside a group reaches the output (the same edges with every standard library). */
 				std::ranges::sort(m_sides, [] (const Side & lhs, const Side & rhs) {
-					if ( lhs.weldedLow != rhs.weldedLow )
-					{
-						return lhs.weldedLow < rhs.weldedLow;
-					}
-
-					return lhs.weldedHigh < rhs.weldedHigh;
+					return std::tie(lhs.weldedLow, lhs.weldedHigh, lhs.planeIndex, lhs.vertexA, lhs.vertexB) < std::tie(rhs.weldedLow, rhs.weldedHigh, rhs.planeIndex, rhs.vertexA, rhs.vertexB);
 				});
 
 				for ( size_t sideIndex = 0; sideIndex < m_sides.size(); ++sideIndex )

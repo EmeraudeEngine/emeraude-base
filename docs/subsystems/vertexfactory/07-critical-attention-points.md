@@ -112,3 +112,21 @@
   ⚠️ The unweighted layouts (`SkeletalAnimationType::Average3` / `Average4`) have no weight to neutralize an unused
   slot: they expect every slot in use. Test `VertexFactoryShape.anUnusedInfluenceSlotIsWrittenAsMatrixZero` (the four
   layouts, indexed or not; it read `-1` before the fix).
+
+### Orders the standard leaves open (2026-12-20)
+
+`std::sort` leaves equal elements, and a hash table's walk its elements, in an order of the STANDARD LIBRARY's choosing:
+the lightmap UVs of `ShapeProcessor::generateLightmapUV()` differed between libstdc++ and MSVC's STL (11 of the 594
+triangles of the decimator's `sphere48-normalmap` share a height). Every sort of the module now ends on a unique key (the
+index) and every walk that reaches the mesh goes through a sorted copy: the table of sites is
+`docs/subsystems/source-tree/36-orders-the-standard-leaves-open.md`. The decimator's golden `sphere48-normalmap` moved
+once, to `542eada1dd431769 nm 2d68e5b7a00ba288` (the stable order), the same with every standard library. Two of the
+module's decisions:
+- **MD5 skinning weights (owner decision, 2026-12-20)**: a vertex with more than four weights keeps the four strongest
+  (`FileFormatMDx`, `std::partial_sort` by bias); of two weights as strong, the LOWER joint index wins. Hand-authored
+  MD5 meshes do carry equal biases, and the tie decided which joints survived per OS. Set aside: the weight's position in
+  the file (as deterministic; the two differ only on equal biases).
+- **The decimator's collapse queue**: `CollapseCandidate` was ordered by cost, then by a 64-bit hash of the edge and its
+  generations, and the note on it left two candidates with one hash (a collision) to the library's heap. It now ends on
+  the hashed fields themselves (v0, v1, generations): the order is total; two candidates equal on all of them carry the
+  same collapse.

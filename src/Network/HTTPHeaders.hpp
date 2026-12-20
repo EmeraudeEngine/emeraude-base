@@ -271,6 +271,17 @@ namespace EmEn::Base::Network
 			 */
 			virtual bool parseFirstLine (const std::string & line) noexcept = 0;
 
+			/**
+			 * @brief Returns every field as "name: value\r\n", sorted by lowercase name.
+			 * @note Owner decision 2026-12-20: the fields live in a hash table, whose walk order is its standard
+			 * library's, so the bytes on the wire differed per OS. RFC 9110 § 5.3 makes the order of DIFFERENT field
+			 * names meaningless and the table cannot hold one name twice, so sorting changes no meaning and gives the
+			 * same bytes everywhere. A toString() writes its fields through this.
+			 * @return std::string
+			 */
+			[[nodiscard]]
+			std::string serializeFields () const noexcept;
+
 			Version m_version;
 			std::unordered_map< std::string, std::string, CaseInsensitiveHash, CaseInsensitiveEqual > m_headers;
 	};

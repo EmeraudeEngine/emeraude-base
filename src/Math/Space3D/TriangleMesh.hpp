@@ -1097,8 +1097,21 @@ namespace EmEn::Base::Math::Space3D
 
 				if ( bestBoundary == Bins )
 				{
-					std::nth_element(order.begin() + begin, order.begin() + middle, order.begin() + end, [&centroids, axis] (uint32_t lhs, uint32_t rhs) {
-						return centroids[lhs][axis] < centroids[rhs][axis];
+					/* NOTE: A full sort on (centroid, triangle), never std::nth_element: the mesh keeps its triangles in leaf
+					 * order, and nth_element leaves each half in an order of its standard library's choosing, even with a
+					 * total comparator. Reached only when no bin boundary has a finite cost. */
+					std::sort(order.begin() + begin, order.begin() + end, [&centroids, axis] (uint32_t lhs, uint32_t rhs) {
+						if ( centroids[lhs][axis] < centroids[rhs][axis] )
+						{
+							return true;
+						}
+
+						if ( centroids[rhs][axis] < centroids[lhs][axis] )
+						{
+							return false;
+						}
+
+						return lhs < rhs;
 					});
 
 					return middle;

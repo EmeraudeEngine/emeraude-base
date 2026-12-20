@@ -2365,3 +2365,17 @@ brackets there: strip them before parsing the address). Met 2026-12-12 in the en
 - ⚠️ A Windows range lock is MANDATORY: over the whole range it made the empty lock file unreadable to every other
   program (an archive of the directory would fail). `FileLock` locks one byte at offset 2^63 - 1, which no read meets.
 - Source-tree § 35 (`docs/subsystems/source-tree/35-io-file-lock.md`).
+
+## Determinism — an unstable sort on a key that ties gives a different result per standard library (2026-12-20, FIXED)
+
+`std::sort`, `std::nth_element`, `std::partial_sort` and `std::priority_queue` leave the elements they consider EQUAL in an
+order of the standard library's choosing, and an `std::unordered_*` container is walked in an order of its own: libstdc++,
+libc++ and MSVC's STL differ. `ShapeProcessor::generateLightmapUV()` sorted its triangles on height alone, so the
+decimator's `sphere48-normalmap` golden was `adc1eeaf7761a280` on Linux and `acc1eb9d8acf852f` with MSVC (11 of 594
+triangles tie) — whatever the floating point. Rule (owner decision, "Ordre total par index"): a comparator ends on a unique
+key (the original index: a stable sort's result without its buffer), a walk that reaches an output goes through sorted
+keys. ⚠️ libstdc++ falls back on an insertion sort under 16 elements, which keeps ties in order: a test of the defect
+needs more elements (the unit tests use 64). ⚠️ `nth_element` / `partial_sort` leave the rest of the range unspecified
+even with a total comparator. The sweep of the library, site by site:
+`docs/subsystems/source-tree/36-orders-the-standard-leaves-open.md`; the golden moved once, to `542eada1dd431769 nm
+2d68e5b7a00ba288`.

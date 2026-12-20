@@ -533,11 +533,26 @@ namespace EmEn::Base::VertexFactory
 				}
 
 				/* A grower is free to interleave its branches, so the chain is ordered here rather
-				 * than assumed. Sorting on the arc length is what makes a branch a tube. */
+				 * than assumed. Sorting on the arc length is what makes a branch a tube; of two segments
+				 * at the same arc length, the lower index first (a total order: the same chain with every
+				 * standard library). */
 				for ( auto & branch : branches )
 				{
 					std::ranges::sort(branch.segments, [&skeleton] (uint32_t left, uint32_t right) {
-						return skeleton.segments()[left].arcLength() < skeleton.segments()[right].arcLength();
+						const auto leftLength = skeleton.segments()[left].arcLength();
+						const auto rightLength = skeleton.segments()[right].arcLength();
+
+						if ( leftLength < rightLength )
+						{
+							return true;
+						}
+
+						if ( rightLength < leftLength )
+						{
+							return false;
+						}
+
+						return left < right;
 					});
 				}
 

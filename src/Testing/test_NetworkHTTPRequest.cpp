@@ -444,3 +444,49 @@ TEST(NetworkHTTPRequest, aRefusedStartLineIsReportedAsSuch)
 	}));
 	EXPECT_TRUE(captured.standardError.empty()) << captured.standardError;
 }
+
+/* 2026-12-20 (owner decision, item lightmap-uv-order-depends-on-the-standard-library's sweep): the fields were written in
+ * the walk order of their hash table, so the bytes on the wire differed per standard library. They go out sorted by
+ * lowercase name, whatever the order and the case they were added in. */
+TEST(NetworkHTTPRequest, fieldsAreSerializedSortedByLowercaseName)
+{
+	HTTPRequest request{HTTPRequest::Method::GET, URI{"http://example.com/x"}};
+
+	for ( const auto * name : {"X-Zeta", "accept", "User-Agent", "x-alpha", "Content-Type", "B", "Cache-Control"} )
+	{
+		ASSERT_TRUE(request.add(name, "v"));
+	}
+
+	EXPECT_EQ(request.toString(),
+		"GET /x HTTP/1.1\r\n"
+		"accept: v\r\n"
+		"B: v\r\n"
+		"Cache-Control: v\r\n"
+		"Content-Type: v\r\n"
+		"Host: example.com\r\n"
+		"User-Agent: v\r\n"
+		"x-alpha: v\r\n"
+		"X-Zeta: v\r\n"
+		"\r\n");
+}
+
+TEST(NetworkHTTPResponse, fieldsAreSerializedSortedByLowercaseName)
+{
+	HTTPResponse response{200, "OK"};
+
+	for ( const auto * name : {"X-Zeta", "accept", "User-Agent", "x-alpha", "Content-Type", "B", "Cache-Control"} )
+	{
+		ASSERT_TRUE(response.add(name, "v"));
+	}
+
+	EXPECT_EQ(response.toString(),
+		"HTTP/1.1 200 OK\r\n"
+		"accept: v\r\n"
+		"B: v\r\n"
+		"Cache-Control: v\r\n"
+		"Content-Type: v\r\n"
+		"User-Agent: v\r\n"
+		"x-alpha: v\r\n"
+		"X-Zeta: v\r\n"
+		"\r\n");
+}

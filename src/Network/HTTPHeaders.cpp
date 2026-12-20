@@ -124,6 +124,36 @@ namespace EmEn::Base::Network
 	}
 
 	std::string
+	HTTPHeaders::serializeFields () const noexcept
+	{
+		/* NOTE: ASCII only, never std::tolower (locale-dependent): a valid field name is a token (RFC 9110 § 5.6.2). */
+		const auto lowercase = [] (char character) noexcept {
+			return character >= 'A' && character <= 'Z' ? static_cast< char >(character - 'A' + 'a') : character;
+		};
+
+		std::vector< const std::pair< const std::string, std::string > * > fields;
+		fields.reserve(m_headers.size());
+
+		for ( const auto & field : m_headers )
+		{
+			fields.push_back(&field);
+		}
+
+		std::ranges::sort(fields, [&lowercase] (const auto * lhs, const auto * rhs) {
+			return std::ranges::lexicographical_compare(lhs->first, rhs->first, {}, lowercase, lowercase);
+		});
+
+		std::string output;
+
+		for ( const auto * field : fields )
+		{
+			output.append(field->first).append(": ").append(field->second).append(Separator);
+		}
+
+		return output;
+	}
+
+	std::string
 	HTTPHeaders::value (const std::string & key) const noexcept
 	{
 		if ( const auto headerIt = m_headers.find(key); headerIt != m_headers.cend() )

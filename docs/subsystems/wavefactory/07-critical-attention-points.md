@@ -37,3 +37,18 @@
   cast. A rate from a file, a setting or a device goes through `fromHz()` (the former `toFrequency()` is gone). Two
   in-range rates can still be refused by `Processor::resample()`: libsamplerate takes a ratio in [1/256, 256] only
   (1 kHz → 384 kHz is 384).
+- **MIDI events on one tick have a defined order (owner decision, 2026-12-20)**: `FileFormatMIDI` sorted its tempo
+  events, its control events and its rendering timeline on the tick ALONE with `std::sort`, which leaves equal ticks in
+  the order of the standard library: two tempo changes on one tick ended on a different tempo per OS, a retrigger (the
+  note-off and the note-on of one pitch on one tick) could start the new voice before releasing the old one. Now:
+  - the tempo and control lists keep the FILE order on one tick, through a parse sequence number (track, then position
+    in it), as FluidSynth and the Standard MIDI File readers process simultaneous events;
+  - the timeline (notes, controls, tempo merged) is ordered on one tick by an explicit priority: tempo changes, then
+    controls (a tempo or a controller applies to the note it shapes), then note-offs, then note-ons (a retrigger releases
+    first), then channel, then note number (control type for a control), then the position added (the file order of two
+    controls of one type). Set aside: the file order everywhere, the timeline included, and a pure key order (two tempo
+    changes on one tick would no longer end on the file's last);
+  - the notes still active at the end of a track are closed by channel then note (`std::map`), never in a hash table's
+    order, so the stable sort of the notes by start is the same on every OS, as its `@pre` says.
+  The library-wide sweep: `docs/subsystems/source-tree/36-orders-the-standard-leaves-open.md`. ⚠️ The rendering is still
+  not reproducible bit for bit: the noise generator is seeded from `std::random_device`, on purpose.

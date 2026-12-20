@@ -31,7 +31,6 @@
 #include <optional>
 #include <sstream>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -214,12 +213,7 @@ namespace EmEn::Base::Network
 
 		output << HTTPHeaders::version(m_version) << ' ' << m_codeResponse << ' ' << m_textResponse << Separator;
 
-		for ( const auto & [name, value] : m_headers )
-		{
-			output << name << ": " << value << Separator;
-		}
-
-		output << Separator;
+		output << this->serializeFields() << Separator;
 
 		return output.str();
 	}

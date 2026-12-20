@@ -38,6 +38,7 @@
 #include <queue>
 #include <ranges>
 #include <stop_token>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -827,7 +828,9 @@ namespace EmEn::Base::VertexFactory
 				 * alone, equal-cost candidates (frequent on a symmetric mesh) were collapsed in a different order on each OS
 				 * (2026-10-09, D7: the peers' goldens). A HASH, not the indices: breaking ties by vertex index collapsed the
 				 * low indices first (one region of a sphere) and doubled the error (sphere300 mean 0.0039 → 0.0075). Two
-				 * candidates with equal keys (a 64-bit collision) would be the only order left to the library.
+				 * candidates with equal keys (a 64-bit collision) fall back on the hashed fields themselves, so the order
+				 * is total (2026-12-20); only two candidates for the same edge at the same generations stay equal, and
+				 * those carry the same collapse.
 				 * @param other The other candidate.
 				 * @return bool
 				 */
@@ -839,7 +842,12 @@ namespace EmEn::Base::VertexFactory
 						return cost > other.cost;
 					}
 
-					return tieBreak > other.tieBreak;
+					if ( tieBreak != other.tieBreak )
+					{
+						return tieBreak > other.tieBreak;
+					}
+
+					return std::tie(v0, v1, genV0, genV1) > std::tie(other.v0, other.v1, other.genV0, other.genV1);
 				}
 			};
 

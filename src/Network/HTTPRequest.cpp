@@ -29,7 +29,6 @@
 /* STL inclusions. */
 #include <filesystem>
 #include <sstream>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -141,12 +140,7 @@ namespace EmEn::Base::Network
 			string << HTTPRequest::method(m_method) << ' ' << target << ' ' << HTTPHeaders::version(m_version) << Separator;
 		}
 
-		for ( const auto & header : m_headers )
-		{
-			string << header.first << ": " << header.second << Separator;
-		}
-
-		string << Separator;
+		string << this->serializeFields() << Separator;
 
 		return string.str();
 	}

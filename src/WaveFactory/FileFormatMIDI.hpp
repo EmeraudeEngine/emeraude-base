@@ -35,6 +35,7 @@
 #include <cstring>
 #include <istream>
 #include <limits>
+#include <map>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -43,8 +44,8 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
-#include <unordered_map>
 #include <vector>
 
 /* Third-party inclusions. */
@@ -299,6 +300,7 @@ namespace EmEn::Base::WaveFactory
 			{
 				uint32_t tick{0};			  /* Tick position of the tempo change. */
 				uint32_t tempo{500000};		/* Microseconds per quarter note. */
+				size_t sequence{0};			/* Parse order (track, then position in it): the tie on one tick. */
 			};
 
 			/**
@@ -370,6 +372,7 @@ namespace EmEn::Base::WaveFactory
 				Type type{Type::PitchBend};
 				uint8_t controller{0}; /* Raw CC number (for RawMidiCC type). */
 				int16_t value{0};	  /* Event value. */
+				size_t sequence{0};	/* Parse order (track, then position in it): the tie on one tick. */
 			};
 
 			/** @brief Alias to Synthesizer types for convenience. */
@@ -423,15 +426,29 @@ namespace EmEn::Base::WaveFactory
 					}
 				}
 
-				/* Sort tempo events by tick for correct tempo mapping. */
+				/* NOTE: Events on one tick keep the FILE order (owner decision 2026-12-20), as FluidSynth and the SMF
+				 * readers do: the lists were filled track after track, each in its own order, so the position before the
+				 * sort is the parse sequence. A tick alone left equal ticks in the order of the standard library's
+				 * std::sort (two tempo changes on one tick: a different final tempo per OS). */
+				for ( size_t index = 0; index < tempoEvents.size(); ++index )
+				{
+					tempoEvents[index].sequence = index;
+				}
+
+				for ( size_t index = 0; index < controlEvents.size(); ++index )
+				{
+					controlEvents[index].sequence = index;
+				}
+
+				/* Sort tempo events by tick for correct tempo mapping; one tick, the file order. */
 				std::sort(tempoEvents.begin(), tempoEvents.end(), [] (const TempoEvent & a, const TempoEvent & b) {
-					return a.tick < b.tick;
+					return a.tick != b.tick ? a.tick < b.tick : a.sequence < b.sequence;
 				});
 
 				/* Ensure we have at least a default tempo if the file doesn't specify one. */
 				if ( tempoEvents.empty() || tempoEvents[0].tick > 0 )
 				{
-					tempoEvents.insert(tempoEvents.begin(), {0, 500000});
+					tempoEvents.insert(tempoEvents.begin(), {0, 500000, 0});
 				}
 
 				if ( notes.empty() )
@@ -441,9 +458,9 @@ namespace EmEn::Base::WaveFactory
 					return false;
 				}
 
-				/* Sort control events by time for efficient lookup during rendering. */
+				/* Sort control events by time for efficient lookup during rendering; one tick, the file order. */
 				std::sort(controlEvents.begin(), controlEvents.end(), [] (const ControlEvent & a, const ControlEvent & b) {
-					return a.tick < b.tick;
+					return a.tick != b.tick ? a.tick < b.tick : a.sequence < b.sequence;
 				});
 
 				/* Render notes to wave. */
@@ -618,9 +635,11 @@ namespace EmEn::Base::WaveFactory
 				const auto trackLength = readUInt32BE(stream);
 				const auto trackEnd = static_cast< std::streampos >(stream.tellg()) + static_cast< std::streamoff >(trackLength);
 
-				/* Track active notes (for Note On/Off matching). */
-				std::unordered_map< uint16_t, MIDINote > activeNotes;
-				activeNotes.reserve(128);  /* Max 128 MIDI notes active simultaneously. */
+				/* Track active notes (for Note On/Off matching).
+				 * NOTE: An ordered map: the notes still active at the end of the track are closed in the order of their
+				 * key (channel, then note number), never a hash table's, so the notes and the stable sort after them
+				 * are the same with every standard library. */
+				std::map< uint16_t, MIDINote > activeNotes;
 
 				uint32_t currentTick = 0;
 				uint8_t runningStatus = 0;
@@ -981,7 +1000,7 @@ namespace EmEn::Base::WaveFactory
 									/* A truncated tempo is not stored (the stream fails, the track loop ends). */
 									if ( stream.good() )
 									{
-										tempoEvents.push_back({currentTick, tempo});
+										tempoEvents.push_back({currentTick, tempo, 0});
 									}
 								}
 								else
@@ -1292,6 +1311,7 @@ namespace EmEn::Base::WaveFactory
 					uint8_t data1;  /* Note number or control type. */
 					uint8_t data2;  /* Velocity or control value. */
 					int32_t data3;  /* Extended data (pitch bend or tempo). */
+					size_t sequence;  /* Position when added: the notes, then the controls and the tempo changes in file order. */
 				};
 
 				std::vector< TimelineEvent > timeline;
@@ -1300,25 +1320,48 @@ namespace EmEn::Base::WaveFactory
 				/* Add note events. */
 				for ( const auto & note : notes )
 				{
-					timeline.push_back({note.startTick, TimelineEvent::Type::NoteOn, note.channel, note.noteNumber, note.velocity, 0});
-					timeline.push_back({note.endTick, TimelineEvent::Type::NoteOff, note.channel, note.noteNumber, 0, 0});
+					timeline.push_back({note.startTick, TimelineEvent::Type::NoteOn, note.channel, note.noteNumber, note.velocity, 0, timeline.size()});
+					timeline.push_back({note.endTick, TimelineEvent::Type::NoteOff, note.channel, note.noteNumber, 0, 0, timeline.size()});
 				}
 
 				/* Add control events. */
 				for ( const auto & ctrl : controlEvents )
 				{
-					timeline.push_back({ctrl.tick, TimelineEvent::Type::Control, ctrl.channel, static_cast< uint8_t >(ctrl.type), ctrl.controller, ctrl.value});
+					timeline.push_back({ctrl.tick, TimelineEvent::Type::Control, ctrl.channel, static_cast< uint8_t >(ctrl.type), ctrl.controller, ctrl.value, timeline.size()});
 				}
 
 				/* Add tempo events. */
 				for ( const auto & tempo : tempoEvents )
 				{
-					timeline.push_back({tempo.tick, TimelineEvent::Type::TempoChange, 0, 0, 0, static_cast< int32_t >(tempo.tempo)});
+					timeline.push_back({tempo.tick, TimelineEvent::Type::TempoChange, 0, 0, 0, static_cast< int32_t >(tempo.tempo), timeline.size()});
 				}
 
-				/* Sort by tick. */
-				std::sort(timeline.begin(), timeline.end(), [](const TimelineEvent & a, const TimelineEvent & b) {
-					return a.tick < b.tick;
+				/* Sort by tick; on one tick, an explicit priority (owner decision 2026-12-20): the tempo changes, then the
+				 * controls (a controller or a tempo applies to the note it shapes), then the note-offs before the note-ons
+				 * (a retrigger of one pitch releases the old voice first), then by channel and note (or control type), and
+				 * last the position added, which keeps the file order of two controls of one type. A total order: the same
+				 * rendering with every standard library, where the tick alone left the order to std::sort. */
+				const auto priority = [] (TimelineEvent::Type type) noexcept -> uint8_t {
+					switch ( type )
+					{
+						case TimelineEvent::Type::TempoChange :
+							return 0;
+
+						case TimelineEvent::Type::Control :
+							return 1;
+
+						case TimelineEvent::Type::NoteOff :
+							return 2;
+
+						case TimelineEvent::Type::NoteOn :
+							return 3;
+					}
+
+					return 4;
+				};
+
+				std::sort(timeline.begin(), timeline.end(), [&priority] (const TimelineEvent & a, const TimelineEvent & b) {
+					return std::tuple{a.tick, priority(a.type), a.channel, a.data1, a.sequence} < std::tuple{b.tick, priority(b.type), b.channel, b.data1, b.sequence};
 				});
 
 				/* Simple sequential rendering: process events in order, render samples between them. */
