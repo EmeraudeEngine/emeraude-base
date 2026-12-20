@@ -181,7 +181,8 @@ namespace EmEn::Base::PixelFactory
 	};
 
 	/**
-	 * @brief Decodes an sRGB-encoded value to linear light (IEC 61966-2-1).
+	 * @brief Decodes an sRGB-encoded value to linear light (IEC 61966-2-1), through Math::power() (correctly rounded under
+	 * EMERAUDE_PORTABLE_FLOATING_POINT). A byte decodes through sRGBByteToLinear(), whose table is the same everywhere.
 	 * @param encoded The encoded value, in [0, 1].
 	 * @return float The linear value, in [0, 1].
 	 */
@@ -197,8 +198,8 @@ namespace EmEn::Base::PixelFactory
 	float linearToSRGB (float linear) noexcept;
 
 	/**
-	 * @brief Returns the table of the 256 sRGB bytes decoded to linear light (built once, thread-safe), for a loop that
-	 * decodes many values: index it by the byte.
+	 * @brief Returns the table of the 256 sRGB bytes decoded to linear light (constant, the correctly rounded values: the
+	 * same bits on every OS), for a loop that decodes many values: index it by the byte.
 	 * @return const std::array< float, 256 > &
 	 */
 	[[nodiscard]]

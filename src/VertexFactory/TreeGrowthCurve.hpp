@@ -33,6 +33,7 @@
 #include <type_traits>
 
 /* Local inclusions. */
+#include "Math/Base.hpp"
 #include "TreeColonizationGrower.hpp"
 #include "TreeParameters.hpp"
 
@@ -116,7 +117,7 @@ namespace EmEn::Base::VertexFactory
 					return 1;
 				}
 
-				return std::pow((1 - std::exp(-m_rate * years)) / (1 - std::exp(-m_rate * m_referenceAge)), m_shape);
+				return Math::power((1 - Math::exponential(-m_rate * years)) / (1 - Math::exponential(-m_rate * m_referenceAge)), m_shape);
 			}
 
 			/**
@@ -139,7 +140,7 @@ namespace EmEn::Base::VertexFactory
 				parameters.setScale(parameters.scale() * height);
 				parameters.setScaleVariation(parameters.scaleVariation() * height);
 				parameters.setRatio(parameters.ratio() * root);
-				parameters.setBaseSize(std::min(1 - (1 - parameters.baseSize()) * std::pow(height, CrownLengthExponent - 1), std::max(parameters.baseSize(), MaxBaseSize)));
+				parameters.setBaseSize(std::min(1 - ((1 - parameters.baseSize()) * Math::power(height, CrownLengthExponent - 1)), std::max(parameters.baseSize(), MaxBaseSize)));
 				parameters.setFlare(parameters.flare() * std::min(root, MaxFlareFactor));
 				parameters.setAttractionUp(parameters.attractionUp() / root);
 				parameters.setLeaves(static_cast< uint32_t >(std::lround(static_cast< vertex_data_t >(parameters.leaves()) * height)));

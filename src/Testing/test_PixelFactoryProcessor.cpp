@@ -30,6 +30,7 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -48,6 +49,7 @@
 #include "Constants.hpp"
 #include "DiagnosticsCapture.hpp"
 #include "Logging/Severity.hpp"
+#include "Math/CorrectlyRounded.hpp"
 #include "Math/Space2D/AARectangle.hpp"
 #include "Math/Vector.hpp"
 #include "PixelFactory/Color.hpp"
@@ -1756,6 +1758,48 @@ TEST(PixelFactoryProcessor, sRGBByteTableRoundTrips)
 
 		EXPECT_EQ(linearToSRGBByte(sRGBByteToLinear(byte)), byte);
 		EXPECT_NEAR(sRGBByteToLinear(byte), sRGBToLinear(static_cast< float >(value) / 255.0F), 1.0e-7F);
+	}
+}
+
+/* The two sRGB byte tables are literals generated once by CORE-MATH's original powf (owner decision 2026-12-20): every
+ * entry is recomputed here through CorrectlyRounded::pow(), bit for bit — the decode table directly, each threshold
+ * through the encoder, which steps from byte to byte + 1 exactly at it. */
+TEST(PixelFactoryProcessor, sRGBByteTablesAreCorrectlyRounded)
+{
+	const auto decode = [] (float encoded) {
+		if ( encoded <= 0.04045F )
+		{
+			return encoded / 12.92F;
+		}
+
+		return Math::CorrectlyRounded::pow((encoded + 0.055F) / 1.055F, 2.4F);
+	};
+
+	const std::span< const float, 256 > table{sRGBByteDecodeTable()};
+	auto code = 0.0F;
+
+	for ( size_t byte = 0; byte < table.size(); ++byte )
+	{
+		EXPECT_EQ(std::bit_cast< uint32_t >(table[byte]), std::bit_cast< uint32_t >(decode(code / 255.0F))) << "byte " << byte;
+
+#ifdef EMERAUDE_PORTABLE_FLOATING_POINT
+		/* With the option, the transfer function gives the table's bits. */
+		EXPECT_EQ(std::bit_cast< uint32_t >(sRGBToLinear(code / 255.0F)), std::bit_cast< uint32_t >(table[byte])) << "byte " << byte;
+#endif
+
+		code += 1.0F;
+	}
+
+	code = 0.5F;
+
+	for ( int byte = 0; byte < 255; ++byte )
+	{
+		const auto threshold = decode(code / 255.0F);
+
+		EXPECT_EQ(linearToSRGBByte(threshold), byte + 1) << "threshold " << byte;
+		EXPECT_EQ(linearToSRGBByte(std::nextafter(threshold, 0.0F)), byte) << "threshold " << byte;
+
+		code += 1.0F;
 	}
 }
 

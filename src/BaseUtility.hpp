@@ -29,7 +29,7 @@
 /* STL inclusions. */
 #include <algorithm> // std::any_of
 #include <chrono>
-#include <cmath> // std::pow, std::round
+#include <cmath> // std::isfinite, std::round
 #include <cstdint>
 #include <cstdlib> // std::rand
 #include <functional> // std::function
@@ -206,7 +206,16 @@ namespace EmEn::Base::Utility
 	number_t
 	round (number_t value, size_t precision = 0) requires (std::is_floating_point_v< number_t >)
 	{
-		auto scale = static_cast< number_t >(std::pow(10, precision));
+		/* 10^precision by multiplications: exact up to 10^22 (the same bits on every OS, where the libraries' pow may
+		 * differ), stopped once it overflows. */
+		auto wide = 1.0;
+
+		for ( size_t index = 0; index < precision && std::isfinite(wide); ++index )
+		{
+			wide *= 10.0;
+		}
+
+		const auto scale = static_cast< number_t >(wide);
 
 		return std::round(value * scale) / scale;
 	}

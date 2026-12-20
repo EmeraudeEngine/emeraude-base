@@ -35,6 +35,7 @@
 #include <vector>
 
 /* Local inclusions for usages. */
+#include "Math/Base.hpp"
 #include "Math/Space3D/AACuboid.hpp"
 #include "TreeLeafAttachment.hpp"
 #include "TreeSegment.hpp"
@@ -377,7 +378,7 @@ namespace EmEn::Base::VertexFactory
 				{
 					auto & segment = m_segments[index];
 
-					const auto radius = tipRadius * std::pow(tipCounts[index], inverseExponent);
+					const auto radius = tipRadius * Math::power(tipCounts[index], inverseExponent);
 
 					segment.setStartRadius(radius);
 
@@ -400,7 +401,7 @@ namespace EmEn::Base::VertexFactory
 						thickest = std::max(thickest, tipCounts[childIndex]);
 					}
 
-					segment.setEndRadius(tipRadius * std::pow(thickest, inverseExponent));
+					segment.setEndRadius(tipRadius * Math::power(thickest, inverseExponent));
 				}
 
 				this->rebuildBounds();

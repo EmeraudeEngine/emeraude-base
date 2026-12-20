@@ -156,7 +156,7 @@ namespace EmEn::Base::Algorithms
 				/* The first level displaces by roughness × (size / 2), then each finer level by 2^-H less.
 				 * With H = 1 this is exactly roughness × halfSize at every level, the historical amplitude. */
 				auto amplitude = roughness * static_cast< number_t >(m_size / 2);
-				const auto decay = std::pow(static_cast< number_t >(2), -hurst);
+				const auto decay = Math::exponential2(-hurst);
 
 				while ( currentSize > 1 )
 				{

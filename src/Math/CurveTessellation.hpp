@@ -38,6 +38,7 @@
 
 /* Local inclusions. */
 #include "BSpline.hpp"
+#include "Base.hpp"
 #include "Vector.hpp"
 
 /*
@@ -372,7 +373,7 @@ namespace EmEn::Base::Math::CurveTessellation
 		};
 
 		const auto interval = [alpha] (const Vector< 3, precision_t > & from, const Vector< 3, precision_t > & to) noexcept {
-			return std::pow((to - from).length(), alpha);
+			return power((to - from).length(), alpha);
 		};
 
 		constexpr auto Third = static_cast< precision_t >(1) / static_cast< precision_t >(3);

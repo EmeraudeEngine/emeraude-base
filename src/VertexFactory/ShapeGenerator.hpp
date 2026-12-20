@@ -5046,8 +5046,8 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 			const auto signSin = sinT < 0 ? static_cast< vertex_data_t >(-1) : static_cast< vertex_data_t >(1);
 
 			return {
-				a * signCos * std::pow(std::abs(cosT), invP),
-				b * signSin * std::pow(std::abs(sinT), invP)
+				a * signCos * Math::power(std::abs(cosT), invP),
+				b * signSin * Math::power(std::abs(sinT), invP)
 			};
 		};
 
@@ -5278,7 +5278,7 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 
 			return {
 				a * cosT,
-				b * signSin * std::pow(std::abs(sinT), sharpness)
+				b * signSin * Math::power(std::abs(sinT), sharpness)
 			};
 		};
 
@@ -5510,7 +5510,7 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 
 			return {
 				a * cosT,
-				b * signSin * std::pow(std::abs(sinT), localSharpness)
+				b * signSin * Math::power(std::abs(sinT), localSharpness)
 			};
 		};
 

@@ -231,7 +231,7 @@ namespace EmEn::Base::VertexFactory
 				{
 					const auto exponent = static_cast< vertex_data_t >(1) - static_cast< vertex_data_t >(8) * unitPosition;
 
-					radius *= m_parameters.flare() * (std::pow(static_cast< vertex_data_t >(100), exponent) - static_cast< vertex_data_t >(1)) / static_cast< vertex_data_t >(100) + static_cast< vertex_data_t >(1);
+					radius *= ((m_parameters.flare() * (Math::power(static_cast< vertex_data_t >(100), exponent) - static_cast< vertex_data_t >(1))) / static_cast< vertex_data_t >(100)) + static_cast< vertex_data_t >(1);
 				}
 
 				return std::max(static_cast< vertex_data_t >(0), radius);
@@ -424,7 +424,7 @@ namespace EmEn::Base::VertexFactory
 				const auto cloneCount = splitCount + 1;
 
 				/* The clones share the section of the stem they replace, so each is thinner. */
-				const auto radiusShare = std::pow(static_cast< vertex_data_t >(1) / static_cast< vertex_data_t >(cloneCount), static_cast< vertex_data_t >(1) / std::max(m_parameters.ratioPower(), static_cast< vertex_data_t >(0.01)));
+				const auto radiusShare = Math::power(static_cast< vertex_data_t >(1) / static_cast< vertex_data_t >(cloneCount), static_cast< vertex_data_t >(1) / std::max(m_parameters.ratioPower(), static_cast< vertex_data_t >(0.01)));
 
 				const auto azimuthStep = static_cast< vertex_data_t >(360) / static_cast< vertex_data_t >(cloneCount);
 				const auto azimuthOffset = state.randomizer.value(static_cast< vertex_data_t >(0), static_cast< vertex_data_t >(360));
@@ -637,7 +637,7 @@ namespace EmEn::Base::VertexFactory
 					childRequest.length = childLength;
 					childRequest.baseRadius = std::min(
 						parentRadius * static_cast< vertex_data_t >(0.9),
-						parentRadius * std::pow(childLength / request.length, m_parameters.ratioPower())
+						parentRadius * Math::power(childLength / request.length, m_parameters.ratioPower())
 					);
 					childRequest.offsetInParent = offset;
 					childRequest.parentLength = request.length;

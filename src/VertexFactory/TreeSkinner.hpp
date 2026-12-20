@@ -244,9 +244,10 @@ namespace EmEn::Base::VertexFactory
 						corners[corner].textureU = right ? static_cast< vertex_data_t >(1) : static_cast< vertex_data_t >(0);
 						corners[corner].textureV = top ? static_cast< vertex_data_t >(1) : static_cast< vertex_data_t >(0);
 
-						/* The card still sways: only the trunk channel makes sense on it. */
+						/* The card still sways: only the trunk channel makes sense on it. Its weight is the trunk's, 0^e at the
+						 * foot and 1^e at the top: 0 and 1 for any exponent (the option keeps it at 1e-3 or more). */
 						corners[corner].color = {
-							m_options.windChannelsEnabled() ? std::pow(top ? static_cast< vertex_data_t >(1) : static_cast< vertex_data_t >(0), m_options.trunkBendExponent()) : static_cast< vertex_data_t >(0),
+							m_options.windChannelsEnabled() && top ? static_cast< vertex_data_t >(1) : static_cast< vertex_data_t >(0),
 							0,
 							0,
 							1
@@ -846,7 +847,7 @@ namespace EmEn::Base::VertexFactory
 
 				/* R: how much the whole tree carries this point. The exponent keeps the foot of the
 				 * trunk still while the crown swings. */
-				const auto trunkBend = std::pow(heightRatio, m_options.trunkBendExponent());
+				const auto trunkBend = Math::power(heightRatio, m_options.trunkBendExponent());
 
 				/* G: how much the limb carries it. A trunk has no branch bending of its own, or it would sway twice. */
 				const auto branchBend = wind.isTrunk ? static_cast< vertex_data_t >(0) : std::clamp(path / context.maxPath, static_cast< vertex_data_t >(0), static_cast< vertex_data_t >(1));
@@ -1018,7 +1019,7 @@ namespace EmEn::Base::VertexFactory
 						/* The petiole takes its twig's branch bending, the tip a little more (it is further along
 						 * the same limb); both take the limb's phase, so the whole card moves with its twig. */
 						corners[corner].color = {
-							std::pow(heightRatio, m_options.trunkBendExponent()),
+							Math::power(heightRatio, m_options.trunkBendExponent()),
 							top ? wind.tipBend : wind.petioleBend,
 							wind.phase,
 							occlusion

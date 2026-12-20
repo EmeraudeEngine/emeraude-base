@@ -535,6 +535,226 @@ namespace EmEn::Base::Math
 	}
 
 	/**
+	 * @brief The natural exponential: e^value, exp(value).
+	 * @note With EMERAUDE_PORTABLE_FLOATING_POINT (docs/integration.md) a float goes to the correctly rounded function of
+	 * Math/CorrectlyRounded.hpp: the same bits on every platform, where the C libraries differ (glibc, Apple, MSVC). A
+	 * double, and a build without the option, go to the standard library. Use it where the result must be the same on
+	 * every OS (generated geometry, textures and terrain, the physics step).
+	 * @tparam number_t The type of floating point number.
+	 * @param value The exponent.
+	 * @return number_t
+	 */
+	template< typename number_t >
+	[[nodiscard]]
+	inline
+	number_t
+	exponential (number_t value) noexcept
+		requires (std::is_floating_point_v< number_t >)
+	{
+#ifdef EMERAUDE_PORTABLE_FLOATING_POINT
+		if constexpr ( std::is_same_v< number_t, float > )
+		{
+			return CorrectlyRounded::exp(value);
+		}
+		else
+		{
+			return std::exp(value);
+		}
+#else
+		return std::exp(value);
+#endif
+	}
+
+	/**
+	 * @brief The binary exponential: 2^value, exp2(value); exact for an integer value.
+	 * @note With EMERAUDE_PORTABLE_FLOATING_POINT (docs/integration.md) a float goes to the correctly rounded function of
+	 * Math/CorrectlyRounded.hpp: the same bits on every platform, where the C libraries differ (glibc, Apple, MSVC). A
+	 * double, and a build without the option, go to the standard library. Use it where the result must be the same on
+	 * every OS (generated geometry, textures and terrain, the physics step).
+	 * @tparam number_t The type of floating point number.
+	 * @param value The exponent.
+	 * @return number_t
+	 */
+	template< typename number_t >
+	[[nodiscard]]
+	inline
+	number_t
+	exponential2 (number_t value) noexcept
+		requires (std::is_floating_point_v< number_t >)
+	{
+#ifdef EMERAUDE_PORTABLE_FLOATING_POINT
+		if constexpr ( std::is_same_v< number_t, float > )
+		{
+			return CorrectlyRounded::exp2(value);
+		}
+		else
+		{
+			return std::exp2(value);
+		}
+#else
+		return std::exp2(value);
+#endif
+	}
+
+	/**
+	 * @brief The natural logarithm: log(value). A negative value gives a NaN, ±0 gives -∞.
+	 * @note With EMERAUDE_PORTABLE_FLOATING_POINT (docs/integration.md) a float goes to the correctly rounded function of
+	 * Math/CorrectlyRounded.hpp: the same bits on every platform, where the C libraries differ (glibc, Apple, MSVC). A
+	 * double, and a build without the option, go to the standard library. Use it where the result must be the same on
+	 * every OS (generated geometry, textures and terrain, the physics step).
+	 * @tparam number_t The type of floating point number.
+	 * @param value The argument.
+	 * @return number_t
+	 */
+	template< typename number_t >
+	[[nodiscard]]
+	inline
+	number_t
+	logarithm (number_t value) noexcept
+		requires (std::is_floating_point_v< number_t >)
+	{
+#ifdef EMERAUDE_PORTABLE_FLOATING_POINT
+		if constexpr ( std::is_same_v< number_t, float > )
+		{
+			return CorrectlyRounded::log(value);
+		}
+		else
+		{
+			return std::log(value);
+		}
+#else
+		return std::log(value);
+#endif
+	}
+
+	/**
+	 * @brief The binary logarithm: log2(value); exact for a power of two. A negative value gives a NaN, ±0 gives -∞.
+	 * @note With EMERAUDE_PORTABLE_FLOATING_POINT (docs/integration.md) a float goes to the correctly rounded function of
+	 * Math/CorrectlyRounded.hpp: the same bits on every platform, where the C libraries differ (glibc, Apple, MSVC). A
+	 * double, and a build without the option, go to the standard library. Use it where the result must be the same on
+	 * every OS (generated geometry, textures and terrain, the physics step).
+	 * @tparam number_t The type of floating point number.
+	 * @param value The argument.
+	 * @return number_t
+	 */
+	template< typename number_t >
+	[[nodiscard]]
+	inline
+	number_t
+	logarithm2 (number_t value) noexcept
+		requires (std::is_floating_point_v< number_t >)
+	{
+#ifdef EMERAUDE_PORTABLE_FLOATING_POINT
+		if constexpr ( std::is_same_v< number_t, float > )
+		{
+			return CorrectlyRounded::log2(value);
+		}
+		else
+		{
+			return std::log2(value);
+		}
+#else
+		return std::log2(value);
+#endif
+	}
+
+	/**
+	 * @brief The decimal logarithm: log10(value); exact for a power of ten. A negative value gives a NaN, ±0 gives -∞.
+	 * @note With EMERAUDE_PORTABLE_FLOATING_POINT (docs/integration.md) a float goes to the correctly rounded function of
+	 * Math/CorrectlyRounded.hpp: the same bits on every platform, where the C libraries differ (glibc, Apple, MSVC). A
+	 * double, and a build without the option, go to the standard library. Use it where the result must be the same on
+	 * every OS (generated geometry, textures and terrain, the physics step).
+	 * @tparam number_t The type of floating point number.
+	 * @param value The argument.
+	 * @return number_t
+	 */
+	template< typename number_t >
+	[[nodiscard]]
+	inline
+	number_t
+	logarithm10 (number_t value) noexcept
+		requires (std::is_floating_point_v< number_t >)
+	{
+#ifdef EMERAUDE_PORTABLE_FLOATING_POINT
+		if constexpr ( std::is_same_v< number_t, float > )
+		{
+			return CorrectlyRounded::log10(value);
+		}
+		else
+		{
+			return std::log10(value);
+		}
+#else
+		return std::log10(value);
+#endif
+	}
+
+	/**
+	 * @brief The power: base^exponent, pow(base, exponent), with C's special values (x^0 = 1, 1^y = 1, a negative base with a
+	 * non-integer exponent gives a NaN).
+	 * @note With EMERAUDE_PORTABLE_FLOATING_POINT (docs/integration.md) a float goes to the correctly rounded function of
+	 * Math/CorrectlyRounded.hpp: the same bits on every platform, where the C libraries differ (glibc, Apple, MSVC). A
+	 * double, and a build without the option, go to the standard library. Use it where the result must be the same on
+	 * every OS (generated geometry, textures and terrain, the physics step).
+	 * A structural integer exponent (a square, a cube) is written as multiplications, not through this function.
+	 * @tparam number_t The type of floating point number.
+	 * @param base The base.
+	 * @param exponent The exponent.
+	 * @return number_t
+	 */
+	template< typename number_t >
+	[[nodiscard]]
+	inline
+	number_t
+	power (number_t base, number_t exponent) noexcept
+		requires (std::is_floating_point_v< number_t >)
+	{
+#ifdef EMERAUDE_PORTABLE_FLOATING_POINT
+		if constexpr ( std::is_same_v< number_t, float > )
+		{
+			return CorrectlyRounded::pow(base, exponent);
+		}
+		else
+		{
+			return std::pow(base, exponent);
+		}
+#else
+		return std::pow(base, exponent);
+#endif
+	}
+
+	/**
+	 * @brief The hyperbolic tangent: tanh(value), in [-1, 1].
+	 * @note With EMERAUDE_PORTABLE_FLOATING_POINT (docs/integration.md) a float goes to the correctly rounded function of
+	 * Math/CorrectlyRounded.hpp: the same bits on every platform, where the C libraries differ (glibc, Apple, MSVC). A
+	 * double, and a build without the option, go to the standard library. Use it where the result must be the same on
+	 * every OS (generated geometry, textures and terrain, the physics step).
+	 * @tparam number_t The type of floating point number.
+	 * @param value The argument.
+	 * @return number_t
+	 */
+	template< typename number_t >
+	[[nodiscard]]
+	inline
+	number_t
+	hyperbolicTangent (number_t value) noexcept
+		requires (std::is_floating_point_v< number_t >)
+	{
+#ifdef EMERAUDE_PORTABLE_FLOATING_POINT
+		if constexpr ( std::is_same_v< number_t, float > )
+		{
+			return CorrectlyRounded::tanh(value);
+		}
+		else
+		{
+			return std::tanh(value);
+		}
+#else
+		return std::tanh(value);
+#endif
+	}
+
+	/**
 	 * @brief Performs cotan of an angle in degree.
 	 * @todo Can be marked 'constexpr' in C++23
 	 * @tparam number_t The type of floating point number. Default float.
@@ -849,6 +1069,7 @@ namespace EmEn::Base::Math
 
 	/**
 	 * @brief Computes a sphere volume.
+	 * @note A float radius is cubed by multiplications (the same bits on every OS); a double one through std::pow.
 	 * @todo Can be marked 'constexpr' in C++26 (std::pow)
 	 * @tparam number_t The type of floating point number. Default float.
 	 * @param radius The radius.
@@ -865,7 +1086,18 @@ namespace EmEn::Base::Math
 			return 0;
 		}
 
-		return static_cast< number_t >(4) / static_cast< number_t >(3) * std::numbers::pi_v< number_t > * static_cast< number_t >(std::pow(radius, 3));
+		if constexpr ( std::is_same_v< number_t, float > )
+		{
+			/* The cube as multiplications in double: a float's square is exact there, so the cube is rounded once, the
+			 * bits of a correctly rounded std::pow(radius, 3) — the same on every OS, where the libraries' pow differ. */
+			const auto wide = static_cast< double >(radius);
+
+			return static_cast< number_t >(4) / static_cast< number_t >(3) * std::numbers::pi_v< number_t > * static_cast< number_t >((wide * wide) * wide);
+		}
+		else
+		{
+			return static_cast< number_t >(4) / static_cast< number_t >(3) * std::numbers::pi_v< number_t > * static_cast< number_t >(std::pow(radius, 3));
+		}
 	}
 
 	/**
