@@ -6,7 +6,7 @@ priority: high
 scope: src/Math/CorrectlyRounded.hpp, src/Math/Base.hpp, the direct std::exp / exp2 / log / log2 / log10 / pow / tanh calls of src/
 opened: 2026-12-20
 tags: [portable-floating-point, determinism, core-math]
-needs: [windows]
+needs: [macos]
 ---
 
 # Exponentials, logarithms and powers — measure where the C libraries part, then make them portable
@@ -33,10 +33,13 @@ mismatch against the original C, before and after the clang-tidy refactor (run
 
 ## What remains
 
-- **Windows** (`needs`): the base suite in Release with `EMERAUDE_PORTABLE_FLOATING_POINT` On and Off (the sixteen
-  `MathCorrectlyRounded` tests, their goldens and sweep hashes, `PixelFactoryProcessor.sRGBByteTablesAreCorrectlyRounded`);
-  the run's float-domain sweep against the new wrappers: 0 result that is not correctly rounded.
-- **macOS**: the same, then the item is closed.
+- ~~Windows~~ DONE 2026-12-20 (run `2026-12-20-i7-13850hx-msvc-correctly-rounded-exp-log-pow`): MSVC 19.44, the
+  suite in Release with `EMERAUDE_PORTABLE_FLOATING_POINT` On and Off, the 17 tests (goldens and sweep hashes) passed,
+  the float-domain sweep against the wrappers with an exact check: 0 result that is not correctly rounded.
+- **macOS** (`needs`): the base suite in Release, On and Off (the sixteen `MathCorrectlyRounded` tests, their goldens
+  and sweep hashes, `PixelFactoryProcessor.sRGBByteTablesAreCorrectlyRounded`), and the same float-domain sweep with
+  the exact check (the Windows lane's program can be sent); then the item is closed. (The sixteen tests already passed
+  on macOS at base `e3ae59b`, in the macOS lane's build round of 2026-12-20; the sweep was not run there.)
 
 ## References
 

@@ -195,6 +195,11 @@ take the correctly rounded bits; nothing of it reaches the physics (the run's se
   2^k-th powers with exponents `n · 2^-k`) — CORE-MATH's own `exact.c` needs MPFR's headers, absent from the Raspberry
   Pi. Negative controls: the port's `log` against the original `log2f`, 2 139 095 038 mismatches; `pow(x, 2.4)` against
   the original with the exponent one ulp higher, 465 180 782.
+  Windows (2026-12-20, MSVC 19.44, run `2026-12-20-i7-13850hx-msvc-correctly-rounded-exp-log-pow`): the goldens and
+  sweep hashes of the unit tests bit for bit with `EMERAUDE_PORTABLE_FLOATING_POINT` On and Off, and an MSVC-built
+  float-domain sweep of the wrappers (every float for the six one-argument functions, the `pow` families above) whose
+  doubtful cases were checked exactly: 0 result that is not correctly rounded. The UCRT's DOUBLE functions rounded to
+  float were wrong on 12 of those inputs: a double reference filters, only the exact check proves.
 - Unit tests `test_MathCorrectlyRounded.cpp`: golden bits computed by the original (the hard cases of each function,
   the boundaries of every path, subnormals, the largest float, infinities, NaN, both signs, random bits), plus a sweep
   hash over every 4093rd float (and 2^20 atan2 pairs): six tests, nine since the inverse functions (2026-12-20, their
