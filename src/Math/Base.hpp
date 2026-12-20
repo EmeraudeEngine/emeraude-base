@@ -86,23 +86,6 @@ namespace EmEn::Base::Math
 	constexpr number_t e = static_cast< number_t >(2.71828182845904523536028747135266249);
 
 	/**
-	 * @brief Gets the pi constant.
-	 * @tparam number_t The floating point number type. Default float.
-	 * @return number_t
-	 */
-	template< typename number_t = float >
-	[[nodiscard]]
-	[[deprecated("Use std::numbers::pi_v< number_t > instead !")]]
-	number_t
-	getPi () noexcept
-		requires (std::is_floating_point_v< number_t >)
-	{
-		/* NOTE: Was atan(1) × 4, the same bits for a float and a double wherever atan is correctly rounded, and one libm
-		 * call that no portable wrapper is declared above to take (2026-12-20). */
-		return std::numbers::pi_v< number_t >;
-	}
-
-	/**
 	 * @brief Gets the gold number.
 	 * @tparam number_t The type of floating point number. Default float.
 	 * @return number_t

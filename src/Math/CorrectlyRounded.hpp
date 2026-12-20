@@ -836,7 +836,8 @@ namespace EmEn::Base::Math::CorrectlyRounded
 		float
 		arcCosineSpecial (float x) noexcept
 		{
-			constexpr float PiHigh = 0x1.921fb6p+1F;
+			/* NOTE: The float nearest π (0x1.921fb6p+1, the original's literal: the same bits) and its error. */
+			constexpr float PiHigh = std::numbers::pi_v< float >;
 			constexpr float PiLow = -0x1p-24F;
 			const auto bits = std::bit_cast< uint32_t >(x);
 
@@ -1179,7 +1180,7 @@ namespace EmEn::Base::Math::CorrectlyRounded
 
 		/* π / 2, and the 0 or π added for 1 - |x| (indexed by the sign). */
 		static constexpr double HalfPiApproximation{0x1.921fb54442d18p+0};
-		static constexpr std::array< double, 2 > Offset{0.0, 0x1.921fb54442d18p+1};
+		static constexpr std::array< double, 2 > Offset{0.0, std::numbers::pi};
 		static constexpr std::array< double, 16 > Fast{
 			0x1.fffffffd9ccb8p-1, 0x1.5555c94838007p-3, 0x1.32ded4b7c20fap-4, 0x1.8566df703309ep-5,
 			-0x1.980c959bec9a3p-6, 0x1.56fbb04998344p-1, -0x1.403d8e4c49f52p+2, 0x1.b06c3e9f311eap+4,
@@ -1203,10 +1204,10 @@ namespace EmEn::Base::Math::CorrectlyRounded
 			if ( ax < 0x40000000U )
 			{
 				/* |x| < 2^-63: π / 2 rounded (the original adds its two halves to raise the inexact flag). */
-				constexpr float HalfPiHigh = 0x1.921fb6p+0F;
-				constexpr float HalfPiLow = -0x1.777a5cp-25F;
+				constexpr float FloatHalfPiHigh = 0x1.921fb6p+0F;
+				constexpr float FloatHalfPiLow = -0x1.777a5cp-25F;
 
-				return HalfPiHigh + HalfPiLow;
+				return FloatHalfPiHigh + FloatHalfPiLow;
 			}
 
 			r = arcSineFastPolynomial(xs, Fast);
@@ -1262,7 +1263,7 @@ namespace EmEn::Base::Math::CorrectlyRounded
 	{
 		using namespace Detail;
 
-		static constexpr double HalfPi{0x1.921fb54442d18p+0};
+		/* NOTE: π / 2 is Detail::HalfPi (0x1.921fb54442d18p+0, the original's literal: the same bits). */
 		static constexpr std::array< double, 16 > Fast{
 			0x1.0000000000005p+0, 0x1.55557aeca105dp-3, 0x1.3314ec3db7d12p-4, 0x1.775738a5a6f92p-5,
 			0x1.5d5f7ce1c8538p-8, 0x1.605c6d58740fp-2, -0x1.5728b732d73c6p+1, 0x1.f152170f151ebp+3,

@@ -29,7 +29,6 @@
 /* STL inclusions. */
 #include <filesystem>
 #include <sstream>
-#include <utility>
 #include <vector>
 
 /* Local inclusions. */

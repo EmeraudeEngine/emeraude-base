@@ -72,8 +72,9 @@ split between a library and its application).
   inverse functions too: the 18 direct `std::acos` / `asin` / `atan` of `src/` (`Astronomy` 4, `SolarSystem` 4,
   `Quaternion` 3 — the slerp's two `acos`, `eulerAngles()`'s `asin` —, `Vector` 2 — `angle()` and the cone test of
   `rotateTowards()` —, `ShapeGenerator` (the geodesic's V), `ShapeProcessor` (the unwrap's seam angle),
-  `TextureCoordinates`, `TreeParametricGrower`, and `getPi()`, deprecated and unused, which now returns
-  `std::numbers::pi_v` — the same bits as its former `atan(1) × 4` wherever `atan` is correctly rounded). `exp` / `log` /
+  `TextureCoordinates`, `TreeParametricGrower`; the deprecated `getPi()` (`atan(1) × 4`), called by nobody in the base,
+  the engine, projet-alpha or a downstream application, was deleted — owner decision 2026-12-20; use
+  `std::numbers::pi_v`). `exp` / `log` /
   `pow` have no wrapper and stay direct (item `portable-exp-log-pow`).
 - Not yet routed: the engine's and projet-alpha's remaining direct calls (their own items `portable-trigonometry-migration`).
   A new deterministic computation calls the wrappers.
