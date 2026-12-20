@@ -42,6 +42,7 @@
 /* Local inclusions. */
 #include "DiagnosticsCapture.hpp"
 #include "emeraude_platform.hpp"
+#include "IO/IO.hpp"
 #include "Logging/Severity.hpp"
 #include "Process.hpp"
 #include "ProcessTestChild.hpp"
@@ -389,17 +390,26 @@ TEST(BaseProcess, aSignalEndIsTheNegatedSignalNumber)
 }
 #endif
 
-#if IS_LINUX
+#if IS_LINUX || IS_MACOS
 TEST(BaseProcess, noDescriptorIsLeftOpen)
 {
+	/* NOTE: The process's own descriptors, one entry each: /proc/self/fd on Linux, /dev/fd on macOS. The walk's own
+	 * directory descriptor is counted by both calls alike. */
 	const auto openDescriptors = [] {
-		std::error_code error;
+#if IS_LINUX
+		const std::filesystem::path descriptors{"/proc/self/fd"};
+#else
+		const std::filesystem::path descriptors{"/dev/fd"};
+#endif
 		std::size_t count = 0;
 
-		for ( std::filesystem::directory_iterator iterator{"/proc/self/fd", error}, end; !error && iterator != end; iterator.increment(error) )
-		{
+		const auto walked = EmEn::Base::IO::forEachDirectoryEntry(descriptors, false, [&count] (const std::filesystem::directory_entry &) {
 			++count;
-		}
+
+			return true;
+		});
+
+		EXPECT_TRUE(walked) << "The walk of " << descriptors << " failed.";
 
 		return count;
 	};
