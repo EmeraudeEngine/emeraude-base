@@ -2394,5 +2394,8 @@ the first test to call `generateLightmapUV()`, added that day. The arguments pas
 `uvUnwrapCopiesASharedVertexWithoutReadingAFreedOne` shrinks the vertex vector to its size first, so the first copy
 reallocates with every standard library. Before the fix it fails under ASan in `duplicateSharedVertices()`. After the
 fix the suite runs 3038/3038, with 0 sanitizer report, both in Release and under MSVC ASan.
-Not yet run: the Linux and macOS ASan + UBSan trees. The values are unchanged (the same tangent, read earlier), so the
-decimator golden should not move; it was not re-measured.
+Linux (GCC 14.2.0, Debug, ASan + UBSan, 2026-12-20): before the fix the new test fails in `duplicateSharedVertices()`
+and `lightmapPackingBreaksHeightTiesOnTheTriangleIndex` in `generateLightmapUV()`; after it the suite runs 3051/3051
+(3047 passed, 4 skipped), 0 sanitizer report, in Release too. The decimator's golden fingerprints
+(`ShapeDecimator` calls `generateLightmapUV()`; `DISABLED_PrintGoldenFingerprints`, Release, option Off) are the same
+8 lines before and after the fix. Not yet run: macOS.
