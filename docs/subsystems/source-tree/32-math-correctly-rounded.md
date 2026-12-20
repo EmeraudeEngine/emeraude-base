@@ -1,8 +1,8 @@
 ## Math: correctly rounded float trigonometry — the same bits on every platform (2026-12-17)
 
 `src/Math/CorrectlyRounded.hpp` (header-only, module `math`): `CorrectlyRounded::sin()`, `cos()`, `tan()`, `atan2()`
-of a `float`, and the dispatching wrappers `Math::sine()`, `cosine()`, `tangent()`, `arcTangent2()` of
-`src/Math/Base.hpp`. Owner decisions 2026-12-17: port CORE-MATH, behind the same opt-in option as the contraction
+and, since 2026-12-20, `acos()`, `asin()`, `atan()` of a `float`, and the dispatching wrappers `Math::sine()`,
+`cosine()`, `tangent()`, `arcTangent2()`, `arcCosine()`, `arcSine()`, `arcTangent()` of `src/Math/Base.hpp`. Owner decisions 2026-12-17: port CORE-MATH, behind the same opt-in option as the contraction
 (`EMERAUDE_PORTABLE_FLOATING_POINT`, Off by default; the contraction half left the option on 2026-12-19 and is always
 off, see below), through wrappers, at the sites the physics proved plus the rotation
 primitives, proven by golden values and an exhaustive comparison.
@@ -18,7 +18,9 @@ those calls through one deterministic implementation made the three OS bit-ident
 emeraude-engine `docs/rundb/2026-12-17-multi-libm-float-trig-cross-os-drift.md` and the port's own run beside it.
 
 **What it is.** A port of CORE-MATH (https://core-math.gitlabpages.inria.fr/, INRIA, MIT license, commit bc3d0280):
-`sinf.c`, `cosf.c`, `tanf.c` (Alexei Sibidanov) and `atan2f.c` (Alexei Sibidanov, Paul Zimmermann). A correctly
+`sinf.c`, `cosf.c`, `tanf.c` (Alexei Sibidanov) and `atan2f.c` (Alexei Sibidanov, Paul Zimmermann); on 2026-12-20, from
+the same commit, `acosf.c`, `asinf.c` and `atanf.c` (Alexei Sibidanov), owner decision "Trigo inverse d'abord" (the
+exponentials, logarithms and powers are item `portable-exp-log-pow`). A correctly
 rounded function returns the float nearest to the exact value: there is only one right answer, so every correct
 implementation, every compiler and every CPU gives the same bits. The authors state the correct rounding of their code
 with or without FMA contraction, provided it is used "either everywhere or nowhere" (README § FMA contraction, which
@@ -39,6 +41,8 @@ no floating-point exception raised on purpose; the NaN returned for an infinite 
 
 **The contract.**
 - Every float input, the specials included: `sin(±0) = ±0`, `cos(±0) = 1`, an infinity gives a NaN, a NaN propagates.
+  `acos()` / `asin()` of an argument outside [-1, 1] (an infinity included) give a NaN, as the standard library does;
+  `acos(1) = +0`, `acos(-1)` = π rounded; `atan(±∞)` = ±π/2 rounded, `atan(±0) = ±0`.
   `atan2` follows C's Annex F for zeros and infinities (`atan2(±0, -0) = ±π`, `atan2(±∞, -∞) = ±3π/4`…).
 - **A NaN's payload is not part of the contract**: x86-64 and arm64 propagate NaN operands differently. The tests and
   the hashes fold every NaN into one value.
@@ -64,8 +68,13 @@ split between a library and its application).
   `TreeParameters`, `TextureCoordinates`, `FileFormatMDx`), `WaveFactory/` (`Synthesizer`, `FileFormatMIDI`) and
   `PixelFactory/Reduction.cpp`: 201 lines in 13 files. Only the wrappers themselves (8 lines) and the definitions of
   `CorrectlyRounded.hpp` call the C functions; projet-alpha's gate step `portable-math` refuses any other direct call of
-  the base (the tests keep theirs: they compute expected values with the standard library on purpose). `std::asin` /
-  `acos` / `atan` / `exp` / `log` have no wrapper and stay direct (no port).
+  the base (the tests keep theirs: they compute expected values with the standard library on purpose). Since 2026-12-20 the
+  inverse functions too: the 18 direct `std::acos` / `asin` / `atan` of `src/` (`Astronomy` 4, `SolarSystem` 4,
+  `Quaternion` 3 — the slerp's two `acos`, `eulerAngles()`'s `asin` —, `Vector` 2 — `angle()` and the cone test of
+  `rotateTowards()` —, `ShapeGenerator` (the geodesic's V), `ShapeProcessor` (the unwrap's seam angle),
+  `TextureCoordinates`, `TreeParametricGrower`, and `getPi()`, deprecated and unused, which now returns
+  `std::numbers::pi_v` — the same bits as its former `atan(1) × 4` wherever `atan` is correctly rounded). `exp` / `log` /
+  `pow` have no wrapper and stay direct (item `portable-exp-log-pow`).
 - Not yet routed: the engine's and projet-alpha's remaining direct calls (their own items `portable-trigonometry-migration`).
   A new deterministic computation calls the wrappers.
 
@@ -99,6 +108,14 @@ are templates (111 in ShapeGenerator, float in every engine use).
   (`physics-bench.py`, the `collision-debug` stations) is identical to the bit before and after the migration, 58
   stations × 1800 cycles, every quantity.
 
+**What the inverse functions' migration moved** (2026-12-20, Linux arm64, Raspberry Pi 5, glibc 2.41, GCC 14.2.0,
+Release; base `5de98f9` + the tie-order lot + this one): nothing on Linux, under the option Off (the wrappers call the
+same `std::` function) and On (glibc 2.41's `acosf` / `asinf` / `atanf` are correctly rounded: the port gives their bits on
+every float, measured). The base suite passes, 3028 of 3032 (4 skipped), in both builds; the eight decimator goldens are
+unchanged in both. On Windows, where MSVC's functions are not correctly rounded, the geodesic golden is expected to
+move from `2e2367ba9aa52a4f` onto Linux's `343770a0a439337b` with the option On (its UV is `acos(Y) / π`; a throwaway
+probe routing those calls through a correctly rounded value gave it): the peers' run is the proof.
+
 **Proof.**
 - Exhaustive, against the ORIGINAL C code (compiled by GCC 14, Linux x86-64): `sin`, `cos`, `tan` on all 2^32 floats,
   0 mismatch; `atan2` on the 4 781 hard cases of CORE-MATH's `atan2f.wc` (each with its four signs and both orders), an
@@ -106,9 +123,15 @@ are templates (111 in ShapeGenerator, float in every engine use).
   magnitudes 2^20 to 2^30 apart): 17 180 662 593 pairs, 0 mismatch. The port built by Clang with
   `-march=native -ffp-contract=on` (FMA contracted) still matches on all 2^32 floats. The harness was a scratch program,
   not kept; its method is this paragraph.
+- `acos`, `asin`, `atan` (2026-12-20): exhaustive, the port against the ORIGINAL C (GCC 14.2.0, Linux arm64, both with
+  `-ffp-contract=off`), all 2^32 floats each, 0 mismatch (NaNs folded); a negative control (the port's `acos` against
+  the original `asinf`) reports 2 130 706 434 mismatches, so the harness sees a difference. The port also equals glibc
+  2.41's `acosf` / `asinf` / `atanf` on every float. The Clang leg runs on Linux x86-64 (no Clang on the Raspberry Pi).
+  The harness was a scratch program, not kept.
 - Unit tests `test_MathCorrectlyRounded.cpp`: golden bits computed by the original (the hard cases of each function,
   the boundaries of every path, subnormals, the largest float, infinities, NaN, both signs, random bits), plus a sweep
-  hash over every 4093rd float (and 2^20 atan2 pairs): six tests, a failure on one OS is a portability defect of the
+  hash over every 4093rd float (and 2^20 atan2 pairs): six tests, nine since the inverse functions (2026-12-20, their
+  golden values from the original C on Linux arm64: 84, 84 and 92 inputs), a failure on one OS is a portability defect of the
   port, never a value to re-record. `DispatchFollowsTheOption` checks the wrappers in both builds.
 - Cross-OS: a hash of the port over every float (and 2^30 atan2 pairs) is the same on Linux (GCC), macOS arm64
   (AppleClang) and Windows (MSVC); the base suite passes on the three; the engine's physics bench is bit-identical on
@@ -120,7 +143,10 @@ are templates (111 in ShapeGenerator, float in every engine use).
 
 **Cost.** Throughput on an i9-14900K (one core, GCC 14 `-O2`, 2^22 calls in the physics' ranges): `sin` 2.6 ns
 against glibc's 4.9, `cos` 2.6 / 4.9, `tan` 3.4 / 3.8, `atan2` 5.0 / 6.2: the port is inline and faster than glibc
-there. Apple M6 against Apple's libm: 2.4 / 3.9-4.0, 2.5 / 4.2, 2.2 / 4.2, 2.2 / 4.5; Windows i7-13850HX against the
+there. The inverse functions on a Raspberry Pi 5 (Cortex-A76, GCC 14 `-O2`, 2^22 dependent calls, best of 7, machine
+idle, 2026-12-20): `acos` 13.3 ns against glibc's 11.7, `asin` 13.1 / 12.2, `atan` 16.2 / 12.9 — the port is 8 to 26 %
+SLOWER there than glibc 2.41, whose versions are CORE-MATH's too (compiled into the library, not inline); the other
+platforms are not measured yet. Apple M6 against Apple's libm: 2.4 / 3.9-4.0, 2.5 / 4.2, 2.2 / 4.2, 2.2 / 4.5; Windows i7-13850HX against the
 static UCRT: 2.8-3.4 / 6.3-7.5, 2.8-3.1 / 6.4-7.5, 3.6-4.0 / 6.1-6.7, 6.0-6.5 / 14.4-14.6. Faster everywhere.
 
 **Traps.**

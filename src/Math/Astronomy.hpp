@@ -163,7 +163,7 @@ namespace EmEn::Base::Math::Astronomy
 		double
 		elevation () const noexcept
 		{
-			return std::asin(std::clamp(up, -1.0, 1.0));
+			return arcSine(std::clamp(up, -1.0, 1.0));
 		}
 	};
 
@@ -386,7 +386,7 @@ namespace EmEn::Base::Math::Astronomy
 
 		return {
 			.longitude = wrapAngle(orbit.ascendingNode + arcTangent2(cosine(orbit.inclination) * sine(argument), cosine(argument))),
-			.latitude = std::asin(sine(orbit.inclination) * sine(argument))
+			.latitude = arcSine(sine(orbit.inclination) * sine(argument))
 		};
 	}
 
@@ -407,7 +407,7 @@ namespace EmEn::Base::Math::Astronomy
 
 		return {
 			.rightAscension = wrapAngle(arcTangent2((sinLongitude * cosTilt) - (tangent(ecliptic.latitude) * sinTilt), cosine(ecliptic.longitude))),
-			.declination = std::asin(std::clamp((sine(ecliptic.latitude) * cosTilt) + (cosine(ecliptic.latitude) * sinTilt * sinLongitude), -1.0, 1.0))
+			.declination = arcSine(std::clamp((sine(ecliptic.latitude) * cosTilt) + (cosine(ecliptic.latitude) * sinTilt * sinLongitude), -1.0, 1.0))
 		};
 	}
 
@@ -732,6 +732,6 @@ namespace EmEn::Base::Math::Astronomy
 	{
 		const auto cosElongation = std::clamp((towardStar.east * towardMoon.east) + (towardStar.north * towardMoon.north) + (towardStar.up * towardMoon.up), -1.0, 1.0);
 
-		return std::numbers::pi - std::acos(cosElongation);
+		return std::numbers::pi - arcCosine(cosElongation);
 	}
 }

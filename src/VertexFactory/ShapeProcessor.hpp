@@ -48,6 +48,7 @@
 #include <vector>
 
 /* Local inclusions for usages. */
+#include "Math/Base.hpp"
 #include "Math/Vector.hpp"
 #include "Shape.hpp"
 #include "VertexFactory/ShapeTriangle.hpp"
@@ -1527,7 +1528,7 @@ namespace EmEn::Base::VertexFactory
 						Math::Vector< 3, vertex_data_t >::dotProduct(n0, n1),
 						static_cast< vertex_data_t >(-1),
 						static_cast< vertex_data_t >(1));
-					const auto angle = std::acos(dot);
+					const auto angle = Math::arcCosine(dot);
 
 					if ( angle <= seamThresholdRadians )
 					{

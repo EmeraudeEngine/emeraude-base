@@ -263,7 +263,7 @@ namespace EmEn::Base::VertexFactory
 					return;
 				}
 
-				const auto declination = std::acos(std::clamp(Math::Vector< 3, vertex_data_t >::dotProduct(growthAxis, worldUp), static_cast< vertex_data_t >(-1), static_cast< vertex_data_t >(1)));
+				const auto declination = Math::arcCosine(std::clamp(Math::Vector< 3, vertex_data_t >::dotProduct(growthAxis, worldUp), static_cast< vertex_data_t >(-1), static_cast< vertex_data_t >(1)));
 
 				const auto worldAxis = bendAxis.normalized();
 

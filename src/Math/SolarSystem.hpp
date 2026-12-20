@@ -639,7 +639,7 @@ namespace EmEn::Base::Math::SolarSystem
 		const auto cosine = ((heliocentricDistance * heliocentricDistance) + (distance * distance) - (sunDistance * sunDistance)) / std::max(2.0 * heliocentricDistance * distance, std::numeric_limits< double >::min());
 		const auto equatorial = precessionFromJ2000(julianCenturies(julianDayTT))(eclipticToEquatorial(geocentric, meanObliquity(0.0)));
 
-		return {.direction = equatorial.normalized(), .distance = distance, .heliocentricDistance = heliocentricDistance, .phaseAngle = std::acos(std::clamp(cosine, -1.0, 1.0)), .lightTime = distance * LightDaysPerAU};
+		return {.direction = equatorial.normalized(), .distance = distance, .heliocentricDistance = heliocentricDistance, .phaseAngle = arcCosine(std::clamp(cosine, -1.0, 1.0)), .lightTime = distance * LightDaysPerAU};
 	}
 
 	/**
@@ -662,7 +662,7 @@ namespace EmEn::Base::Math::SolarSystem
 		const auto toSunFromMoon = (towardSun.direction * towardSun.distance) - (direction * distance);
 		const auto cosine = Vector< 3, double >::dotProduct(toSunFromMoon.normalized(), direction * -1.0);
 
-		return {.direction = direction, .distance = distance, .heliocentricDistance = toSunFromMoon.length(), .phaseAngle = std::acos(std::clamp(cosine, -1.0, 1.0))};
+		return {.direction = direction, .distance = distance, .heliocentricDistance = toSunFromMoon.length(), .phaseAngle = arcCosine(std::clamp(cosine, -1.0, 1.0))};
 	}
 
 	/**
@@ -683,7 +683,7 @@ namespace EmEn::Base::Math::SolarSystem
 		const auto distanceAU = body.distance;
 		const Astronomy::Equatorial position{
 			.rightAscension = arcTangent2(equatorialOfDate.y(), equatorialOfDate.x()),
-			.declination = std::asin(std::clamp(equatorialOfDate.z(), -1.0, 1.0))
+			.declination = arcSine(std::clamp(equatorialOfDate.z(), -1.0, 1.0))
 		};
 		const auto geocentric = Astronomy::toHorizontal(position, localSiderealAngle, observer);
 
@@ -744,7 +744,7 @@ namespace EmEn::Base::Math::SolarSystem
 			return 0.0;
 		}
 
-		return 2.0 * std::asin(radius / distance);
+		return 2.0 * arcSine(radius / distance);
 	}
 
 	/**

@@ -13,7 +13,7 @@ needs: [windows]
 
 ## Why
 
-After the trigonometric wrappers (source-tree doc 32) and the inverse ones (item `portable-inverse-trigonometry`), the
+After the trigonometric wrappers (source-tree doc 32) and the inverse ones (`arcCosine` / `arcSine` / `arcTangent`, 2026-12-20), the
 base still calls the C library directly for `exp` / `exp2` (21 lines), `log` / `log2` / `log10` (10), `pow` (29) and
 `tanh` (1), counted on 2026-12-20 outside `src/Testing/`. A float site among them gives different bits per OS wherever
 its libm is not correctly rounded: the same defect as `acos` on the geodesic (MSVC against glibc, 2026-12-20). Many of
@@ -34,4 +34,4 @@ Owner decision 2026-12-20: a separate item, MEASURED FIRST, then ranked and port
 
 ## References
 
-- Source-tree doc 32; item `portable-inverse-trigonometry`.
+- Source-tree doc 32 (the port rules, the proof method, the inverse functions' lot of 2026-12-20).

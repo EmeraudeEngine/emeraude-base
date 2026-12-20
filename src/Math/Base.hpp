@@ -97,7 +97,9 @@ namespace EmEn::Base::Math
 	getPi () noexcept
 		requires (std::is_floating_point_v< number_t >)
 	{
-		return std::atan(static_cast< number_t >(1)) * 4;
+		/* NOTE: Was atan(1) × 4, the same bits for a float and a double wherever atan is correctly rounded, and one libm
+		 * call that no portable wrapper is declared above to take (2026-12-20). */
+		return std::numbers::pi_v< number_t >;
 	}
 
 	/**
@@ -453,6 +455,99 @@ namespace EmEn::Base::Math
 		}
 #else
 		return std::atan2(y, x);
+#endif
+	}
+
+	/**
+	 * @brief The angle in radian, in [0, π], whose cosine is the value: acos(value).
+	 * @note With EMERAUDE_PORTABLE_FLOATING_POINT (docs/integration.md) a float goes to the correctly rounded function of
+	 * Math/CorrectlyRounded.hpp: the same bits on every platform, where the C libraries differ (glibc, Apple, MSVC). A
+	 * double, and a build without the option, go to the standard library. Use it where the result must be the same on
+	 * every OS (the physics step, the rotations it builds).
+	 * @tparam number_t The type of floating point number.
+	 * @param value The cosine, in [-1, 1] (outside it the result is a NaN, as the standard library's).
+	 * @return number_t
+	 */
+	template< typename number_t >
+	[[nodiscard]]
+	inline
+	number_t
+	arcCosine (number_t value) noexcept
+		requires (std::is_floating_point_v< number_t >)
+	{
+#ifdef EMERAUDE_PORTABLE_FLOATING_POINT
+		if constexpr ( std::is_same_v< number_t, float > )
+		{
+			return CorrectlyRounded::acos(value);
+		}
+		else
+		{
+			return std::acos(value);
+		}
+#else
+		return std::acos(value);
+#endif
+	}
+
+	/**
+	 * @brief The angle in radian, in [-π / 2, π / 2], whose sine is the value: asin(value).
+	 * @note With EMERAUDE_PORTABLE_FLOATING_POINT (docs/integration.md) a float goes to the correctly rounded function of
+	 * Math/CorrectlyRounded.hpp: the same bits on every platform, where the C libraries differ (glibc, Apple, MSVC). A
+	 * double, and a build without the option, go to the standard library. Use it where the result must be the same on
+	 * every OS (the physics step, the rotations it builds).
+	 * @tparam number_t The type of floating point number.
+	 * @param value The sine, in [-1, 1] (outside it the result is a NaN, as the standard library's).
+	 * @return number_t
+	 */
+	template< typename number_t >
+	[[nodiscard]]
+	inline
+	number_t
+	arcSine (number_t value) noexcept
+		requires (std::is_floating_point_v< number_t >)
+	{
+#ifdef EMERAUDE_PORTABLE_FLOATING_POINT
+		if constexpr ( std::is_same_v< number_t, float > )
+		{
+			return CorrectlyRounded::asin(value);
+		}
+		else
+		{
+			return std::asin(value);
+		}
+#else
+		return std::asin(value);
+#endif
+	}
+
+	/**
+	 * @brief The angle in radian, in [-π / 2, π / 2], whose tangent is the value: atan(value).
+	 * @note With EMERAUDE_PORTABLE_FLOATING_POINT (docs/integration.md) a float goes to the correctly rounded function of
+	 * Math/CorrectlyRounded.hpp: the same bits on every platform, where the C libraries differ (glibc, Apple, MSVC). A
+	 * double, and a build without the option, go to the standard library. Use it where the result must be the same on
+	 * every OS (the physics step, the rotations it builds).
+	 * @tparam number_t The type of floating point number.
+	 * @param value The tangent.
+	 * @return number_t
+	 */
+	template< typename number_t >
+	[[nodiscard]]
+	inline
+	number_t
+	arcTangent (number_t value) noexcept
+		requires (std::is_floating_point_v< number_t >)
+	{
+#ifdef EMERAUDE_PORTABLE_FLOATING_POINT
+		if constexpr ( std::is_same_v< number_t, float > )
+		{
+			return CorrectlyRounded::atan(value);
+		}
+		else
+		{
+			return std::atan(value);
+		}
+#else
+		return std::atan(value);
 #endif
 	}
 

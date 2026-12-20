@@ -1109,7 +1109,7 @@ namespace EmEn::Base::VertexFactory::ShapeGenerator
 				}
 
 				/* Polar angle from +Y: V = 0 at the north pole, like generateSphere's first stack. */
-				const auto latitude = std::acos(std::clamp(v[Math::Y], -one, one)) / pi;
+				const auto latitude = Math::arcCosine(std::clamp(v[Math::Y], -one, one)) / pi;
 
 				return Math::Vector< 3, vertex_data_t >{longitude, latitude, zero};
 			};

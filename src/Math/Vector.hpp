@@ -1383,7 +1383,7 @@ namespace EmEn::Base::Math
 
 				const precision_t dotResult = Vector::dotProduct(vectorA, vectorB) / factor;
 
-				return std::acos(std::clamp(dotResult, static_cast< precision_t >(-1), static_cast< precision_t >(1)));
+				return arcCosine(std::clamp(dotResult, static_cast< precision_t >(-1), static_cast< precision_t >(1)));
 			}
 
 			/**
@@ -2095,7 +2095,7 @@ namespace EmEn::Base::Math
 
 				const auto cosine = std::clamp(dotProduct(current, target), static_cast< precision_t >(-1), static_cast< precision_t >(1));
 
-				if ( std::acos(cosine) <= maxRadians )
+				if ( arcCosine(cosine) <= maxRadians )
 				{
 					return target;
 				}
