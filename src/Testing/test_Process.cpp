@@ -50,6 +50,12 @@
 
 #if IS_WINDOWS
 	#include <fstream>
+
+	#ifndef WIN32_LEAN_AND_MEAN
+	#define WIN32_LEAN_AND_MEAN
+	#endif
+
+	#include <Windows.h>
 #else
 	#include <cerrno>
 	#include <csignal>
@@ -390,17 +396,25 @@ TEST(BaseProcess, aSignalEndIsTheNegatedSignalNumber)
 }
 #endif
 
-#if IS_LINUX || IS_MACOS
+#if IS_LINUX || IS_MACOS || IS_WINDOWS
 TEST(BaseProcess, noDescriptorIsLeftOpen)
 {
-	/* NOTE: The process's own descriptors, one entry each: /proc/self/fd on Linux, /dev/fd on macOS. The walk's own
-	 * directory descriptor is counted by both calls alike. */
+	/* NOTE: The process's own descriptors, one entry each: /proc/self/fd on Linux, /dev/fd on macOS (the walk's own
+	 * directory descriptor is counted by both calls alike). Windows counts every kernel handle the process holds
+	 * (GetProcessHandleCount()): the pipe ends, the null input, the child's process and thread handles. */
 	const auto openDescriptors = [] {
-#if IS_LINUX
-		const std::filesystem::path descriptors{"/proc/self/fd"};
+#if IS_WINDOWS
+		DWORD count = 0;
+
+		EXPECT_NE(::GetProcessHandleCount(::GetCurrentProcess(), &count), FALSE);
+
+		return static_cast< std::size_t >(count);
 #else
+	#if IS_LINUX
+		const std::filesystem::path descriptors{"/proc/self/fd"};
+	#else
 		const std::filesystem::path descriptors{"/dev/fd"};
-#endif
+	#endif
 		std::size_t count = 0;
 
 		const auto walked = EmEn::Base::IO::forEachDirectoryEntry(descriptors, false, [&count] (const std::filesystem::directory_entry &) {
@@ -412,7 +426,15 @@ TEST(BaseProcess, noDescriptorIsLeftOpen)
 		EXPECT_TRUE(walked) << "The walk of " << descriptors << " failed.";
 
 		return count;
+#endif
 	};
+
+#if IS_WINDOWS
+	/* NOTE: The first child a Windows process starts leaves three handles open for good, the system's own (measured
+	 * 2026-12-20: 106 handles, then 109 after the first call and still 109 after six more exits and four timeouts):
+	 * one warm-up call first, so that the count compares what each later call leaves behind. */
+	EXPECT_EQ(EmEn::Base::runProcess(childOptions({"streams"})).outcome, ProcessOutcome::Exited);
+#endif
 
 	const auto before = openDescriptors();
 

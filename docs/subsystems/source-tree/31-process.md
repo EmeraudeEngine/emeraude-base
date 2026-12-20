@@ -41,14 +41,20 @@ contract.
 `stdin`, `signal`), so no external program is needed on any OS. Covered: exit codes, both streams, the argument
 round-trip, the cap and the drain, the empty input, the timeout and the stop (each followed by `waitpid(-1, WNOHANG)` =
 `ECHILD`: nothing left to reap), not found by path and by name, the four refused options, the forced failure (one run
-only), `findExecutable()`, the signal end (POSIX), no descriptor left open (Linux `/proc/self/fd`, macOS `/dev/fd` since 2026-12-20; Windows not covered), the batch-file
-refusal (Windows).
+only), `findExecutable()`, the signal end (POSIX), no descriptor left open (Linux `/proc/self/fd`; since 2026-12-20
+macOS `/dev/fd`, and Windows `GetProcessHandleCount()` after one warm-up call: a process's first child leaves three
+handles of the system open for good, then the count holds), the batch-file refusal (Windows).
 
 **Verified** 2026-12-12 on Linux (GCC 14 and clang 19, Release): the 15 tests, the whole suite 2937/2937, ASan / UBSan
 2937/2937 and 0 report, TSan 0 report on the 15. macOS and Windows: not yet run (the Windows branch is compiled by
 the peers only). macOS, 2026-12-20 (Apple M6, AppleClang 21.0.0, Release): `noDescriptorIsLeftOpen` on `/dev/fd` passes
 twice, and fails (8 descriptors after against 4 before) with the parent's pipe ends leaked on purpose; the whole suite
 ran 3050 tests, 3043 passed, 7 skipped (the usual macOS ones), 0 failed.
+
+**Verified** 2026-12-20 on Windows (MSVC 19.44, Release): the 15 tests; `noDescriptorIsLeftOpen` 10 runs out of 10,
+and it fails when the child's thread handle is leaked on purpose (+2 handles: one per measured call). Without the
+warm-up it failed every time (106 handles, then 109 after the first call and still 109 after six exits and four
+timeouts).
 
 **Traps.**
 - A pipe end that lands on 0, 1 or 2 (the caller closed a standard stream) would be overwritten by the program's own
