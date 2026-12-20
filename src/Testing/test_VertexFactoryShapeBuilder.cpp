@@ -879,3 +879,40 @@ TEST(VertexFactoryShape, anUnusedInfluenceSlotIsWrittenAsMatrixZero)
 	EXPECT_EQ(shape.vertexInfluences(0)[EmEn::Base::Math::Z], -1);
 	EXPECT_EQ(shape.vertexInfluences(0)[EmEn::Base::Math::W], -1);
 }
+
+/* 2026-12-20, MSVC AddressSanitizer: ShapeProcessor copied a vertex with Shape::saveVertex(), then read the source vertex's
+ * tangent through a reference into the vector saveVertex() had just reallocated — a heap-use-after-free, in
+ * generateLightmapUV() (found by lightmapPackingBreaksHeightTiesOnTheTriangleIndex) and in generateUVUnwrap(), which no
+ * test called. Two triangles folded at 90 degrees share an edge: two charts, two shared vertices to copy. The vertex
+ * vector is shrunk to its size first, so the first copy reallocates with every standard library. */
+TEST(VertexFactoryShapeProcessor, uvUnwrapCopiesASharedVertexWithoutReadingAFreedOne)
+{
+	Shape< float, uint32_t > shape;
+	const EmEn::Base::Math::Vector< 3, float > up{0.0F, 0.0F, 1.0F};
+	const EmEn::Base::Math::Vector< 3, float > side{0.0F, -1.0F, 0.0F};
+	const auto a = shape.saveVertex({0.0F, 0.0F, 0.0F}, up);
+	const auto b = shape.saveVertex({1.0F, 0.0F, 0.0F}, up);
+	const auto c = shape.saveVertex({0.0F, 1.0F, 0.0F}, up);
+	const auto d = shape.saveVertex({0.0F, 0.0F, 1.0F}, side);
+	ShapeTriangle< float > flat{a, b, c};
+	ShapeTriangle< float > folded{b, a, d};
+	shape.addTriangle(flat);
+	shape.addTriangle(folded);
+	ASSERT_TRUE(shape.computeTriangleNormal());
+	shape.vertices().shrink_to_fit();
+
+	ShapeProcessor< float, uint32_t > processor{shape};
+
+	ASSERT_TRUE(processor.generateUVUnwrap());
+
+	/* a and b copied once each, for the second chart. */
+	EXPECT_EQ(shape.vertices().size(), 6U);
+
+	for ( const auto & triangle : shape.triangles() )
+	{
+		for ( uint32_t corner = 0; corner < 3; ++corner )
+		{
+			ASSERT_LT(triangle.vertexIndex(corner), shape.vertices().size());
+		}
+	}
+}

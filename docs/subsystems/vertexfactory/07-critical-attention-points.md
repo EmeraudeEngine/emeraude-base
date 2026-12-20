@@ -130,3 +130,9 @@ module's decisions:
   generations, and the note on it left two candidates with one hash (a collision) to the library's heap. It now ends on
   the hashed fields themselves (v0, v1, generations): the order is total; two candidates equal on all of them carry the
   same collapse.
+
+### A reference into the vertices across `saveVertex()` (2026-12-20)
+
+`saveVertex()` may reallocate the vertex vector: copy what you read from a vertex before it (a use-after-free in
+`generateLightmapUV()` and `duplicateSharedVertices()`, fixed): `docs/caution-points.md` § *a reference into a Shape's
+vertices dies at the next `saveVertex()`*.

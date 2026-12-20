@@ -2379,3 +2379,20 @@ needs more elements (the unit tests use 64). ⚠️ `nth_element` / `partial_sor
 even with a total comparator. The sweep of the library, site by site:
 `docs/subsystems/source-tree/36-orders-the-standard-leaves-open.md`; the golden moved once, to `542eada1dd431769 nm
 2d68e5b7a00ba288`.
+
+## VertexFactory — a reference into a Shape's vertices dies at the next `saveVertex()` (2026-12-20, FIXED)
+
+`Shape::saveVertex()` appends to the vertex vector, and a reallocation frees every reference, pointer and iterator into
+it. `ShapeProcessor::generateLightmapUV()` and `ShapeProcessor::duplicateSharedVertices()` (called by
+`generateUVUnwrap()`) held `srcVertex`, a reference into that vector, and read its tangent AFTER `saveVertex()` had
+copied it: a heap-use-after-free present since 1.0.0. The MSVC AddressSanitizer run of the suite on Windows found it
+(the gate's `base-tests --asan` there, first run 2026-12-20), on `lightmapPackingBreaksHeightTiesOnTheTriangleIndex`,
+the first test to call `generateLightmapUV()`, added that day. The arguments passed to `saveVertex()` itself are safe:
+`emplace_back` builds the new element before it releases the old storage (LWG 2164).
+**Rule**: copy what you need from a vertex BEFORE any call that may append to the same Shape.
+**Proof** (Windows, MSVC 19.44, Debug + `/fsanitize=address`): the new test
+`uvUnwrapCopiesASharedVertexWithoutReadingAFreedOne` shrinks the vertex vector to its size first, so the first copy
+reallocates with every standard library. Before the fix it fails under ASan in `duplicateSharedVertices()`. After the
+fix the suite runs 3038/3038, with 0 sanitizer report, both in Release and under MSVC ASan.
+Not yet run: the Linux and macOS ASan + UBSan trees. The values are unchanged (the same tangent, read earlier), so the
+decimator golden should not move; it was not re-measured.

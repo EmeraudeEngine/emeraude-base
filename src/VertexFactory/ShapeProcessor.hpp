@@ -1276,8 +1276,11 @@ namespace EmEn::Base::VertexFactory
 							(flat.uv[v][Math::Y] + offset[Math::Y]) * scale
 						};
 
+						/* NOTE: The tangent is copied BEFORE saveVertex(): it appends to the vector srcVertex lives in, and a
+						 * reallocation frees srcVertex (heap-use-after-free, MSVC AddressSanitizer, 2026-12-20). */
+						const auto tangent = srcVertex.tangent();
 						const auto newIdx = m_shape.saveVertex(srcVertex.position(), srcVertex.normal(), {uv[Math::X], uv[Math::Y], static_cast< vertex_data_t >(0)});
-						m_shape.vertices()[newIdx].setTangent(srcVertex.tangent());
+						m_shape.vertices()[newIdx].setTangent(tangent);
 
 						tri.setVertexIndex(v, newIdx);
 					}
@@ -1613,8 +1616,11 @@ namespace EmEn::Base::VertexFactory
 						{
 							/* This vertex is shared — duplicate it for this chart. */
 							const auto & srcVertex = m_shape.vertices()[vIdx];
+							/* NOTE: Copied BEFORE saveVertex(), which may reallocate the vector srcVertex lives in (the same
+							 * heap-use-after-free as generateLightmapUV(), 2026-12-20). */
+							const auto tangent = srcVertex.tangent();
 							const auto newIdx = m_shape.saveVertex(srcVertex.position(), srcVertex.normal(), srcVertex.textureCoordinates());
-							m_shape.vertices()[newIdx].setTangent(srcVertex.tangent());
+							m_shape.vertices()[newIdx].setTangent(tangent);
 
 							/* Update chart's mapping. */
 							const auto localIdx = charts[c].globalToLocal[vIdx];
