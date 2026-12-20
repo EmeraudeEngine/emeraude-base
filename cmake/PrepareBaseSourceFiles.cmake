@@ -67,6 +67,7 @@ set(EMERAUDE_BASE_COMPRESSION_SOURCES
 
 # io module — libzip.
 set(EMERAUDE_BASE_IO_SOURCES
+	${CMAKE_CURRENT_SOURCE_DIR}/src/IO/CacheDirectory.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/IO/FileLock.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/IO/IO.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/IO/ZipReader.cpp
@@ -144,6 +145,7 @@ set(EMERAUDE_BASE_TEST_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_Hash.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_INIParser.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_IO.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_IOCacheDirectory.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_IOFileLock.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_LineFormula.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_Logging.cpp
