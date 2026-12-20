@@ -28,7 +28,7 @@
 
 /* STL inclusions. */
 #include <algorithm>
-#include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <type_traits>
@@ -37,6 +37,7 @@
 /* Local inclusions for usages. */
 #include "Math/Base.hpp"
 #include "Math/Space3D/AACuboid.hpp"
+#include "Math/Vector.hpp"
 #include "TreeLeafAttachment.hpp"
 #include "TreeSegment.hpp"
 

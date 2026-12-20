@@ -6,6 +6,7 @@ priority: high
 scope: src/Math/CorrectlyRounded.hpp, src/Math/Base.hpp, the direct std::exp / exp2 / log / log2 / log10 / pow / tanh calls of src/
 opened: 2026-12-20
 tags: [portable-floating-point, determinism, core-math]
+needs: [windows]
 ---
 
 # Exponentials, logarithms and powers — measure where the C libraries part, then make them portable
@@ -21,38 +22,21 @@ where a one-ulp difference may never reach a visible or replayed result.
 
 Owner decision 2026-12-20: a separate item, MEASURED FIRST, then ranked and ported.
 
-## Measured (2026-12-20, Windows)
+## Done (2026-12-20)
 
-Run `2026-12-20-i7-13850hx-msvc-ucrt-exp-log-pow`:
-- MSVC's UCRT is not correctly rounded on any of `expf`, `exp2f`, `logf`, `log2f`, `log10f`, `powf` or `tanhf` over the
-  float domain (every error ≤ 1 ulp). `powf(x, 2)` is not `x * x`.
-- On the base's real inputs, four sites get a wrong result: TreeSkinner's bend weights, Reduction's sRGB encode, the
-  MIDI portamento and the Synthesizer's saturation. No physics site is hit.
-
-## Owner decisions (2026-12-20)
-
-- **"CORE-MATH + structural exponents"**:
-  - port CORE-MATH's binary32 `expf`, `exp2f`, `logf`, `log2f`, `log10f`, `powf` and `tanhf` behind `Math::exponential`
-    / `exponential2` / `logarithm` / `logarithm2` / `logarithm10` / `power` / `hyperbolicTangent`, under
-    `EMERAUDE_PORTABLE_FLOATING_POINT`;
-  - route the float sites of geometry, textures and terrain through them;
-  - double and sound stay on the C library, listed in doc 32 as non-portable.
-  - Set aside: the structural exponents alone (the other float sites stay on libm), and porting the sound too
-    (bit-exact audio).
-- **TreeSkinner's bend exponent** is a parameter (default 2): `Math::power(heightRatio, e)`. A correctly rounded x^2 is
-  exactly `fl(x * x)`, so the default keeps a multiplication's bits. The card's `pow(top ? 1 : 0, e)` becomes
-  `top ? 1 : 0`. Set aside: a special case for 2, an integer exponent.
-- **The 8-bit sRGB tables** (Reduction's `sRGBTables()`): literal `constexpr` arrays generated once by the original
-  CORE-MATH `powf`, and a unit test that recomputes each entry through `CorrectlyRounded` with bit equality. Unreal
-  Engine 5 and Unity decode 8-bit sRGB through a fixed table too. Set aside: building the table at first use through
-  `Math::power` (portable with the option On only).
-- **`getE()`** (deprecated, no caller in the base, the engine, projet-alpha or a downstream application) is deleted.
+The measurement (run `2026-12-20-i7-13850hx-msvc-ucrt-exp-log-pow`), the owner's decisions and the port are in
+source-tree doc 32 (§ The exponentials, logarithms and powers since 2026-12-20, § Proof, § Cost, § Traps): CORE-MATH's
+seven binary32 functions behind `Math::exponential()` … `hyperbolicTangent()`, the float sites of geometry, textures and
+terrain routed, the literal 8-bit sRGB tables, `getE()` deleted. Linux arm64 (GCC 14) and Linux x86-64 (Clang 19): 0
+mismatch against the original C, before and after the clang-tidy refactor (run
+`2026-12-20-multi-correctly-rounded-exp-log-pow`).
 
 ## What remains
 
-- The port and the site migration: the Linux arm64 lane, in progress (exhaustive comparisons against the original C).
-- The proof on the three OS: the run's sweep against the new wrappers (0 not correctly rounded), the base suite, the
-  goldens; Windows and macOS through the peers.
+- **Windows** (`needs`): the base suite in Release with `EMERAUDE_PORTABLE_FLOATING_POINT` On and Off (the sixteen
+  `MathCorrectlyRounded` tests, their goldens and sweep hashes, `PixelFactoryProcessor.sRGBByteTablesAreCorrectlyRounded`);
+  the run's float-domain sweep against the new wrappers: 0 result that is not correctly rounded.
+- **macOS**: the same, then the item is closed.
 
 ## References
 

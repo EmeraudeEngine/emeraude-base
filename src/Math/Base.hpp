@@ -101,37 +101,6 @@ namespace EmEn::Base::Math
 	}
 
 	/**
-	 * @brief Gets the Euleur's constant.
-	 * @tparam number_t The type of floating point number. Default float.
-	 * @return number_t
-	 */
-	template< typename number_t = float >
-	[[nodiscard]]
-	[[deprecated("Use std::numbers::e_v< number_t > instead !")]]
-	number_t
-	getE (int trial = 4) noexcept
-		requires (std::is_floating_point_v< number_t >)
-	{
-		auto euler = [] (const int number) {
-			return static_cast< number_t >(std::pow(1 + (1.0 / number), number));
-		};
-
-		number_t tmpA = euler(1);
-		number_t tmpB = euler(2);
-
-		while ( std::abs(tmpA - tmpB) > static_cast< number_t >(1e-8) )
-		{
-			tmpA = tmpB;
-
-			tmpB = euler(trial);
-
-			trial *= 2;
-		}
-
-		return tmpB;
-	}
-
-	/**
 	 * @brief 90 degrees constant.
 	 * @tparam number_t The type of number. Default float.
 	 */

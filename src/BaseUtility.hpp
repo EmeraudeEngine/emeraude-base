@@ -35,6 +35,7 @@
 #include <functional> // std::function
 #include <limits>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace EmEn::Base::Utility

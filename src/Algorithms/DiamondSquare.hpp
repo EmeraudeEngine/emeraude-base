@@ -28,10 +28,8 @@
 
 /* STL inclusions. */
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <iostream>
 #include <sstream>
 #include <type_traits>
 #include <vector>

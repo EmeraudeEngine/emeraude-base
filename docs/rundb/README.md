@@ -56,3 +56,4 @@ output lines), **Observations**, **References** (items, commits, topic documents
 | [`2026-12-20-multi-correctly-rounded-inverse-trig.md`](2026-12-20-multi-correctly-rounded-inverse-trig.md) | The CORE-MATH acos / asin / atan port against the original on every float, GCC (arm64) and Clang (x86-64) |
 | [`2026-12-20-multi-portable-trig-three-os.md`](2026-12-20-multi-portable-trig-three-os.md) | The trigonometry migration on Linux, Windows and macOS: the golden fingerprints and the city replay |
 | [`2026-12-20-rpi5-threadpool-speedup-floor.md`](2026-12-20-rpi5-threadpool-speedup-floor.md) | ThreadPool.ParallelPixmapDrawing against its 1.10 floor, idle and under load (Raspberry Pi 5) |
+| [`2026-12-20-multi-correctly-rounded-exp-log-pow.md`](2026-12-20-multi-correctly-rounded-exp-log-pow.md) | Correctly rounded exponentials, logarithms, powers and tanh — the CORE-MATH port against the original on every float, GCC arm64 and Clang x86-64 |
