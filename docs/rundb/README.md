@@ -52,6 +52,7 @@ output lines), **Observations**, **References** (items, commits, topic documents
 | [`2026-12-19-rpi5-base-suite-linux-arm64.md`](2026-12-19-rpi5-base-suite-linux-arm64.md) | The base suite on Linux arm64 (GCC 14), first run: four failures, three of them from GCC's default FP contraction |
 | [`2026-12-19-rpi5-base-suite-static-analysis-fixes.md`](2026-12-19-rpi5-base-suite-static-analysis-fixes.md) | The base suite on Linux arm64 after the two static-analysis fixes (5fa51ae): green |
 | [`2026-12-19-rpi5-portable-trig-migration.md`](2026-12-19-rpi5-portable-trig-migration.md) | The base's trigonometry through the portable wrappers: what moves, option Off and On (Linux arm64) |
+| [`2026-12-20-i7-13850hx-msvc-ucrt-exp-log-pow.md`](2026-12-20-i7-13850hx-msvc-ucrt-exp-log-pow.md) | MSVC's exp / log / pow / tanh against the correctly rounded value: the float domain and the base's real inputs |
 | [`2026-12-20-multi-correctly-rounded-inverse-trig.md`](2026-12-20-multi-correctly-rounded-inverse-trig.md) | The CORE-MATH acos / asin / atan port against the original on every float, GCC (arm64) and Clang (x86-64) |
 | [`2026-12-20-multi-portable-trig-three-os.md`](2026-12-20-multi-portable-trig-three-os.md) | The trigonometry migration on Linux, Windows and macOS: the golden fingerprints and the city replay |
 | [`2026-12-20-rpi5-threadpool-speedup-floor.md`](2026-12-20-rpi5-threadpool-speedup-floor.md) | ThreadPool.ParallelPixmapDrawing against its 1.10 floor, idle and under load (Raspberry Pi 5) |
