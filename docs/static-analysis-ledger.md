@@ -335,7 +335,8 @@ verdict as `ENV`. The files touched in that window carry an IWYU debt: items `iw
 repository). Rule: **a mapping entry never re-declares the visibility of a header IWYU's built-in maps already know** —
 map the symbol instead. On macOS (macOS-PA, IWYU 0.23 on Homebrew LLVM 19): Apple's libc++ splits `<cmath>` and
 `<cstring>` into private headers (`<__math/*.h>`, `<_string.h>`) that IWYU 0.23's libc++ map does not know — two
-mapping lines send them to the public header (tested there: 0 residue on the six files that asked for them); others send
+mapping lines send them to the public header (tested there: 0 residue on the six files that asked for them); the macOS
+27.3 SDK splits `<cstdlib>` the same way (`<_abort.h>`, `<_stdlib.h>`: two more lines, the macOS peer, 2026-12-20); others send
 `<__ostream/*.h>` to `<ostream>` and `<__vector/*.h>` to `<vector>` (`std::erase_if` instantiated from
 `Time/EventTrait.hpp`). ⚠️ On macOS, IWYU 0.23 aborts on a TU instantiating a vectorisable `std::find`
 (Apple libc++'s `ext_vector_type` splat, "TODO(csilvers): for objc and clang lang extensions"): the gate passes
