@@ -27,6 +27,7 @@
 /* STL inclusions. */
 #include <array>
 #include <chrono>
+#include <compare>
 #include <cstddef>
 #include <filesystem>
 #include <ratio>
