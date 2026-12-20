@@ -311,7 +311,12 @@ TEST(IOCacheDirectory, touchMarksTheEntryUsedNow)
 	std::error_code error;
 	const auto time = std::filesystem::last_write_time(entry, error);
 	ASSERT_FALSE(error);
-	EXPECT_GE(time + std::chrono::seconds{2}, before);
+	/* NOTE: Compared as a bool, the times printed as nanosecond counts: EXPECT_GE would print the two time points through
+	 * libc++'s chrono formatter, whose floating-point std::to_chars needs macOS 13.3 (the deployment target is 13.0); and
+	 * libc++'s file_time_type counts in __int128, which a stream cannot print: hence the cast to std::chrono::nanoseconds. */
+	EXPECT_TRUE(time + std::chrono::seconds{2} >= before)
+		<< "touched at " << std::chrono::duration_cast< std::chrono::nanoseconds >(time.time_since_epoch()).count() << " ns, "
+		<< "before " << std::chrono::duration_cast< std::chrono::nanoseconds >(before.time_since_epoch()).count() << " ns";
 
 	/* An entry another process removed is no error worth a log. */
 	EXPECT_FALSE(IO::touchCacheEntry(directory.path() / "missing.bin"));

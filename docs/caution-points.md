@@ -2287,6 +2287,11 @@ Tests `VertexFactoryShapeTables.*`, `VertexFactoryNative.version4*`, `.version3*
 cascade's deployment target (13.0): `to_chars` needs macOS 13.3, `from_chars` needs 26.0 — a compile error
 (`'to_chars' is unavailable: introduced in macOS 13.3`) that Linux and Windows never see. Two downstream sites had
 grown their own `#ifdef __APPLE__` branch around `strtof()`.
+Another path to the same error (2026-12-20): GoogleTest printing a `std::chrono` time point or a
+`std::filesystem::file_time_type` (`EXPECT_GE(time, before)` prints both operands on failure) goes through libc++'s
+chrono formatter and its floating-point `to_chars`. Compare such values as a bool and print them as
+`duration_cast< std::chrono::nanoseconds >(value.time_since_epoch()).count()` — libc++'s `file_time_type` counts in
+`__int128`, which a stream cannot print (`test_IOCacheDirectory.cpp`).
 **The contract (owner decision: in the base, one place):**
 - `parseFloat(text)` → `std::optional< float >`: the WHOLE text is one finite float, with ONE strict syntax on every
   platform (`[-] digits [. digits] [e [+-] digits]`, at least one mantissa digit). Refused: empty, a leading `+`, any
