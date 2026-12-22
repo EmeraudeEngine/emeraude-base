@@ -226,6 +226,15 @@ rewritten `size < 4 || offset > size - 4`, which cppcheck follows. CodeChecker (
 release sweep): 12 `cplusplus.Move` in tests ON PURPOSE (moved-from state asserted), 2 `FloatLoopCounter` and 1
 `DeadStores` fixed in tests.
 
+⚠️ **A TU given up is not a zero either, and a path entry of the suppression list hides it** (2026-12-22). On a line it
+cannot read, cppcheck gives up the whole TU and says so once, on a critical error (`syntaxError`,
+`preprocessorErrorDirective`, `internalAstError`, `unknownMacro`…). An entry such as `*:*/dependencies/<library>/*` also
+suppresses that line when it lies in the library's header: a downstream testbed's 35 TUs that include CEF were read as 0
+from the first sweep to that day. Give cppcheck the check names only (`/usr/bin/grep -v '^\*:' cppcheck-suppressions.txt`),
+look for those errors first, then leave the third-party lines out; the testbed's gate does. The 795 sources of the
+three repositories, one by one, the same day: none given up in the engine, 13 of this repository's tests, for want of
+**`--library=googletest`** (a `TEST()` is then a syntax error): with it, 13 of 13 read, 0 finding. The gate passes it now.
+
 ⚠️ **A zero from a dropped configuration is not a zero** (Windows peer, 2026-10-19): cppcheck predefines no compiler
 macro, and a configuration that reaches an `#error` (`emeraude_platform.hpp`: "Unsupported architecture / compiler")
 is dropped SILENTLY — no finding, no message, exit 0. Run `--check-config` on one TU first: it must print no
