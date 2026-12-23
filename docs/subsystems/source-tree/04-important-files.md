@@ -63,6 +63,7 @@
 - `TokenFormatter.hpp` - Case detection/conversion (zero-allocation design)
 - `INIParser.hpp` - INI-style parser (INIVariable, INISection, INIParser)
 - `SourceCodeParser.hpp` - Source code parser with annotations
+- `SourceIncludeResolver.hpp` - Assembles a source file with its includes (doc 38)
 
 ### I/O Foundation
 - `IO/ByteStream.hpp` - Abstract polymorphic stream interface (read/write/seek/tell)

@@ -244,6 +244,7 @@
 #include "ScopedRegistration.hpp"
 #include "SharedMutex.hpp"
 #include "SourceCodeParser.hpp"
+#include "SourceIncludeResolver.hpp"
 #include "StaticVector.hpp"
 #include "String.hpp"
 #include "Thread.hpp"
