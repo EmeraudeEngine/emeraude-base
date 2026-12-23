@@ -60,9 +60,9 @@ namespace EmEn::Base
 		public:
 
 			/** @brief The size of one file, in bytes. */
-			static constexpr size_t MaxFileSize{1024UL * 1024UL};
+			static constexpr size_t MaxFileSize{size_t{1024} * 1024};
 			/** @brief The size of the assembled text, in bytes. */
-			static constexpr size_t MaxTotalSize{4UL * 1024UL * 1024UL};
+			static constexpr size_t MaxTotalSize{size_t{4} * 1024 * 1024};
 			/** @brief The nesting of the includes, the root file being at 1. */
 			static constexpr size_t MaxDepth{32};
 			/** @brief The number of emitted files, repetitions included. */
