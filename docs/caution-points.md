@@ -2415,5 +2415,6 @@ clang-tidy could not read such a file on Windows. The MSVC builds were right.
 the way to do it.
 **Rule**: never define a name the compiler reserves, and test `__clang__` before `_MSC_VER`.
 **Proof** (Linux, clang 19 with `-fms-extensions -D_MSC_VER=1944`, a three-value enumeration reflected after the header): the static
-assertions fail before, pass after. The test `Platform.prettyFunctionStaysTheCompilers` fails with the macro under MSVC only. Not yet run:
-Windows.
+assertions fail before, pass after. The test `Platform.prettyFunctionStaysTheCompilers` fails with the macro under MSVC only.
+Windows (clang-tidy 21.1.6, the same day): the five files it could not read all parse; with the macro given back on the command line,
+none does. The new test passes there, and fails against a copy of the header that holds the macro.
