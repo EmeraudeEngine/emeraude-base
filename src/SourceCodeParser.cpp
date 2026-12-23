@@ -31,6 +31,7 @@
 
 /* STL inclusions. */
 #include <sstream>
+#include <utility>
 
 #if !IS_MACOS
 #include <format>
@@ -184,7 +185,6 @@ namespace EmEn::Base
 #if IS_MACOS
 				/* Fallback for macOS < 13.3: use ostringstream formatting. */
 				outputSource.width(m_showLineNumbers);
-				outputSource.fill(' ');
 				outputSource << outputLineNumber << "| " << line << '\n';
 #else
 				/* Use std::format on Linux/Windows. */

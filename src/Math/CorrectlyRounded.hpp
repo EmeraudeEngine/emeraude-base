@@ -275,10 +275,10 @@ namespace EmEn::Base::Math::CorrectlyRounded
 			const double idl = -0x1.b1bbead603d8bp-29 * x;
 			const double idh = 0x1.45f306ep+2 * x;
 			double shifted = 0.0;
-			const double id = roundEven(idh, shifted);
+			const double integer = roundEven(idh, shifted);
 
-			/* The original reads the bits of 0x1.8p52 + id, which is shifted exactly. */
-			return {.fraction = (idh - id) + idl, .quotient = static_cast< int >(static_cast< uint32_t >(std::bit_cast< uint64_t >(shifted)))};
+			/* The original reads the bits of 0x1.8p52 + integer, which is shifted exactly. */
+			return {.fraction = (idh - integer) + idl, .quotient = static_cast< int >(static_cast< uint32_t >(std::bit_cast< uint64_t >(shifted)))};
 		}
 
 		/**
@@ -293,10 +293,10 @@ namespace EmEn::Base::Math::CorrectlyRounded
 		{
 			const double idh = 0x1.45f306dc9c883p+2 * x;
 			double shifted = 0.0;
-			const double id = roundEven(idh, shifted);
+			const double integer = roundEven(idh, shifted);
 
-			/* The original reads the bits of 0x1.8p52 + id, which is shifted exactly. */
-			return {.fraction = idh - id, .quotient = static_cast< int >(static_cast< uint32_t >(std::bit_cast< uint64_t >(shifted)))};
+			/* The original reads the bits of 0x1.8p52 + integer, which is shifted exactly. */
+			return {.fraction = idh - integer, .quotient = static_cast< int >(static_cast< uint32_t >(std::bit_cast< uint64_t >(shifted)))};
 		}
 
 		/** @brief An input whose correct rounding the polynomial misses, with its value as two floats. */
@@ -489,9 +489,9 @@ namespace EmEn::Base::Math::CorrectlyRounded
 			const double idl = -0x1.b1bbead603d8bp-32 * x;
 			const double idh = 0x1.45f306ep-1 * x;
 			double shifted = 0.0;
-			const double id = roundEven(idh, shifted);
+			const double integer = roundEven(idh, shifted);
 
-			return {.fraction = (idh - id) + idl, .quotient = static_cast< int >(static_cast< int64_t >(id))};
+			return {.fraction = (idh - integer) + idl, .quotient = static_cast< int >(static_cast< int64_t >(integer))};
 		}
 
 		/** @brief The eight inputs the tangent's rational approximation misses. */
