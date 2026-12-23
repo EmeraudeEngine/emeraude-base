@@ -240,8 +240,9 @@ three repositories, one by one, the same day: none given up in the engine, 13 of
 macro, and a configuration that reaches an `#error` (`emeraude_platform.hpp`: "Unsupported architecture / compiler")
 is dropped SILENTLY — no finding, no message, exit 0. Run `--check-config` on one TU first: it must print no
 `#error`. The defines per OS: Linux `-D__x86_64__ -D__linux__ -D__GNUC__=14` (`--library=posix --platform=unix64`);
-macOS arm64 `-D__aarch64__ -D__arm64__ -D__APPLE__ -D__clang__ -D__attribute__(x)=` (`--platform=unix64`; ⚠️ without
-the last one, `EMEN_API` / `EMEN_CAPABILITY` expand to `__attribute__((…))` between `class` and its name and cppcheck
+macOS arm64 `-D__aarch64__ -D__arm64__ -D__APPLE__ -D__MACH__ -D__clang__ -D__GNUC__=4 -D__attribute__(x)=`
+(`--library=posix --platform=unix64`; clang defines `__GNUC__` as 4 too, and CEF's `cef_build.h` is an `#error` without it; ⚠️ without
+`-D__attribute__(x)=`, `EMEN_API` / `EMEN_CAPABILITY` expand to `__attribute__((…))` between `class` and its name and cppcheck
 abandons every such class body: 400 artefacts on the engine, 2026-10-19, macOS peer — 3 information lines with it); Windows `-D_WIN32 -D_WIN64 -D_M_AMD64
 -D_MSC_VER=1944 -UEMERAUDE_USE_FULL_EXPORTS -UEMERAUDE_USE_LEAN_EXPORTS` (`--library=windows --platform=win64`; Windows
 peer, 2026-10-19: ⚠️ `--platform=win64` does NOT define `_WIN32` — the `*.windows.cpp` that include
