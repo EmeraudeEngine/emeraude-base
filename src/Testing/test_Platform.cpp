@@ -26,6 +26,7 @@
 #include <gtest/gtest.h>
 
 /* STL inclusions. */
+#include <string>
 #include <string_view>
 
 /* Local inclusions. */
@@ -45,4 +46,17 @@ TEST(Platform, compilerIdentity)
 	EXPECT_GT(PlatformCompilerVersionMajor, 0);
 	EXPECT_GE(PlatformCompilerVersionMinor, 0);
 	EXPECT_GE(PlatformCompilerVersionPatch, 0);
+}
+
+/* The platform header redefined this reserved name for MSVC until 2026-12-23. clang-cl, which has its own, then gave
+ * magic_enum a signature in MSVC's format: no enumeration was reflected (docs/caution-points.md). */
+TEST(Platform, prettyFunctionStaysTheCompilers)
+{
+#ifdef __PRETTY_FUNCTION__
+	constexpr auto isRedefined = true;
+#else
+	constexpr auto isRedefined = false;
+#endif
+
+	EXPECT_FALSE(isRedefined);
 }

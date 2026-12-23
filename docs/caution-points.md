@@ -2404,3 +2404,16 @@ and `lightmapPackingBreaksHeightTiesOnTheTriangleIndex` in `generateLightmapUV()
 (3047 passed, 4 skipped), 0 sanitizer report, in Release too. The decimator's golden fingerprints
 (`ShapeDecimator` calls `generateLightmapUV()`; `DISABLED_PrintGoldenFingerprints`, Release, option Off) are the same
 8 lines before and after the fix. Not yet run: macOS.
+
+## Platform — `__PRETTY_FUNCTION__` belongs to the compiler: the header no longer defines it for MSVC (2026-12-23, FIXED)
+
+`emeraude_platform.hpp` defined `__PRETTY_FUNCTION__` as `__FUNCSIG__` whenever `_MSC_VER` was defined. clang-cl defines `_MSC_VER` AND
+`__clang__`: a library that takes its clang branch and cuts the signature at clang's offsets read an MSVC string instead. `magic_enum`,
+included after the header, then reflected no enumeration ("magic_enum requires enum implementation and valid max and min"), and
+clang-tidy could not read such a file on Windows. The MSVC builds were right.
+**Fix**: the macro is deleted. Nothing used it: `Any.hpp` picks `__FUNCSIG__` or `__PRETTY_FUNCTION__` itself (`typeSignature()`), which is
+the way to do it.
+**Rule**: never define a name the compiler reserves, and test `__clang__` before `_MSC_VER`.
+**Proof** (Linux, clang 19 with `-fms-extensions -D_MSC_VER=1944`, a three-value enumeration reflected after the header): the static
+assertions fail before, pass after. The test `Platform.prettyFunctionStaysTheCompilers` fails with the macro under MSVC only. Not yet run:
+Windows.

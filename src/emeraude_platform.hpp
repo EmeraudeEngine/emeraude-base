@@ -126,11 +126,6 @@
 #else
 	#error "Unsupported compiler !"
 #endif
-
-/* NOTE: Code will use the GCC macro for printing function signature. */
-#ifdef _MSC_VER
-	#define __PRETTY_FUNCTION__ __FUNCSIG__
-#endif
 // NOLINTEND(cppcoreguidelines-macro-usage,cppcoreguidelines-macro-to-enum,modernize-macro-to-enum)
 
 namespace EmEn
