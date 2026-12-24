@@ -25,10 +25,12 @@
  */
 
 /* STL inclusions. */
+#include <array>
 #include <cstddef>
 #include <initializer_list>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -296,6 +298,66 @@ TEST(SourceIncludeResolver, MessagesNameTheFileAndItsLine)
 
 	EXPECT_EQ(message.line, after);
 	EXPECT_EQ(message.text, "ERROR: 0:" + std::to_string(after) + ": bad");
+}
+
+TEST(SourceIncludeResolver, MacrosEndWithTheFiles)
+{
+	const Store store{{"main.glsl",
+		"#define N 4\n"
+		"  #  define F0(x) (x)\n"
+		"#/* why */define /* what */ AfterAComment 1\n"
+		"# /* over\ntwo lines */ define AfterTwoLines 1\n"
+		"#define \\\nAfterASplice 1\n"
+		"#def\\\nine InTwoPieces 1\n"
+		"#if 0\n#define Inactive\n#endif\n"
+		"#define N 5\n"
+		"// #define Commented 1\n"
+		"/\\\n* #define CommentedToo 1 *\\\n/\n"
+		"int a; #define NotADirective 1\n"
+		"#defined Another 1\n"
+		"#define GL_Reserved 1\n"
+		"#define 5 1\n"
+		"#include \"a.glsl\"\n"
+		"#define AtTheEnd \\"
+	}, {"a.glsl", "#define FromAnInclude 1\n"}};
+
+	const auto result = resolved(store);
+
+	/* Once each, sorted, after everything the files hold, before the generated text. */
+	EXPECT_NE(result.code.find("#endif\n"
+		"#undef AfterAComment\n#undef AfterASplice\n#undef AfterTwoLines\n#undef AtTheEnd\n#undef F0\n#undef FromAnInclude\n#undef InTwoPieces\n#undef Inactive\n#undef N\n"
+		"// EMEN_RESUME_GENERATED_LINES\n"), std::string::npos) << result.code;
+	EXPECT_EQ(countOf(result.code, "#undef"), 9U);
+	EXPECT_EQ(countOf(resolved({{"main.glsl", "int a;\n"}}).code, "#undef"), 0U);
+}
+
+TEST(SourceIncludeResolver, RefusedWordsNameTheirLine)
+{
+	const std::array words{SourceIncludeResolver::RefusedWord{.word = "layout", .reason = "the program declares its resources"}};
+
+	const std::string reason{": 'layout' is refused: the program declares its resources"};
+
+	const std::vector< std::pair< Store, std::string > > cases{
+		{{{"main.glsl", "int a;\nlayout(set = 0, binding = 5) uniform sampler3D uNoise;\n"}}, "main.glsl:2" + reason},
+		{{{"main.glsl", "\n#define L layout\n"}}, "main.glsl:2" + reason},
+		{{{"main.glsl", "\n\nlay\\\nout(location = 1) out vec4 extra;\n"}}, "main.glsl:3" + reason},
+		{{{"main.glsl", "/* two\nlines *\\\n/ layout(location = 1) out vec4 extra; /* two\nlines */\n"}}, "main.glsl:3" + reason},
+		{{{"main.glsl", "int a = 1layout;"}}, "main.glsl:1" + reason},
+		{{{"main.glsl", "layout \\"}}, "main.glsl:1" + reason},
+		{{{"main.glsl", "\n#include \"layout.glsl\"\n"}, {"layout.glsl", "\n\n\nlayout(location = 0) in vec2 uv;\n"}}, "layout.glsl:4" + reason},
+		/* A comment, a longer word, the name of a file: not the word. */
+		{{{"main.glsl", "// layout\n/* layout\nlayout */ int layouts, my_layout, layout2, Layout;\n#include \"layout.glsl\" // layout\n"}, {"layout.glsl", "int b; // a \\\nlayout\n"}}, ""}
+	};
+
+	for ( const auto & [store, expected] : cases )
+	{
+		std::string error;
+
+		const auto result = SourceIncludeResolver::resolve("main.glsl", readerOf(store), error, words);
+
+		EXPECT_EQ(error, expected);
+		EXPECT_EQ(result.has_value(), expected.empty());
+	}
 }
 
 TEST(SourceIncludeResolver, UnknownMessagesAreKept)

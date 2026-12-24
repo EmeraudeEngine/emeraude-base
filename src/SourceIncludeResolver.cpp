@@ -38,6 +38,8 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -144,8 +146,37 @@ namespace EmEn::Base
 			return number == 0 ? 1U : number;
 		}
 
-		/** @brief Follows the comments of a text, line after line, to know which lines may be a directive. */
-		class CommentTracker final
+		[[nodiscard]]
+		bool
+		isDigit (char character) noexcept
+		{
+			return character >= '0' && character <= '9';
+		}
+
+		[[nodiscard]]
+		bool
+		isWordCharacter (char character) noexcept
+		{
+			return ( character >= 'a' && character <= 'z' ) || ( character >= 'A' && character <= 'Z' ) || isDigit(character) || character == '_';
+		}
+
+		/** @brief Takes the identifier or the number at the beginning of a text and moves past it. Empty when there is none. */
+		[[nodiscard]]
+		std::string_view
+		takeWord (std::string_view & text) noexcept
+		{
+			const auto word = text.substr(0, static_cast< size_t >(std::ranges::distance(text | std::views::take_while(isWordCharacter))));
+
+			text.remove_prefix(word.size());
+
+			return word;
+		}
+
+		/**
+		 * @brief Gives the code of a text without its comments, line after line, as a preprocessor sees it: a line continued by
+		 * a backslash, or by a comment, goes on with the next one.
+		 */
+		class CodeTracker final
 		{
 			public:
 
@@ -154,7 +185,7 @@ namespace EmEn::Base
 				bool
 				atLineStart () const noexcept
 				{
-					return !m_insideBlock && !m_continued;
+					return !m_isPending;
 				}
 
 				/** @brief Returns whether a block comment is open. */
@@ -162,47 +193,144 @@ namespace EmEn::Base
 				bool
 				insideBlock () const noexcept
 				{
-					return m_insideBlock;
+					return m_state == State::Block || m_state == State::BlockStar;
+				}
+
+				/** @brief Returns the line read so far, from its beginning. Whole when atLineStart(). */
+				[[nodiscard]]
+				std::string_view
+				code () const noexcept
+				{
+					return m_code;
+				}
+
+				/** @brief Returns the number of the line where code() begins, 0 when it is blank. */
+				[[nodiscard]]
+				size_t
+				firstLine () const noexcept
+				{
+					return m_firstLine;
 				}
 
 				/** @brief Reads a line. */
 				void
-				read (std::string_view line) noexcept
+				read (std::string_view line, size_t lineNumber) noexcept
 				{
-					auto insideLineComment = m_continued && m_insideLineComment;
-
-					for ( size_t index = 0; index < line.size() && !insideLineComment; ++index )
+					if ( !m_isPending )
 					{
-						const auto pair = line.substr(index, 2);
+						m_code.clear();
+						m_firstLine = 0;
+					}
 
-						if ( m_insideBlock )
+					const auto isContinued = line.ends_with('\\');
+
+					if ( isContinued )
+					{
+						line.remove_suffix(1);
+					}
+
+					for ( const auto character : line )
+					{
+						this->read(character);
+
+						if ( m_firstLine == 0 && !m_code.empty() && Blanks.find(m_code.back()) == std::string_view::npos )
 						{
-							if ( pair == "*/" )
-							{
-								m_insideBlock = false;
-								++index;
-							}
-						}
-						else if ( pair == "/*" )
-						{
-							m_insideBlock = true;
-							++index;
-						}
-						else if ( pair == "//" )
-						{
-							insideLineComment = true;
+							m_firstLine = lineNumber;
 						}
 					}
 
-					m_continued = line.ends_with('\\');
-					m_insideLineComment = insideLineComment;
+					if ( !isContinued )
+					{
+						this->endLine();
+					}
+
+					m_isPending = isContinued || this->insideBlock();
 				}
 
 			private:
 
-				bool m_insideBlock{false};
-				bool m_insideLineComment{false};
-				bool m_continued{false};
+				enum class State : uint8_t
+				{
+					Code,
+					Slash, ///< After a '/' of the code: a comment may begin.
+					LineComment,
+					Block,
+					BlockStar ///< After a '*' of a block comment: it may end.
+				};
+
+				void
+				read (char character) noexcept
+				{
+					switch ( m_state )
+					{
+						case State::Code :
+							if ( character == '/' )
+							{
+								m_state = State::Slash;
+							}
+							else
+							{
+								m_code += character;
+							}
+							break;
+
+						case State::Slash :
+							if ( character == '/' )
+							{
+								m_state = State::LineComment;
+							}
+							else if ( character == '*' )
+							{
+								/* NOTE: A comment separates two words. */
+								m_code += ' ';
+								m_state = State::Block;
+							}
+							else
+							{
+								m_code += '/';
+								m_code += character;
+								m_state = State::Code;
+							}
+							break;
+
+						case State::LineComment :
+							break;
+
+						case State::Block :
+							if ( character == '*' )
+							{
+								m_state = State::BlockStar;
+							}
+							break;
+
+						case State::BlockStar :
+							if ( character == '/' )
+							{
+								m_state = State::Code;
+							}
+							else if ( character != '*' )
+							{
+								m_state = State::Block;
+							}
+							break;
+					}
+				}
+
+				void
+				endLine () noexcept
+				{
+					if ( m_state == State::Slash )
+					{
+						m_code += '/';
+					}
+
+					m_state = this->insideBlock() ? State::Block : State::Code;
+				}
+
+				std::string m_code;
+				size_t m_firstLine{0};
+				State m_state{State::Code};
+				bool m_isPending{false};
 		};
 
 		enum class Directive : uint8_t
@@ -274,12 +402,15 @@ namespace EmEn::Base
 				 * @note One step a line or an end of file; the limits bound the number of steps.
 				 * @param rootPath The normalized path of the file.
 				 * @param reader Gives the content of the files.
+				 * @param refusedWords The words the files may not use, alive during the call.
 				 * @return bool False on a refusal, see error().
 				 */
 				[[nodiscard]]
 				bool
-				run (const std::string & rootPath, const SourceIncludeResolver::Reader & reader) noexcept
+				run (const std::string & rootPath, const SourceIncludeResolver::Reader & reader, std::span< const SourceIncludeResolver::RefusedWord > refusedWords) noexcept
 				{
+					m_refusedWords = refusedWords;
+
 					this->enter(rootPath, {}, reader);
 
 					while ( m_error.empty() && !m_openFiles.empty() )
@@ -336,7 +467,7 @@ namespace EmEn::Base
 					std::string_view remaining; ///< What is left to emit, in a text of m_contents.
 					size_t lineNumber{0}; ///< The last line taken.
 					uint32_t number{0};
-					CommentTracker comments;
+					CodeTracker tracker;
 				};
 
 				void
@@ -395,7 +526,7 @@ namespace EmEn::Base
 
 					this->emitLineDirective(1, file->number);
 
-					m_openFiles.emplace_back(OpenFile{.path = path, .remaining = file->text, .lineNumber = 0, .number = file->number, .comments = {}});
+					m_openFiles.emplace_back(OpenFile{.path = path, .remaining = file->text, .lineNumber = 0, .number = file->number, .tracker = {}});
 				}
 
 				/** @brief Closes the current file and goes back to the one that includes it. */
@@ -404,11 +535,17 @@ namespace EmEn::Base
 				{
 					const auto & file = m_openFiles.back();
 
-					if ( file.comments.insideBlock() )
+					if ( file.tracker.insideBlock() )
 					{
 						this->refuse("'" + file.path + "' ends inside a /* comment");
 
 						return;
+					}
+
+					/* The last line ends with a backslash. */
+					if ( !file.tracker.atLineStart() )
+					{
+						this->inspect(file);
 					}
 
 					/* NOTE: The empty line: a content that ends with a backslash would swallow the directive. */
@@ -419,6 +556,61 @@ namespace EmEn::Base
 					if ( !m_openFiles.empty() )
 					{
 						this->emitLineDirective(m_openFiles.back().lineNumber + 1, m_openFiles.back().number);
+
+						return;
+					}
+
+					/* NOTE: A name that is not defined (an inactive branch) may be undefined too. */
+					for ( const auto & macro : m_macros )
+					{
+						m_code += "#undef ";
+						m_code += macro;
+						m_code += '\n';
+					}
+				}
+
+				/** @brief Reads a whole line of code: the macro it defines, the words it uses. */
+				void
+				inspect (const OpenFile & file) noexcept
+				{
+					auto text = skipBlanks(file.tracker.code());
+
+					if ( text.starts_with('#') )
+					{
+						auto directive = skipBlanks(text.substr(1));
+
+						if ( takeWord(directive) == "define" )
+						{
+							directive = skipBlanks(directive);
+
+							/* NOTE: The compiler refuses the other names in a definition: it would refuse them here again. */
+							if ( const auto name = takeWord(directive); !name.empty() && !isDigit(name.front()) && !name.starts_with("GL_") )
+							{
+								m_macros.emplace(name);
+							}
+						}
+					}
+
+					while ( !m_refusedWords.empty() && !text.empty() )
+					{
+						auto word = takeWord(text);
+
+						if ( word.empty() )
+						{
+							text.remove_prefix(1);
+
+							continue;
+						}
+
+						/* NOTE: "1layout" is a number, then a word. */
+						word.remove_prefix(static_cast< size_t >(std::ranges::distance(word | std::views::take_while(isDigit))));
+
+						if ( const auto refusedIt = std::ranges::find(m_refusedWords, word, &SourceIncludeResolver::RefusedWord::word); refusedIt != m_refusedWords.end() )
+						{
+							this->refuse(file.path + ":" + std::to_string(file.tracker.firstLine()) + ": '" + std::string{word} + "' is refused: " + std::string{refusedIt->reason});
+
+							return;
+						}
 					}
 				}
 
@@ -433,14 +625,19 @@ namespace EmEn::Base
 
 					++file.lineNumber;
 
-					const auto directive = file.comments.atLineStart() ? readInclude(line, includePath) : Directive::None;
+					const auto directive = file.tracker.atLineStart() ? readInclude(line, includePath) : Directive::None;
 
-					file.comments.read(line);
+					file.tracker.read(line, file.lineNumber);
 
 					if ( directive == Directive::None )
 					{
 						m_code += line;
 						m_code += '\n';
+
+						if ( file.tracker.atLineStart() )
+						{
+							this->inspect(file);
+						}
 
 						return;
 					}
@@ -534,12 +731,14 @@ namespace EmEn::Base
 				std::vector< SourceIncludeResolver::File > m_files;
 				std::map< std::string, Content > m_contents; ///< NOTE: A map: its elements do not move when it grows.
 				std::vector< OpenFile > m_openFiles;
+				std::set< std::string, std::less<> > m_macros; ///< NOTE: Sorted: the same input gives the same text.
+				std::span< const SourceIncludeResolver::RefusedWord > m_refusedWords;
 				size_t m_emittedFiles{0};
 		};
 	}
 
 	std::optional< SourceIncludeResolver::Result >
-	SourceIncludeResolver::resolve (const std::string & rootPath, const Reader & reader, std::string & error) noexcept
+	SourceIncludeResolver::resolve (const std::string & rootPath, const Reader & reader, std::string & error, std::span< const RefusedWord > refusedWords) noexcept
 	{
 		error.clear();
 
@@ -561,7 +760,7 @@ namespace EmEn::Base
 
 		Assembly assembly;
 
-		if ( !assembly.run(*normalized, reader) )
+		if ( !assembly.run(*normalized, reader, refusedWords) )
 		{
 			error = assembly.error();
 

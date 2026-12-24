@@ -31,6 +31,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -50,7 +51,8 @@ namespace EmEn::Base
 	 * message can be translated from the text alone: Translator.
 	 *
 	 * The result may be embedded in a larger, generated text. Its last line marks where the generated text resumes:
-	 * restoreGeneratedLines(), called on the whole text, gives those lines their real numbers back.
+	 * restoreGeneratedLines(), called on the whole text, gives those lines their real numbers back. The macros the files
+	 * define end with them (`#undef`): the generated text that follows is not rewritten by a `#define N 4`.
 	 *
 	 * @note A trust boundary: the files are data. Every limit below is a refusal, never an abort.
 	 * @note Stateless. The functions may be called from any thread.
@@ -69,6 +71,13 @@ namespace EmEn::Base
 			static constexpr size_t MaxEmittedFiles{1024};
 			/** @brief The length of an include path, in bytes. */
 			static constexpr size_t MaxPathLength{512};
+
+			/** @brief A word the files may not use, outside the comments. */
+			struct RefusedWord
+			{
+				std::string_view word; ///< A whole identifier.
+				std::string_view reason; ///< Ends the message of the refusal: "main.glsl:3: 'word' is refused: reason".
+			};
 
 			/** @brief A file that takes part in the assembled text. */
 			struct File
@@ -98,11 +107,14 @@ namespace EmEn::Base
 			 * @param rootPath The path of the file, relative to the root.
 			 * @param reader Gives the content of the files.
 			 * @param error Receives the reason of a refusal: the file, the line, what is wrong.
+			 * @param refusedWords The words the files may not use. Default none.
+			 * @note The refused words guard against a mistake, not against malice: the preprocessor is not run, two halves pasted
+			 * by a macro are not seen.
 			 * @return std::optional< Result > Nothing on a refusal: a file missing or too large, a path out of the root, a cycle, a
-			 * malformed directive, a comment left open, a NUL byte, a limit reached.
+			 * malformed directive, a comment left open, a NUL byte, a refused word, a limit reached.
 			 */
 			[[nodiscard]]
-			static std::optional< Result > resolve (const std::string & rootPath, const Reader & reader, std::string & error) noexcept;
+			static std::optional< Result > resolve (const std::string & rootPath, const Reader & reader, std::string & error, std::span< const RefusedWord > refusedWords = {}) noexcept;
 
 			/**
 			 * @brief Gives the generated lines that follow an embedded text their real numbers back.
