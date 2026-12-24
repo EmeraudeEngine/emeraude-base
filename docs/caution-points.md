@@ -530,6 +530,9 @@ that started it. Contract:
 - a group serves ONE pool (the first `submit()` records it; another pool is refused, traced);
 - `waitForAll()` is `wait()` refused from a pool worker (the strict form for an owner shutting down on the main thread;
   aborted in every build — the worker is marked by a `thread_local` set in `ThreadPool::worker()`);
+- `waitForAll(timeout)` (2026-12-24) is the same wait for a limited time: false when tasks are still pending. It stops
+  nothing: an owner that leaves its tasks a grace calls it, then `requestStop()` and `waitForAll()`. Tests
+  `ThreadPoolTaskGroup.ALimitedWaitForAll*`;
 - `ThreadPool::isCurrentThreadWorker()` (static, 2026-11-27) answers that mark to a consumer: any wait on work that
   needs a worker to complete refuses a worker there, as `waitForAll()` does (the engine's
   `ResourceTrait::waitUntilLoaded()`). False on the thread on which a pool without worker runs its tasks inline.
@@ -904,7 +907,10 @@ the WHOLE failure of each address before the next — ~2 s per refused address o
 (minutes) per unanswered one. `Network/HappyEyeballs.hpp` (RFC 8305 § 4-5): `interleaveAddressFamilies()` alternates
 the families from the first one (getaddrinfo already applied RFC 6724), `connectFirstReachable()` starts the next
 attempt after `ConnectionAttemptDelay` (250 ms, § 8) or at once on a failure, keeps the first connected socket and
-closes the others; the timeout bounds the whole race. Used by `TLSConnection::establishTcp()` and the engine's
+closes the others; the timeout bounds the whole race, and a stop of its `std::stop_token` ends it at once
+(2026-12-24: a request cancelled during an unanswered connect waited `connectTimeout`, 30 s by default, although
+`TLSConnection::setStopToken()` promised the contrary; test `aStopRequestedFromAnotherThreadEndsAParkedConnection`,
+5001 ms of its 5 s timeout before, 200 ms after). Used by `TLSConnection::establishTcp()` and the engine's
 `Net::TCPClient::connect()`. **Rules:** a new client connect uses it, never `async_connect` over a list; the
 private-only check of the cleartext path judges EVERY resolved address before the race (any may win).
 Tests: `NetworkHappyEyeballs.*` — the "unanswered" endpoint is a listener whose accept queue is full (SYN dropped on

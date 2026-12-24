@@ -75,7 +75,16 @@ namespace EmEn::Base::Network
 				}
 
 				/**
-				 * @brief Ends the race on a timeout: the timer and every attempt but the winner are closed.
+				 * @brief Starts no further attempt (the caller stopped); the ones in progress go on.
+				 */
+				void
+				startNothingMore () noexcept
+				{
+					m_nextAttempt = m_endpoints.size();
+				}
+
+				/**
+				 * @brief Ends the race on a timeout or a stop: the timer and every attempt but the winner are closed.
 				 * @note The io_context must then be run until it drains.
 				 */
 				void
@@ -279,11 +288,17 @@ namespace EmEn::Base::Network
 	}
 
 	asio::error_code
-	connectFirstReachable (asio::io_context & ioContext, std::span< const asio::ip::tcp::endpoint > endpoints, asio::ip::tcp::socket & socket, std::chrono::milliseconds timeout, std::chrono::milliseconds attemptDelay) noexcept
+	connectFirstReachable (asio::io_context & ioContext, std::span< const asio::ip::tcp::endpoint > endpoints, asio::ip::tcp::socket & socket, std::chrono::milliseconds timeout, const std::stop_token & stopToken, std::chrono::milliseconds attemptDelay) noexcept
 	{
 		if ( endpoints.empty() || socket.is_open() )
 		{
 			return asio::error::invalid_argument;
+		}
+
+		/* Nothing starts once the caller stopped: no connection reaches the server. */
+		if ( stopToken.stop_requested() )
+		{
+			return asio::error::operation_aborted;
 		}
 
 		ConnectionRace race{ioContext, endpoints, attemptDelay};
@@ -292,11 +307,33 @@ namespace EmEn::Base::Network
 
 		race.start();
 
-		ioContext.run_for(timeout);
+		{
+			/* A stop requested from ANOTHER thread ends the wait at once: asio::io_context::stop() is thread-safe, and it
+			 * is the only thing that thread does here. The destructor of the callback waits for one in flight: past this
+			 * scope nothing touches the context from elsewhere. */
+			const std::stop_callback wake{stopToken, [&ioContext] () {
+				ioContext.stop();
+			}};
 
-		const auto timedOut = !ioContext.stopped();
+			ioContext.run_for(timeout);
+		}
 
-		if ( timedOut )
+		const auto stopRequested = stopToken.stop_requested();
+
+		if ( stopRequested )
+		{
+			/* A context stopped from outside reads "stopped" like one which ran out of work. No attempt starts any more,
+			 * the completions already there are served WITHOUT waiting (an attempt which connected keeps its connection),
+			 * and the context then tells the truth: attempts still pending, or none. */
+			race.startNothingMore();
+
+			ioContext.restart();
+			ioContext.poll();
+		}
+
+		const auto unfinished = !ioContext.stopped();
+
+		if ( unfinished )
 		{
 			/* Closing the attempts completes them with operation_aborted, then the context drains: no handler
 			 * referencing the race survives this function. */
@@ -310,7 +347,12 @@ namespace EmEn::Base::Network
 			return {};
 		}
 
-		if ( timedOut )
+		if ( stopRequested )
+		{
+			return asio::error::operation_aborted;
+		}
+
+		if ( unfinished )
 		{
 			return asio::error::timed_out;
 		}

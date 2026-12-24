@@ -29,12 +29,24 @@
 /* STL inclusions. */
 #include <array>
 #include <chrono>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <new>
+#include <span>
+#include <stop_token>
+#include <string>
+#include <system_error>
+#include <thread>
 #include <vector>
 
+/* Third-party inclusions. */
+#include "asio.hpp"
+
 /* Local inclusions. */
+#include "DiagnosticsCapture.hpp"
 #include "Network/HappyEyeballs.hpp"
+#include "Network/TLSConnection.hpp"
 
 using namespace EmEn::Base;
 
@@ -203,6 +215,15 @@ namespace
 		return endpoint;
 	}
 
+	/** @brief Requests the stop.
+	 * @note Through a reference to a non-const source: libstdc++ declares request_stop() const, the standard does not —
+	 * a const source would not compile elsewhere. */
+	void
+	requestStop (std::stop_source & stopSource) noexcept
+	{
+		stopSource.request_stop();
+	}
+
 	[[nodiscard]]
 	int64_t
 	millisecondsSince (Clock::time_point start) noexcept
@@ -365,4 +386,69 @@ TEST(NetworkHappyEyeballs, theTimeoutBoundsTheWholeRace)
 	EXPECT_EQ(error, asio::error::timed_out) << error.message();
 	EXPECT_FALSE(socket.is_open());
 	EXPECT_LT(elapsed, 1500);
+}
+
+TEST(NetworkHappyEyeballs, aTokenAlreadyStoppedStartsNoAttempt)
+{
+	const SilentListener listener;
+	ASSERT_TRUE(listener.ready());
+
+	asio::io_context ioContext;
+	asio::ip::tcp::socket socket{ioContext};
+
+	std::stop_source stopSource;
+	requestStop(stopSource);
+
+	/* The endpoint answers at once: without the stop, this race is won. */
+	const std::array endpoints{listener.endpoint()};
+
+	const auto error = Network::connectFirstReachable(ioContext, endpoints, socket, std::chrono::milliseconds{5000}, stopSource.get_token());
+
+	EXPECT_EQ(error, asio::error::operation_aborted) << error.message();
+	EXPECT_FALSE(socket.is_open());
+}
+
+/* 2026-12-24: a stop ends a connect in progress at once, as it does a handshake, a read or a write. The race ran for its
+ * whole timeout whatever the connection's stop token said: a request cancelled, or an application closed, while the
+ * server did not answer the SYN waited 30 s by default. */
+TEST(NetworkHappyEyeballs, aStopRequestedFromAnotherThreadEndsAParkedConnection)
+{
+	const UnansweredEndpoint unanswered;
+
+	if ( !unanswered.saturated() )
+	{
+		GTEST_SKIP() << "This system does not leave a connect to a full listen queue unanswered.";
+	}
+
+	EmEn::Base::Testing::DiagnosticsCapture diagnosticsCapture;
+
+	asio::ssl::context clientContext{asio::ssl::context::tls_client};
+
+	Network::TLSConnectionOptions options;
+	options.connectTimeout = std::chrono::seconds{5};
+
+	Network::TLSConnection connection{clientContext, options};
+
+	std::stop_source stopSource;
+	connection.setStopToken(stopSource.get_token());
+
+	std::thread stopper{[&stopSource] () {
+		std::this_thread::sleep_for(std::chrono::milliseconds{200});
+
+		stopSource.request_stop();
+	}};
+
+	const auto start = Clock::now();
+	const auto connected = connection.connect("127.0.0.1", unanswered.endpoint().port());
+	const auto elapsed = millisecondsSince(start);
+
+	stopper.join();
+
+	EXPECT_FALSE(connected);
+	EXPECT_FALSE(connection.isConnected());
+	/* Not before the stop, and long before the timeout (Windows refuses such a connect after ~2 s). */
+	EXPECT_GE(elapsed, 150);
+	EXPECT_LT(elapsed, 1500);
+	/* A stop is not a failure of the transport: nothing is logged. */
+	EXPECT_EQ(diagnosticsCapture.snapshot().countWithoutDebug(), 0U);
 }

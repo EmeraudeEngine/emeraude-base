@@ -29,6 +29,7 @@
 /* STL inclusions. */
 #include <chrono>
 #include <span>
+#include <stop_token>
 #include <vector>
 
 /* Third-party inclusions.
@@ -61,15 +62,20 @@ namespace EmEn::Base::Network
 	 * Windows, an unanswered one the system's SYN timeout).
 	 * @note Blocks the calling thread: it runs `ioContext` (restarted first) until the race ends or `timeout` expires,
 	 * then drains it. Nothing else may be pending on `ioContext`.
+	 * @note A stop requested on `stopToken`, from any thread, ends the race at once: it wakes `ioContext`
+	 * (asio::io_context::stop(), which is thread-safe), the attempts are closed and nothing more starts. An attempt which
+	 * had already connected keeps its connection; a token stopped before the call starts no attempt at all.
 	 * @pre `socket` belongs to `ioContext` and is closed.
 	 * @param ioContext The io_context the attempts run on.
 	 * @param endpoints The endpoints, in the order to try them (see interleaveAddressFamilies()).
 	 * @param socket The socket that receives the winning connection.
 	 * @param timeout The budget of the whole race.
+	 * @param stopToken The caller's cancellation. Default: a token that never stops.
 	 * @param attemptDelay The delay before the next attempt. Default ConnectionAttemptDelay.
-	 * @return asio::error_code Success; asio::error::timed_out; asio::error::invalid_argument for an empty list or an
-	 * open socket; otherwise the error of the last attempt that failed.
+	 * @return asio::error_code Success; asio::error::operation_aborted once a stop ended the race;
+	 * asio::error::timed_out; asio::error::invalid_argument for an empty list or an open socket; otherwise the error of
+	 * the last attempt that failed.
 	 */
 	[[nodiscard]]
-	asio::error_code connectFirstReachable (asio::io_context & ioContext, std::span< const asio::ip::tcp::endpoint > endpoints, asio::ip::tcp::socket & socket, std::chrono::milliseconds timeout, std::chrono::milliseconds attemptDelay = ConnectionAttemptDelay) noexcept;
+	asio::error_code connectFirstReachable (asio::io_context & ioContext, std::span< const asio::ip::tcp::endpoint > endpoints, asio::ip::tcp::socket & socket, std::chrono::milliseconds timeout, const std::stop_token & stopToken = {}, std::chrono::milliseconds attemptDelay = ConnectionAttemptDelay) noexcept;
 }

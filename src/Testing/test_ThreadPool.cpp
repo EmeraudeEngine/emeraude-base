@@ -1710,6 +1710,39 @@ namespace
 
 		return true;
 	}
+
+	/** @brief The contract fault of a limited waitForAll() on a pool worker: aborts the process. */
+	void
+	waitForALimitedTimeFromAWorker ()
+	{
+		EmEn::Base::Testing::useDefaultSinkInDeathTest();
+		ThreadPool pool{2};
+		TaskGroup group;
+
+		const auto outer = pool.submit([&group] (const std::stop_token &) {
+			static_cast< void >(group.waitForAll(std::chrono::milliseconds{1}));
+		});
+
+		/* The task aborts the process; this sleep is never reached to its end. */
+		std::this_thread::sleep_for(std::chrono::seconds{10});
+	}
+
+	/** @brief Submits the same task several times to a group; false as soon as one is refused. */
+	template< typename task_t >
+	[[nodiscard]]
+	bool
+	submitSeveral (ThreadPool & pool, TaskGroup & group, int count, const task_t & task)
+	{
+		for ( int index = 0; index < count; ++index )
+		{
+			if ( !pool.submit(group, task) )
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
 }
 
 TEST(ThreadPoolTaskHandle, SubmitRunsAndWaitReturnsAfterTheTask)
@@ -2355,6 +2388,58 @@ TEST(ThreadPoolTaskGroup, WaitForAllReturnsOnceTheDiscardedTasksAreDestroyed)
 
 	releaser.join();
 	blocker.wait();
+}
+
+/* 2026-12-24: the grace of an owner shutting down — its tasks, queued ones included, get a limited time to finish. */
+TEST(ThreadPoolTaskGroup, ALimitedWaitForAllGivesUpAndStopsNothing)
+{
+	ThreadPool pool{1};
+	std::atomic_bool releaseBlocker{false};
+	std::atomic_int ran{0};
+
+	TaskGroup group;
+
+	/* The first holds the only worker, the second is queued behind it. */
+	ASSERT_TRUE(submitSeveral(pool, group, 2, [&] (const std::stop_token &) {
+		static_cast< void >(waitForFlag(releaseBlocker));
+
+		++ran;
+	}));
+
+	const auto begin = std::chrono::steady_clock::now();
+
+	EXPECT_FALSE(group.waitForAll(std::chrono::milliseconds{50}));
+	EXPECT_GE(std::chrono::steady_clock::now() - begin, std::chrono::milliseconds{50});
+	EXPECT_EQ(group.pendingCount(), 2U);
+	EXPECT_FALSE(group.stopRequested());
+
+	releaseBlocker = true;
+	group.waitForAll();
+
+	EXPECT_EQ(ran.load(), 2);
+}
+
+TEST(ThreadPoolTaskGroup, ALimitedWaitForAllReturnsOnceEveryTaskFinished)
+{
+	ThreadPool pool{1};
+	std::atomic_int ran{0};
+
+	TaskGroup group;
+
+	EXPECT_TRUE(group.waitForAll(std::chrono::milliseconds{0}));
+
+	ASSERT_TRUE(submitSeveral(pool, group, 4, [&ran] (const std::stop_token &) {
+		++ran;
+	}));
+
+	EXPECT_TRUE(group.waitForAll(std::chrono::seconds{10}));
+	EXPECT_EQ(ran.load(), 4);
+	EXPECT_EQ(group.pendingCount(), 0U);
+}
+
+TEST(ThreadPoolTaskGroupDeathTest, ALimitedWaitForAllFromAPoolWorkerAborts)
+{
+	EXPECT_DEATH(waitForALimitedTimeFromAWorker(), "thread-pool worker");
 }
 
 TEST(ThreadPoolTaskGroupDeathTest, WaitForAllFromAPoolWorkerAborts)

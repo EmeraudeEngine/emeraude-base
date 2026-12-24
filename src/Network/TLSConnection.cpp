@@ -259,7 +259,7 @@ namespace EmEn::Base::Network
 		/* TCP connection (Happy Eyeballs, RFC 8305, under the connect timeout): a name answering IPv6 and IPv4 must
 		 * not pay the whole failure of the first family — a refused ::1 costs ~2 s on Windows. */
 		const auto ordered = interleaveAddressFamilies(resolved);
-		const auto connectError = connectFirstReachable(m_ioContext, ordered, m_stream.next_layer(), this->capped(m_options.connectTimeout));
+		const auto connectError = connectFirstReachable(m_ioContext, ordered, m_stream.next_layer(), this->capped(m_options.connectTimeout), m_stopToken);
 
 		if ( connectError )
 		{

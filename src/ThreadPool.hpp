@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cassert>
+#include <chrono>
 #include <condition_variable>
 #include <concepts>
 #include <cstddef>
@@ -401,9 +402,24 @@ namespace EmEn::Base
 			 */
 			void waitForAll () noexcept;
 
+			/**
+			 * @brief waitForAll() for a limited time: the grace an owner leaves its tasks before it stops them. Nothing is
+			 * stopped here, and without a stop the queued tasks run too.
+			 * @note An owner shutting down calls it first, then requestStop() and waitForAll(): only what is still pending
+			 * after the grace is interrupted.
+			 * @pre As waitForAll(): not called from a thread-pool worker (a contract fault, aborted in every build).
+			 * @param timeout The longest wait; zero or less only looks.
+			 * @return bool True when every task has finished, false when the time ran out first.
+			 */
+			[[nodiscard]]
+			bool waitForAll (std::chrono::milliseconds timeout) noexcept;
+
 		private:
 
 			friend class ThreadPool;
+
+			/** @brief Aborts when the calling thread may not run waitForAll() (a pool worker, a task of the group). */
+			void refuseWaitFromAWorker () const noexcept;
 
 			/**
 			 * @brief Counts a new task for ThreadPool::submit().

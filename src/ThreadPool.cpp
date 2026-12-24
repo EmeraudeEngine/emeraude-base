@@ -296,7 +296,7 @@ namespace EmEn::Base
 	}
 
 	void
-	TaskGroup::waitForAll () noexcept
+	TaskGroup::refuseWaitFromAWorker () const noexcept
 	{
 		if ( isPoolWorker() || TaskGroupRunScope::runsOnThisThread(m_state.get()) )
 		{
@@ -306,11 +306,30 @@ namespace EmEn::Base
 
 			std::abort();
 		}
+	}
+
+	void
+	TaskGroup::waitForAll () noexcept
+	{
+		this->refuseWaitFromAWorker();
 
 		auto & state = *m_state;
 		MutexLock lock{state.mutex};
 
 		state.idleSignal.wait(lock, [&state] () EMEN_REQUIRES(state.mutex) {
+			return state.pending == 0;
+		});
+	}
+
+	bool
+	TaskGroup::waitForAll (std::chrono::milliseconds timeout) noexcept
+	{
+		this->refuseWaitFromAWorker();
+
+		auto & state = *m_state;
+		MutexLock lock{state.mutex};
+
+		return state.idleSignal.wait_for(lock, timeout, [&state] () EMEN_REQUIRES(state.mutex) {
 			return state.pending == 0;
 		});
 	}
