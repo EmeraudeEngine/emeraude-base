@@ -554,6 +554,50 @@ TEST(TimeStatisticsRealTime, aBackwardsSampleIsDroppedAndCounted)
 	EXPECT_EQ(statistics.duration(), 50U);
 }
 
+/* 2026-12-24: a stop() without its start() measured the time since the clock's epoch (1.8e12 ms on a wall clock), and
+ * poisoned the average of the whole range. It is not a measurement: dropped AND counted. */
+TEST(TimeStatisticsRealTime, aStopWithoutItsStartIsDroppedAndCounted)
+{
+	ScriptedStatisticsClock::current() = 1'000'000;
+
+	EmEn::Base::Time::Statistics::RealTime< ScriptedStatisticsClock > statistics{2};
+
+	statistics.stop();
+
+	EXPECT_EQ(statistics.droppedSampleCount(), 1U);
+	EXPECT_EQ(statistics.topCount(), 0U);
+	EXPECT_EQ(statistics.averageDuration(), 0.0);
+
+	statistics.start();
+	ScriptedStatisticsClock::current() += 40;
+	statistics.stop();
+
+	/* One start() is one measurement: a second stop() is not another one. */
+	ScriptedStatisticsClock::current() += 500;
+	statistics.stop();
+
+	EXPECT_EQ(statistics.droppedSampleCount(), 2U);
+	EXPECT_EQ(statistics.topCount(), 1U);
+	EXPECT_EQ(statistics.duration(), 40U);
+	EXPECT_EQ(statistics.averageDuration(), 20.0);
+}
+
+TEST(TimeStatisticsCPUTime, aStopWithoutItsStartIsDroppedAndCounted)
+{
+	EmEn::Base::Time::Statistics::CPUTime statistics;
+
+	statistics.stop();
+
+	EXPECT_EQ(statistics.droppedSampleCount(), 1U);
+	EXPECT_EQ(statistics.topCount(), 0U);
+
+	statistics.start();
+	statistics.stop();
+
+	EXPECT_EQ(statistics.droppedSampleCount(), 1U);
+	EXPECT_EQ(statistics.topCount(), 1U);
+}
+
 /* 2026-10-19: ScopeCPUTime.hpp and ScopeRealTime.hpp were included by no translation unit, RealTime by none that
  * instantiated it: their signed-to-unsigned durations had never compiled under the warnings. */
 TEST(TimeElapsed, scopeTimersAccumulate)

@@ -26,11 +26,22 @@
 
 #include "CPUTime.hpp"
 
+/* STL inclusions. */
+#include <utility>
+
 namespace EmEn::Base::Time::Statistics
 {
 	void
 	CPUTime::stop () noexcept
 	{
+		/* NOTE: Without its start(), the duration would run from the start of the process: not a measurement either. */
+		if ( !std::exchange(m_started, false) )
+		{
+			this->dropSample();
+
+			return;
+		}
+
 		/* Gets the duration. */
 		const auto stopTime = std::clock();
 

@@ -414,6 +414,13 @@ without overflow (seconds and remainder apart). A sample that is not a measureme
 `Statistics::Abstract::droppedSampleCount()`, printed by `print()` (owner decision). Tests
 `TimeStatisticsCPUTime.ticksToMillisecondsForAnyRate`, `TimeStatisticsRealTime.aBackwardsSampleIsDroppedAndCounted`.
 
+**2026-12-24, FIXED: a `stop()` without its `start()` was taken as a measurement.** `RealTime` measured from the clock's
+epoch (1.8e12 ms on a wall clock), `CPUTime` from the start of the process, and one such sample poisoned the average for
+the whole range. Met in a loop that calls `stop()` at the top of an iteration and `start()` further down: its first
+`stop()` has no `start()`, nor has the one that follows an abandoned iteration. It is now dropped and counted: one
+`start()` is one measurement. Tests `TimeStatisticsRealTime.aStopWithoutItsStartIsDroppedAndCounted`,
+`TimeStatisticsCPUTime.aStopWithoutItsStartIsDroppedAndCounted`.
+
 ## Threads
 
 ### ⚠️⚠️ A thread is started through `Base::Thread`, never `std::thread` (2026-10-07)

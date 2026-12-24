@@ -27,6 +27,7 @@
 #pragma once
 
 /* STL inclusions. */
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <numeric>
@@ -141,8 +142,8 @@ namespace EmEn::Base::Time::Statistics
 
 			/**
 			 * @brief Returns the number of samples dropped because they were not a measurement (a clock that failed or
-			 * went backwards). They count in neither the durations nor the executions per second (owner decision
-			 * 2026-10-08: dropped AND counted).
+			 * went backwards, a stop() without its start()). They count in neither the durations nor the executions per
+			 * second (owner decision 2026-10-08: dropped AND counted).
 			 * @return size_t
 			 */
 			[[nodiscard]]
@@ -164,6 +165,7 @@ namespace EmEn::Base::Time::Statistics
 
 			/**
 			 * @brief Stops the measurement.
+			 * @note One start() is one measurement: a stop() without its start() is dropped and counted (droppedSampleCount()).
 			 */
 			virtual void stop () noexcept = 0;
 

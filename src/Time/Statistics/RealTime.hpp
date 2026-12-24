@@ -30,6 +30,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 
 /* Local inclusions for inheritances. */
 #include "Abstract.hpp"
@@ -63,12 +64,22 @@ namespace EmEn::Base::Time::Statistics
 			start () noexcept override
 			{
 				m_startTime = clockType::now();
+				m_started = true;
 			}
 
 			/** @copydoc EmEn::Base::Time::Statistics::Abstract::stop() */
 			void
 			stop () noexcept override
 			{
+				/* NOTE: Without its start(), the duration would run from the clock's epoch (1.8e12 ms on a wall clock) and
+				 * poison the averages of the whole range: dropped and counted, like every sample that is not a measurement. */
+				if ( !std::exchange(m_started, false) )
+				{
+					this->dropSample();
+
+					return;
+				}
+
 				/* Gets the current time. */
 				const auto now = clockType::now();
 
@@ -112,5 +123,6 @@ namespace EmEn::Base::Time::Statistics
 			std::chrono::time_point< clockType > m_startTime{};
 			std::chrono::time_point< clockType > m_lastEPSTime{clockType::now()};
 			uint32_t m_currentExecutionsPerSecond{0};
+			bool m_started{false};
 	};
 }

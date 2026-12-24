@@ -27,6 +27,7 @@
 #pragma once
 
 /* STL inclusions. */
+#include <cstdint>
 #include <ctime>
 
 /* Local inclusions for inheritances. */
@@ -58,6 +59,7 @@ namespace EmEn::Base::Time::Statistics
 			start () noexcept override
 			{
 				m_startTime = std::clock();
+				m_started = true;
 			}
 
 			/** @copydoc EmEn::Base::Time::Statistics::Abstract::stop() */
@@ -90,5 +92,6 @@ namespace EmEn::Base::Time::Statistics
 			std::clock_t m_startTime{0};
 			uint64_t m_delta{0};
 			uint32_t m_currentExecutionsPerSecond{0};
+			bool m_started{false};
 	};
 }
