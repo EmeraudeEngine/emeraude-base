@@ -812,8 +812,11 @@ namespace EmEn::Base
 			{
 				alignas(data_t) std::array< std::byte, sizeof(data_t) * max_capacity > temp_data;
 
+				/* cppcheck-suppress memsetClass ; data_t is trivially copyable (requires clause), a std::string_view included. */
 				std::memcpy(temp_data.data(), m_data.data(), sizeof(data_t) * m_size);
+				/* cppcheck-suppress memsetClass ; data_t is trivially copyable (requires clause), a std::string_view included. */
 				std::memcpy(m_data.data(), other.m_data.data(), sizeof(data_t) * other.m_size);
+				/* cppcheck-suppress memsetClass ; data_t is trivially copyable (requires clause), a std::string_view included. */
 				std::memcpy(other.m_data.data(), temp_data.data(), sizeof(data_t) * m_size);
 
 				std::swap(m_size, other.m_size);
