@@ -99,6 +99,8 @@ set(EMERAUDE_BASE_NETWORK_SOURCES
 # pixel module — PixelFactory (mostly header-only; the third-party image codecs are compiled here
 # so libpng/libjpeg/libtiff/FreeType never reach a consumer's own binary).
 set(EMERAUDE_BASE_PIXEL_SOURCES
+	${CMAKE_CURRENT_SOURCE_DIR}/src/PixelFactory/BlackBody.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/PixelFactory/EmissionRamp.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/PixelFactory/FileFormatJpeg.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/PixelFactory/FileFormatPNG.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/PixelFactory/FileFormatTIFF.cpp
@@ -189,7 +191,9 @@ set(EMERAUDE_BASE_TEST_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_Mutex.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_ObserverPattern.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_Platform.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_PixelFactoryBlackBody.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_PixelFactoryColor.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_PixelFactoryEmissionRamp.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_PixelFactoryFileFormats.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_PixelFactoryPixmap.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_PixelFactoryPixmapFormat.cpp
