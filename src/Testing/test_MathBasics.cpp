@@ -38,6 +38,7 @@
 #include <cmath>
 #include <cstdint>
 #include <ios>
+#include <limits>
 #include <numbers>
 #include <string>
 #include <vector>
@@ -657,4 +658,59 @@ TEST(Math, halfToFloatEveryPattern)
 	}
 
 	EXPECT_EQ(mismatches, 0U) << "first mismatch at the pattern 0x" << std::hex << firstMismatch;
+}
+
+/* 2026-12-25: floatToHalf(), the other way. Every half must come back, and a value between two halves must go to the nearest. */
+TEST(Math, floatToHalfGivesEveryPatternBack)
+{
+	uint32_t mismatches = 0;
+
+	for ( uint32_t pattern = 0; pattern <= 0xFFFFU; ++pattern )
+	{
+		const auto half = static_cast< uint16_t >(pattern);
+		const auto value = halfToFloat(half);
+
+		/* A signaling NaN comes back quiet. */
+		if ( std::isnan(value) ? !std::isnan(halfToFloat(floatToHalf(value))) : floatToHalf(value) != half )
+		{
+			++mismatches;
+		}
+	}
+
+	EXPECT_EQ(mismatches, 0U);
+}
+
+TEST(Math, floatToHalfRoundsToTheNearestTiesToEven)
+{
+	uint32_t mismatches = 0;
+
+	/* Every finite pair of neighbours, subnormals included: the middle goes to the even one, a hair off it to the nearest. */
+	for ( uint32_t pattern = 0; pattern < 0x7BFFU; ++pattern )
+	{
+		const auto low = halfToFloat(static_cast< uint16_t >(pattern));
+		const auto high = halfToFloat(static_cast< uint16_t >(pattern + 1U));
+		const auto middle = low + ((high - low) * 0.5F);
+		const auto even = (pattern & 1U) == 0U ? pattern : pattern + 1U;
+
+		if ( floatToHalf(middle) != even || floatToHalf(std::nextafter(middle, low)) != pattern || floatToHalf(std::nextafter(middle, high)) != pattern + 1U )
+		{
+			++mismatches;
+		}
+	}
+
+	EXPECT_EQ(mismatches, 0U);
+}
+
+TEST(Math, floatToHalfOutOfRange)
+{
+	static_assert(floatToHalf(1.0F) == 0x3C00U);
+	static_assert(floatToHalf(-2.0F) == 0xC000U);
+
+	EXPECT_EQ(floatToHalf(65504.0F), 0x7BFFU);
+	EXPECT_EQ(floatToHalf(std::nextafter(65520.0F, 0.0F)), 0x7BFFU);
+	EXPECT_EQ(floatToHalf(65520.0F), 0x7C00U);
+	EXPECT_EQ(floatToHalf(-std::numeric_limits< float >::max()), 0xFC00U);
+	EXPECT_EQ(floatToHalf(std::numeric_limits< float >::infinity()), 0x7C00U);
+	EXPECT_EQ(floatToHalf(std::numeric_limits< float >::denorm_min()), 0x0000U);
+	EXPECT_EQ(floatToHalf(-0.0F), 0x8000U);
 }

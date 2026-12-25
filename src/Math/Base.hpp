@@ -1272,4 +1272,58 @@ namespace EmEn::Base::Math
 
 		return std::bit_cast< float >(sign | ((113U - shift) << 23U) | (((mantissa << shift) & 0x03FFU) << 13U));
 	}
+
+	/**
+	 * @brief Encodes a float as an IEEE 754 binary16 (half-float) bit pattern, rounded to the nearest one, ties to even.
+	 * @note The inverse of halfToFloat() on its 65 536 patterns. A magnitude of 65 520 or more becomes an infinity: clamp to
+	 * 65 504 first when the value must stay finite. A value too small for a normal half becomes a subnormal one, down to 2^-24.
+	 * A NaN stays one (quiet), with its sign. Usable in a constant expression.
+	 * @param value The value to encode.
+	 * @return uint16_t
+	 */
+	[[nodiscard]]
+	constexpr
+	uint16_t
+	floatToHalf (float value) noexcept
+	{
+		const auto bits = std::bit_cast< uint32_t >(value);
+		const uint32_t sign = (bits >> 16U) & 0x8000U;
+		const uint32_t magnitude = bits & 0x7FFFFFFFU;
+
+		if ( magnitude > 0x7F800000U )
+		{
+			return static_cast< uint16_t >(sign | 0x7E00U | ((magnitude >> 13U) & 0x01FFU));
+		}
+
+		/* 65 520, halfway between the largest finite half and the next power of two. */
+		if ( magnitude >= 0x477FF000U )
+		{
+			return static_cast< uint16_t >(sign | 0x7C00U);
+		}
+
+		if ( magnitude >= 0x38800000U )
+		{
+			/* A normal half: the exponent changes its bias (15 - 127). The rounding may carry into the exponent, which is right. */
+			const uint32_t rebased = magnitude - 0x38000000U;
+
+			return static_cast< uint16_t >(sign | ((rebased + 0x0FFFU + ((rebased >> 13U) & 1U)) >> 13U));
+		}
+
+		/* Under half of the smallest subnormal, 2^-25. */
+		if ( magnitude < 0x33000000U )
+		{
+			return static_cast< uint16_t >(sign);
+		}
+
+		/* A subnormal half counts units of 2^-24: the mantissa is shifted by 14 to 24 bits. */
+		const uint32_t shift = 126U - (magnitude >> 23U);
+		const uint32_t mantissa = (magnitude & 0x007FFFFFU) | 0x00800000U;
+		const uint32_t units = mantissa >> shift;
+		const uint32_t rest = mantissa & ((1U << shift) - 1U);
+		const uint32_t halfway = 1U << (shift - 1U);
+		const uint32_t carry = rest > halfway || (rest == halfway && (units & 1U) != 0U) ? 1U : 0U;
+
+		return static_cast< uint16_t >(sign | (units + carry));
+	}
+
 }

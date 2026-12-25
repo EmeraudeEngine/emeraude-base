@@ -48,6 +48,7 @@
 // IWYU pragma: begin_keep
 #include "Algorithms/DelaunayTriangulation.hpp"
 #include "Algorithms/DiamondSquare.hpp"
+#include "Algorithms/GradientNoise.hpp"
 #include "Algorithms/Mandelbrot.hpp"
 #include "Algorithms/PerlinNoise.hpp"
 #include "Algorithms/VoronoiNoise.hpp"
@@ -329,6 +330,7 @@
 /* Every class template, with the arguments the cascade uses. */
 template class EmEn::Base::Algorithms::DelaunayTriangulation<>;
 template class EmEn::Base::Algorithms::DiamondSquare<>;
+template class EmEn::Base::Algorithms::GradientNoise<>;
 template class EmEn::Base::Algorithms::Mandelbrot<>;
 template class EmEn::Base::Algorithms::PerlinNoise<>;
 template class EmEn::Base::Algorithms::VoronoiNoise<>;

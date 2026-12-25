@@ -23,6 +23,11 @@
   implementation-defined — the same seed is a different pattern on MSVC and libstdc++. Tests
   `AlgorithmsWorleyNoise.*` (period, billow period, 1-Lipschitz, range, seed determinism).
 
+- **GradientNoise** (Dec 2026): TILEABLE 3D gradient noise (Perlin 2002) with an ARBITRARY period, the same integer hash as
+  WorleyNoise, plus `generateOctaves()`. Signed, in [-1, 1], 0 on the lattice. Written for the engine's volumetric flames, whose
+  64³ texture must tile. `PerlinNoise` stays: its period is 256 cells and nothing else, and the terrains depend on its values.
+  Tests `AlgorithmsGradientNoise.*` (period, lattice zeros, range, continuity, seed, null period).
+
 **Compression/** - Compression/decompression abstraction
 - Standardized data compression logic
 - Wrappers: zlib, lzma
