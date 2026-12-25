@@ -161,6 +161,14 @@ imposter, turned into physics capsules or given a wind hierarchy without growing
   level 3, and trees shrank as the camera came closer. Now, worst of the four presets at level 3:
   **−8 % radius, +2 % height**, leaf area 1.0 (test `theCanopyEnvelopeHoldsAcrossTheLevels`). A cap
   on the enlargement was measured and rejected: ×3 left 14 % of the leaf area at level 3.
+- **A level drops its thin branches, and nothing carries their bark: on purpose** (owner, 2026-12-25: "pas besoin des branches, au loin c'est
+  surtout le feuillage qui donne corps à l'arbre, avec le tronc principal"). The leaves keep their area at every level (×0.92 to 1.01), the
+  bark does not: aspen ×0.44 from level 4, broadleaf ×0.69 from level 2 and ×0.14 from level 6, conifer ×0.80 from level 4, colonized crown ×0.56 at level 4,
+  ×0.16 at level 7. A version that kept it was written, measured and taken back: a branch thinner than the threshold stayed with the
+  probability radius / threshold and was drawn at the threshold (Cook et al., *Stochastic Simplification of Aggregate Detail*, 2007), each tube
+  widened to the area the finest level gives it. The bark held within 6 % (14 % at worst), and the far woods looked the same, the leaves hide the
+  branches, for 5 to 13 % fewer images per second on a forest of 750 000 trees. Two facts to know before trying again: a ring of three sides is
+  17 % shorter around than its circle, and the trunk of a conifer halves its radius over its first eighth, so a level that skips that ring draws a cone.
 - Measured 2026-09-23, seed 1, levels 0 to 3 (triangles): quaking aspen **119 709 / 53 833 /
   25 683 / 12 400**, broadleaf 287 622 / 117 516 / 58 048 / 28 968 (after the base-split fix below), conifer 150 924 / 69 240 /
   34 347 / 17 175, colonized crown 27 634 / 15 855 / 11 178 / 9 162 (it plateaus: its count is set
