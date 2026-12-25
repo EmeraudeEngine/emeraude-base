@@ -46,6 +46,18 @@ graphics § 39 § The mip filter). Measurements and traps: `docs/caution-points.
 `downsampleKaiser*` (a constant kept exactly through odd sizes and sRGB, the mean within a bound — exact in float —,
 sharper and less aliasing than the box on sinusoids, mirrored edges), `downsampleFiltersSRGBColourInLinearLight`.
 
+### The mip filter of a volume: `reduceVolume()` (2026-12-25)
+
+`reduceVolume(VolumeView, destinationSize, destination)` (`PixelFactory/Reduction.hpp`) reduces a volume of interleaved bytes, 1 to
+4 channels, by the exact box mean along its three axes (one `ReductionKernel` per axis): the mean kept at every size, odd
+ones included, and no value outside the source's range (a density never rings). The first `encodedChannels` channels are averaged in
+linear light. It replaces the destination as a whole, which may be the storage the source is seen in; a refusal (channels
+out of [1, 4], a byte count that is not the volume's, a null or enlarging size) leaves it untouched. Memory: a ring of
+filtered slices, never a whole intermediate volume.
+
+Why it exists: a GPU blit of a 3D image is not the same everywhere (MoltenVK 1.4.2 squashes the depth); the engine
+computes the levels here and uploads them (its `docs/caution-points.md`). Tests: `PixelFactoryProcessor.reduceVolume*` (6).
+
 ### Texture names: `TextureName` — `<TextureName>.<Purpose>` (2026-10-21)
 
 `TextureName::parse(resourceName, TextureStore)` reads the naming convention of the engine's `GPUTextures` store (its

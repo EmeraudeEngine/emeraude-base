@@ -34,9 +34,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <initializer_list>
+#include <limits>
 #include <numbers>
+#include <optional>
 #include <ranges>
 #include <span>
+#include <utility>
+#include <vector>
 
 /* Local inclusions. */
 #include "Math/Base.hpp"
@@ -244,6 +249,158 @@ namespace EmEn::Base::PixelFactory
 
 			return result;
 		}();
+
+		/** @brief The most channels a voxel holds. */
+		constexpr size_t MaxVolumeChannels{4};
+
+		/** @brief The three one-axis kernels of a volume's reduction. */
+		struct VolumeKernels final
+		{
+			ReductionKernel columns;
+			ReductionKernel rows;
+			ReductionKernel slices;
+		};
+
+		/**
+		 * @brief Returns the byte count of a volume.
+		 * @param size The size of the volume.
+		 * @param channels The channels of a voxel.
+		 * @return std::optional< size_t > Nothing when the count does not fit in a size_t.
+		 */
+		[[nodiscard]]
+		std::optional< size_t >
+		volumeBytes (const VolumeSize & size, size_t channels) noexcept
+		{
+			auto bytes = channels;
+
+			for ( const auto axis : {size.width, size.height, size.depth} )
+			{
+				if ( axis != 0 && bytes > std::numeric_limits< size_t >::max() / axis )
+				{
+					return std::nullopt;
+				}
+
+				bytes *= axis;
+			}
+
+			return bytes;
+		}
+
+		/**
+		 * @brief Reduces one source slice along X and Y.
+		 * @param source The source volume.
+		 * @param slice The source slice.
+		 * @param kernels The kernels of the reduction.
+		 * @param filtered Receives the slice: an sRGB-encoded channel in linear light, in [0, 1]; a plain one in [0, 255].
+		 */
+		void
+		reduceSlice (const VolumeView & source, size_t slice, const VolumeKernels & kernels, std::span< float > filtered) noexcept
+		{
+			const std::span< const float > decodeTable{SRGBByteDecode};
+			const auto channels = source.channels;
+			const auto sourceRowStride = source.size.width * channels;
+			const auto voxels = source.voxels.subspan(slice * source.size.height * sourceRowStride, source.size.height * sourceRowStride);
+			const auto rowStride = kernels.columns.destinationSize() * channels;
+
+			std::ranges::fill(filtered, 0.0F);
+
+			for ( size_t targetRow = 0; targetRow < kernels.rows.destinationSize(); ++targetRow )
+			{
+				const auto targetVoxels = filtered.subspan(targetRow * rowStride, rowStride);
+
+				for ( const auto & rowTap : kernels.rows.taps(targetRow) )
+				{
+					const auto sourceRow = voxels.subspan(rowTap.index * sourceRowStride, sourceRowStride);
+
+					for ( size_t targetColumn = 0; targetColumn < kernels.columns.destinationSize(); ++targetColumn )
+					{
+						for ( const auto & columnTap : kernels.columns.taps(targetColumn) )
+						{
+							const auto weight = columnTap.weight * rowTap.weight;
+
+							for ( size_t channel = 0; channel < channels; ++channel )
+							{
+								const auto byte = sourceRow[(columnTap.index * channels) + channel];
+
+								targetVoxels[(targetColumn * channels) + channel] += weight * (channel < source.encodedChannels ? decodeTable[byte] : static_cast< float >(byte));
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	bool
+	reduceVolume (const VolumeView & source, const VolumeSize & destinationSize, std::vector< uint8_t > & destination) noexcept
+	{
+		const auto channels = source.channels;
+
+		if ( channels == 0 || channels > MaxVolumeChannels || source.encodedChannels > channels )
+		{
+			return false;
+		}
+
+		if ( const auto bytes = volumeBytes(source.size, channels); !bytes.has_value() || *bytes == 0 || source.voxels.size() != *bytes )
+		{
+			return false;
+		}
+
+		const VolumeKernels kernels{
+			.columns = ReductionKernel{source.size.width, destinationSize.width, ReductionFilter::Box},
+			.rows = ReductionKernel{source.size.height, destinationSize.height, ReductionFilter::Box},
+			.slices = ReductionKernel{source.size.depth, destinationSize.depth, ReductionFilter::Box}
+		};
+
+		if ( !kernels.columns.isValid() || !kernels.rows.isValid() || !kernels.slices.isValid() )
+		{
+			return false;
+		}
+
+		const auto sliceStride = destinationSize.width * destinationSize.height * channels;
+		const auto ringSize = kernels.slices.maximumSpan();
+
+		std::vector< float > ring(ringSize * sliceStride, 0.0F);
+		std::vector< size_t > ringSlices(ringSize, std::numeric_limits< size_t >::max());
+		std::vector< float > accumulated(sliceStride, 0.0F);
+		std::vector< uint8_t > reduced(destinationSize.depth * sliceStride, 0);
+
+		for ( size_t targetSlice = 0; targetSlice < destinationSize.depth; ++targetSlice )
+		{
+			std::ranges::fill(accumulated, 0.0F);
+
+			for ( const auto & tap : kernels.slices.taps(targetSlice) )
+			{
+				/* The slices of one destination slice lie within maximumSpan(): their slots are distinct. */
+				const auto slot = tap.index % ringSize;
+				const auto filtered = std::span{ring}.subspan(slot * sliceStride, sliceStride);
+
+				if ( ringSlices[slot] != tap.index )
+				{
+					reduceSlice(source, tap.index, kernels, filtered);
+
+					ringSlices[slot] = tap.index;
+				}
+
+				for ( size_t index = 0; index < sliceStride; ++index )
+				{
+					accumulated[index] += filtered[index] * tap.weight;
+				}
+			}
+
+			const auto target = std::span{reduced}.subspan(targetSlice * sliceStride, sliceStride);
+
+			for ( size_t index = 0; index < sliceStride; ++index )
+			{
+				target[index] = index % channels < source.encodedChannels ?
+					linearToSRGBByte(accumulated[index]) :
+					static_cast< uint8_t >(std::lround(std::clamp(accumulated[index], 0.0F, 255.0F)));
+			}
+		}
+
+		destination = std::move(reduced);
+
+		return true;
 	}
 
 	ReductionKernel::ReductionKernel (size_t sourceSize, size_t destinationSize, ReductionFilter filter) noexcept

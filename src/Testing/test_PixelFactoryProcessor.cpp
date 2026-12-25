@@ -2147,6 +2147,155 @@ TEST(PixelFactoryProcessor, downsampleSRGBGreyScaleAndFloatRefusal)
 	EXPECT_TRUE(Processor< float >::downsample(hdr, 1, 1, hdrMip, ReductionFilter::Kaiser, false));
 }
 
+namespace
+{
+	/**
+	 * @brief Returns the size of the next mip level of a volume: every axis halved, never below 1.
+	 * @param size The size of the level.
+	 * @return VolumeSize
+	 */
+	[[nodiscard]]
+	VolumeSize
+	nextVolumeSize (const VolumeSize & size) noexcept
+	{
+		return {.width = std::max< size_t >(size.width / 2, 1), .height = std::max< size_t >(size.height / 2, 1), .depth = std::max< size_t >(size.depth / 2, 1)};
+	}
+
+	/**
+	 * @brief Returns the mean of a volume's bytes.
+	 * @param voxels The bytes.
+	 * @return double
+	 */
+	[[nodiscard]]
+	double
+	volumeMean (const std::vector< uint8_t > & voxels) noexcept
+	{
+		double sum = 0.0;
+
+		for ( const auto byte : voxels )
+		{
+			sum += static_cast< double >(byte);
+		}
+
+		return sum / static_cast< double >(voxels.size());
+	}
+}
+
+/* Eight voxels, two channels: each channel is the mean of its own eight values, rounded to nearest. */
+TEST(PixelFactoryProcessor, reduceVolumeHalvesAsTheTwoByTwoByTwoBox)
+{
+	const std::vector< uint8_t > voxels{0, 200, 10, 200, 20, 200, 30, 200, 40, 0, 50, 0, 60, 0, 70, 0};
+
+	std::vector< uint8_t > reduced;
+	ASSERT_TRUE(reduceVolume({.voxels = voxels, .size = {.width = 2, .height = 2, .depth = 2}, .channels = 2}, {.width = 1, .height = 1, .depth = 1}, reduced));
+
+	EXPECT_EQ(reduced, (std::vector< uint8_t >{35, 100}));
+}
+
+/* THE reason the function exists: a slice of a level covers ITS OWN part of the depth. MoltenVK 1.4.2 divides the source
+ * depth by the destination's in a scaled blit: the first half of the slices held the whole volume, the second half
+ * repeated the last slice (the clouds lost their self-shadow on macOS, December 2026). */
+TEST(PixelFactoryProcessor, reduceVolumeSpreadsTheDepthOverEverySlice)
+{
+	constexpr VolumeSize Size{.width = 4, .height = 4, .depth = 8};
+
+	std::vector< uint8_t > voxels;
+
+	for ( size_t slice = 0; slice < Size.depth; ++slice )
+	{
+		voxels.insert(voxels.end(), Size.width * Size.height, static_cast< uint8_t >(slice * 20));
+	}
+
+	std::vector< uint8_t > reduced;
+	ASSERT_TRUE(reduceVolume({.voxels = voxels, .size = Size}, nextVolumeSize(Size), reduced));
+	ASSERT_EQ(reduced.size(), 16U);
+
+	for ( size_t index = 0; index < reduced.size(); ++index )
+	{
+		EXPECT_EQ(reduced[index], 10 + (40 * (index / 4))) << "at " << index;
+	}
+}
+
+/* The mean survives every level of an odd volume, down to one voxel: 37 → 18 → 9 → 4 → 2 → 1. */
+TEST(PixelFactoryProcessor, reduceVolumeKeepsTheMeanOnOddSizes)
+{
+	VolumeSize size{.width = 37, .height = 21, .depth = 13};
+	std::vector< uint8_t > voxels(size.width * size.height * size.depth, 0);
+
+	for ( size_t index = 0; index < voxels.size(); index += 4 )
+	{
+		voxels[index] = 255;
+	}
+
+	const auto baseMean = volumeMean(voxels);
+
+	for ( size_t level = 1; level < 6; ++level )
+	{
+		const auto next = nextVolumeSize(size);
+
+		/* The destination may be the storage the source is seen in. */
+		ASSERT_TRUE(reduceVolume({.voxels = voxels, .size = size}, next, voxels));
+		EXPECT_NEAR(volumeMean(voxels), baseMean, 2.0) << "at level " << level;
+
+		size = next;
+	}
+
+	EXPECT_EQ(voxels.size(), 1U);
+}
+
+/* A constant stays the same byte through an odd reduction, plain or sRGB-encoded. */
+TEST(PixelFactoryProcessor, reduceVolumeKeepsAConstant)
+{
+	constexpr VolumeSize Size{.width = 37, .height = 21, .depth = 13};
+
+	const std::vector< uint8_t > voxels(Size.width * Size.height * Size.depth, 201);
+
+	for ( const auto encodedChannels : {size_t{0}, size_t{1}} )
+	{
+		std::vector< uint8_t > reduced;
+		ASSERT_TRUE(reduceVolume({.voxels = voxels, .size = Size, .encodedChannels = encodedChannels}, nextVolumeSize(Size), reduced));
+
+		EXPECT_EQ(reduced, std::vector< uint8_t >(18UL * 10 * 6, 201));
+	}
+}
+
+/* An sRGB-encoded channel is averaged in linear light, a plain one as it is; the same size is the identity. */
+TEST(PixelFactoryProcessor, reduceVolumeFiltersTheEncodedChannelsInLinearLight)
+{
+	const std::vector< uint8_t > voxels{0, 0, 254, 254};
+	const VolumeView view{.voxels = voxels, .size = {.width = 1, .height = 1, .depth = 2}, .channels = 2, .encodedChannels = 1};
+
+	std::vector< uint8_t > reduced;
+	ASSERT_TRUE(reduceVolume(view, {.width = 1, .height = 1, .depth = 1}, reduced));
+	EXPECT_EQ(reduced, (std::vector< uint8_t >{187, 127}));
+
+	ASSERT_TRUE(reduceVolume(view, view.size, reduced));
+	EXPECT_EQ(reduced, voxels);
+}
+
+/* Every refusal leaves the destination as it was. */
+TEST(PixelFactoryProcessor, reduceVolumeRefusesWhatIsNotAReduction)
+{
+	const std::vector< uint8_t > voxels(16, 1);
+	const VolumeSize two{.width = 2, .height = 2, .depth = 2};
+	const VolumeSize one{.width = 1, .height = 1, .depth = 1};
+	constexpr auto Huge = std::numeric_limits< size_t >::max() / 2;
+
+	std::vector< uint8_t > reduced{42};
+
+	EXPECT_FALSE(reduceVolume({.voxels = voxels, .size = two, .channels = 1}, one, reduced)); /* Too many bytes. */
+	EXPECT_FALSE(reduceVolume({.voxels = voxels, .size = two, .channels = 3}, one, reduced)); /* Too few bytes. */
+	EXPECT_FALSE(reduceVolume({.voxels = voxels, .size = two, .channels = 0}, one, reduced));
+	EXPECT_FALSE(reduceVolume({.voxels = voxels, .size = {.width = 1, .height = 1, .depth = 2}, .channels = 8}, one, reduced));
+	EXPECT_FALSE(reduceVolume({.voxels = voxels, .size = two, .channels = 2, .encodedChannels = 3}, one, reduced));
+	EXPECT_FALSE(reduceVolume({.voxels = {}, .size = {}, .channels = 2}, one, reduced));
+	EXPECT_FALSE(reduceVolume({.voxels = voxels, .size = {.width = Huge, .height = 4, .depth = 4}, .channels = 2}, one, reduced)); /* The count overflows. */
+	EXPECT_FALSE(reduceVolume({.voxels = voxels, .size = two, .channels = 2}, {.width = 2, .height = 2, .depth = 3}, reduced));
+	EXPECT_FALSE(reduceVolume({.voxels = voxels, .size = two, .channels = 2}, {.width = 0, .height = 1, .depth = 1}, reduced));
+
+	EXPECT_EQ(reduced, (std::vector< uint8_t >{42}));
+}
+
 /* The Kaiser's edges are MIRRORED: a white left column never reaches the right edge (a wrapping kernel would bleed it
  * there), and the ringing next to the hard edge is clamped to the byte range. */
 TEST(PixelFactoryProcessor, downsampleKaiserMirrorsItsEdges)

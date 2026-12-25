@@ -180,6 +180,47 @@ namespace EmEn::Base::PixelFactory
 			size_t m_maximumSpan{0};
 	};
 
+	/** @brief The size of a volume, in voxels. */
+	struct VolumeSize final
+	{
+		/** @brief The size along X. */
+		size_t width{0};
+		/** @brief The size along Y. */
+		size_t height{0};
+		/** @brief The size along Z. */
+		size_t depth{0};
+	};
+
+	/** @brief A volume of interleaved bytes seen in place: rows along X, stacked along Y, then along Z, tightly packed. */
+	struct VolumeView final
+	{
+		/** @brief The voxels, not owned: width × height × depth × channels bytes. */
+		std::span< const uint8_t > voxels;
+		/** @brief The size of the volume. */
+		VolumeSize size{};
+		/** @brief The channels of a voxel, in [1, 4]. */
+		size_t channels{1};
+		/** @brief How many of them, the first ones, are sRGB-encoded: they are filtered in linear light. 0 for plain data. */
+		size_t encodedChannels{0};
+	};
+
+	/**
+	 * @brief Reduces a volume — the mip filter of a 3D texture. Every destination voxel is the exact mean of the source box
+	 * it covers (ReductionKernel, ReductionFilter::Box, one kernel per axis): the mean is kept at every size, odd ones
+	 * included, and a density never leaves the range of its source.
+	 * @note Why on the CPU: the same bytes on every GPU. A driver's scaled blit of a 3D image is not reliable: MoltenVK 1.4.2
+	 * squashes the whole depth into the first half of the slices (engine docs/caution-points.md, December 2026).
+	 * @note Rounded to nearest. Memory: a ring of filtered slices (2 at 2:1, 3 or 4 for an odd depth), never a whole
+	 * intermediate volume.
+	 * @param source The source volume.
+	 * @param destinationSize The destination size, each axis in [1, the source's].
+	 * @param destination Receives the reduced voxels, replaced as a whole; it may be the storage the source is seen in.
+	 * @return bool False, the destination untouched, on a channel count out of range, a byte count that is not the
+	 * volume's, a null size or an enlarging one.
+	 */
+	[[nodiscard]]
+	bool reduceVolume (const VolumeView & source, const VolumeSize & destinationSize, std::vector< uint8_t > & destination) noexcept;
+
 	/**
 	 * @brief Decodes an sRGB-encoded value to linear light (IEC 61966-2-1), through Math::power() (correctly rounded under
 	 * EMERAUDE_PORTABLE_FLOATING_POINT). A byte decodes through sRGBByteToLinear(), whose table is the same everywhere.
