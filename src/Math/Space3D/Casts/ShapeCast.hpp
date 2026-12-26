@@ -388,7 +388,7 @@ namespace EmEn::Base::Math::Space3D
 
 			constexpr auto Zero = static_cast< precision_t >(0);
 			constexpr auto One = static_cast< precision_t >(1);
-			constexpr auto Tolerance = RayContactTolerance< precision_t >;
+			constexpr auto RayTolerance = RayContactTolerance< precision_t >;
 
 			const Vec3 fromCenter = origin - box.center();
 
@@ -414,7 +414,7 @@ namespace EmEn::Base::Math::Space3D
 				const precision_t out = std::abs(local) - halfExtent;
 
 				inside = inside && out <= Zero;
-				touching = touching && out <= Tolerance;
+				touching = touching && out <= RayTolerance;
 
 				if ( out > nearest )
 				{
@@ -425,7 +425,7 @@ namespace EmEn::Base::Math::Space3D
 				if ( along == Zero )
 				{
 					/* Between the two faces for ever, or never. */
-					if ( !(out <= Tolerance) )
+					if ( !(out <= RayTolerance) )
 					{
 						return false;
 					}
@@ -442,7 +442,7 @@ namespace EmEn::Base::Math::Space3D
 					entryNormal = axis * -side;
 				}
 
-				leave = std::min(leave, ((side * (halfExtent + Tolerance)) - local) / along);
+				leave = std::min(leave, ((side * (halfExtent + RayTolerance)) - local) / along);
 			}
 
 			if ( touching )
@@ -486,7 +486,7 @@ namespace EmEn::Base::Math::Space3D
 			using Vec3 = Vector< 3, precision_t >;
 
 			constexpr auto Zero = static_cast< precision_t >(0);
-			constexpr auto Tolerance = RayContactTolerance< precision_t >;
+			constexpr auto RayTolerance = RayContactTolerance< precision_t >;
 
 			/* Its signed distance to an edge, times the edge's length. */
 			const auto isInside = [&point, &normal] (const Vec3 & from, const Vec3 & to) {
@@ -502,7 +502,7 @@ namespace EmEn::Base::Math::Space3D
 
 			const Vec3 closest = TriangleDetail::closestPointOnTriangle(point, triangle, region);
 
-			return (point - closest).lengthSquared() <= Tolerance * Tolerance;
+			return (point - closest).lengthSquared() <= RayTolerance * RayTolerance;
 		}
 
 		/**
@@ -523,7 +523,7 @@ namespace EmEn::Base::Math::Space3D
 			using Vec3 = Vector< 3, precision_t >;
 
 			constexpr auto Zero = static_cast< precision_t >(0);
-			constexpr auto Tolerance = RayContactTolerance< precision_t >;
+			constexpr auto RayTolerance = RayContactTolerance< precision_t >;
 
 			Vec3 normal;
 
@@ -538,7 +538,7 @@ namespace EmEn::Base::Math::Space3D
 			const precision_t height = Vec3::dotProduct(fromCorner, normal);
 			const precision_t along = Vec3::dotProduct(motion, normal);
 
-			if ( std::abs(height) <= Tolerance && isOnTriangle(fromCorner - (normal * height), local, normal) )
+			if ( std::abs(height) <= RayTolerance && isOnTriangle(fromCorner - (normal * height), local, normal) )
 			{
 				const bool onPlane = height == Zero;
 
