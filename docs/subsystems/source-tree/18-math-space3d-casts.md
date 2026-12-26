@@ -26,17 +26,28 @@ a miss). No third-party code.
 ### Rules worth knowing
 - Touching at the start and moving AWAY (a character leaving the ground) is NOT a contact; touching and moving into the
   surface is a contact at fraction 0; penetrating at the start is always reported (`startedInside()`).
+- ⚠️ **A ray's normal is the FACE it enters by, never read from the last gap** (2026-12-26). A point has no radius: at the contact, what is left
+  between it and a box or a triangle is rounding noise, or nothing. Until then the normal was that noise, or the way back along the ray: a
+  ray level with the ground, on the wall of a tower, answered "down"; an oblique one, 45°. The fraction and the point were right, so nothing
+  showed until something read the normal (an impact mark, an explosion against a wall). `faceEntered()` answers it from the box's own axes and the
+  side the motion comes from; a round caster or target is not concerned.
+- ⚠️ **A ray that starts inside a box is told so by the box's own axes** (`nearestFace()`, 2026-12-26). The distance between the point and the point
+  rebuilt from the box's centre is a few millionths, not 0, as soon as the two are far apart (a tower 100 m high): the ray answered a contact at
+  once instead of `startedInside()`. The same rule gives the face of a ray that starts within the contact tolerance of a wall.
 - A degenerate (collinear) triangle is never hit. Triangles are two-sided (as the contacts).
 - Not covered yet: casting a box (a moving box), rotating casts.
 
-### Tests (`src/Testing/test_MathSpace3DCasts.cpp`, 13)
+### Tests (`src/Testing/test_MathSpace3DCasts.cpp`, 17)
 Ray down onto the ground (fraction 0.5, point, normal), misses (parallel, too short, away), started inside; sphere
 down onto the ground; touching-and-leaving vs touching-and-pushing; a standing capsule down; a walking capsule into a
 citadel step (0.29 m) hitting the step's TOP EDGE at the analytic fraction with the edge-to-centre normal; a sphere onto a
 30° triangle (the normal points back up although the winding normal points down); sphere vs sphere / capsule; capsule
 vs capsule; a degenerate triangle. Randomised (local LCG, 1000 draws each): sphere casts vs boxes and capsule casts vs
 triangles are CONSERVATIVE (no contact sampled before the reported fraction) and EXACT (the gap at the fraction under
-1 mm). Release and ASan/UBSan green.
+1 mm). Release and ASan/UBSan green. Since 2026-12-26, each seen failing first: the normal of a ray on a tower's wall and on both sides of a
+triangle; 20 000 rays against turned boxes, compared with the slab they enter last; 5 000 rays starting inside a large box (⚠️ the point
+drawn on its own: built from the box's centre, its rounding cancels out and the test proves nothing). And, never seen failing, a ray that starts
+0.05 mm from a wall, toward it and away from it.
 
 ### Box casts (physics overhaul P5, 2026-10-02, decision 14)
 - `castBox(box, motion, target, hit)`: an `OrientedBox` TRANSLATED (not turned) against a box, a triangle, a sphere or a

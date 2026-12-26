@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <type_traits>
@@ -329,6 +330,117 @@ namespace EmEn::Base::Math::Space3D
 		}
 
 		/**
+		 * @brief The face of the box a point at its surface, or inside, is the nearest to.
+		 * @param box A reference to the box.
+		 * @param point A reference to the point.
+		 * @param normal A reference to the normal of that face.
+		 * @return precision_t How far the point stands out of the face's plane: negative inside the box. Read along the box's own axes:
+		 * the rounding of its centre does not count.
+		 */
+		template< typename precision_t >
+		[[nodiscard]]
+		constexpr
+		precision_t
+		nearestFace (const OrientedBox< precision_t > & box, const Vector< 3, precision_t > & point, Vector< 3, precision_t > & normal) noexcept
+		{
+			using Vec3 = Vector< 3, precision_t >;
+
+			const Vec3 fromCenter = point - box.center();
+			precision_t nearest = std::numeric_limits< precision_t >::lowest();
+
+			for ( size_t index = 0; index < 3; ++index )
+			{
+				const precision_t local = Vec3::dotProduct(fromCenter, box.axis(index));
+				const precision_t out = std::abs(local) - box.halfExtent(index);
+
+				if ( out > nearest )
+				{
+					nearest = out;
+					normal = local < static_cast< precision_t >(0) ? -box.axis(index) : box.axis(index);
+				}
+			}
+
+			return nearest;
+		}
+
+		/**
+		 * @brief The normal of the box's face a point enters by.
+		 * @param point A reference to the point, on the box.
+		 * @param box A reference to the box.
+		 * @param motion A reference to its motion.
+		 * @param normal A reference to the normal; untouched when the motion enters by no face.
+		 */
+		template< typename precision_t >
+		constexpr
+		void
+		faceEntered (const Vector< 3, precision_t > & point, const OrientedBox< precision_t > & box, const Vector< 3, precision_t > & motion, Vector< 3, precision_t > & normal) noexcept
+		{
+			using Vec3 = Vector< 3, precision_t >;
+
+			const Vec3 fromCenter = point - box.center();
+			precision_t nearest = std::numeric_limits< precision_t >::lowest();
+
+			for ( size_t index = 0; index < 3; ++index )
+			{
+				const precision_t along = Vec3::dotProduct(motion, box.axis(index));
+
+				if ( along == static_cast< precision_t >(0) )
+				{
+					continue;
+				}
+
+				/* The side that faces the motion, and how far the point stands out of its plane: 0 on it, negative behind. */
+				const Vec3 side = along > static_cast< precision_t >(0) ? -box.axis(index) : box.axis(index);
+				const precision_t out = Vec3::dotProduct(fromCenter, side) - box.halfExtent(index);
+
+				if ( out > nearest )
+				{
+					nearest = out;
+					normal = side;
+				}
+			}
+		}
+
+		/** @brief The normal of a triangle, on the side a point comes from; untouched along its plane. */
+		template< typename precision_t >
+		constexpr
+		void
+		faceEntered (const Vector< 3, precision_t > & /*point*/, const Triangle< precision_t > & triangle, const Vector< 3, precision_t > & motion, Vector< 3, precision_t > & normal) noexcept
+		{
+			using Vec3 = Vector< 3, precision_t >;
+
+			Vec3 face;
+
+			if ( !TriangleDetail::unitNormal(triangle, face) )
+			{
+				return;
+			}
+
+			if ( const precision_t along = Vec3::dotProduct(motion, face); along != static_cast< precision_t >(0) )
+			{
+				normal = along > static_cast< precision_t >(0) ? -face : face;
+			}
+		}
+
+		/** @brief A sphere has no face: untouched. */
+		template< typename precision_t >
+		constexpr
+		void
+		faceEntered (const Vector< 3, precision_t > & /*point*/, const Sphere< precision_t > & /*sphere*/, const Vector< 3, precision_t > & /*motion*/, Vector< 3, precision_t > & /*normal*/) noexcept
+		{
+
+		}
+
+		/** @brief A capsule has no face: untouched. */
+		template< typename precision_t >
+		constexpr
+		void
+		faceEntered (const Vector< 3, precision_t > & /*point*/, const Capsule< precision_t > & /*capsule*/, const Vector< 3, precision_t > & /*motion*/, Vector< 3, precision_t > & /*normal*/) noexcept
+		{
+
+		}
+
+		/**
 		 * @brief The conservative advancement of a round core (segment start / end, radius) along a motion.
 		 * @return bool True on a contact within the motion.
 		 */
@@ -376,18 +488,31 @@ namespace EmEn::Base::Math::Space3D
 					outward = motionLength > CastDirectionThreshold ? motion * (static_cast< precision_t >(-1) / motionLength) : Vec3{0, 1, 0};
 				}
 
+				/* Started inside: penetrating, or cores overlapping (a point inside a box or a triangle's plane has a
+				 * core distance of 0, not a negative one). */
+				auto startedInside = iteration == 0 && (distance < 0 || coreDistance <= CastDirectionThreshold);
+
+				/* A point on a face, or inside a box (a ray): what is left between them is rounding noise, no direction. */
+				if ( coreDistance <= CastContactTolerance )
+				{
+					if ( iteration > 0 )
+					{
+						faceEntered(closest.onTarget, target, motion, outward);
+					}
+					else if constexpr ( std::is_same_v< target_t, OrientedBox< precision_t > > )
+					{
+						startedInside = startedInside || nearestFace(target, closest.onCaster, outward) <= static_cast< precision_t >(0);
+					}
+				}
+
 				if ( distance <= CastContactTolerance )
 				{
 					/* Touching at the start but moving away (a character leaving the ground): not a contact. A start
 					 * that already PENETRATES is always reported (startedInside), for the caller to resolve. */
-					if ( iteration == 0 && distance >= 0 && coreDistance > CastDirectionThreshold && Vec3::dotProduct(motion, outward) > CastDirectionThreshold )
+					if ( iteration == 0 && !startedInside && Vec3::dotProduct(motion, outward) > CastDirectionThreshold )
 					{
 						return false;
 					}
-
-					/* Started inside: penetrating, or cores overlapping (a point inside a box or a triangle's plane has a
-					 * core distance of 0, not a negative one). */
-					const bool startedInside = iteration == 0 && (distance < 0 || coreDistance <= CastDirectionThreshold);
 
 					hit = {fraction, closest.onTarget + (outward * targetRadius(target)), outward, startedInside};
 

@@ -30,12 +30,18 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <numbers>
+#include <optional>
+#include <string>
 
 /* Local inclusions. */
 #include "Math/Space3D/Capsule.hpp"
 #include "Math/Space3D/Casts/ShapeCast.hpp"
+#include "Math/Space3D/Contacts/CapsuleTriangle.hpp"
+#include "Math/Space3D/Contacts/SphereTriangle.hpp"
 #include "Math/Space3D/OrientedBox.hpp"
 #include "Math/Space3D/Sphere.hpp"
 #include "Math/Space3D/Triangle.hpp"
@@ -96,6 +102,106 @@ namespace
 
 			uint32_t m_state;
 	};
+
+	/** A box turned at random, far from the origin; nothing when the axes drawn are too close to parallel. */
+	std::optional< OrientedBox< float > >
+	turnedBox (Draw & draw)
+	{
+		const auto first = draw.vector(-1.0F, 1.0F).normalized();
+		const auto across = Vec3::crossProduct(first, draw.vector(-1.0F, 1.0F));
+
+		if ( across.length() < 0.2F )
+		{
+			return std::nullopt;
+		}
+
+		const auto second = across.normalized();
+		const auto center = draw.vector(-200.0F, 200.0F);
+
+		return OrientedBox< float >{center, {first, second, Vec3::crossProduct(first, second)}, draw.vector(0.5F, 6.0F)};
+	}
+
+	struct SlabEntry
+	{
+		Vec3 point;
+		Vec3 normal;
+	};
+
+	/** Where a ray enters a box by the method of the slabs: the one it enters last. Nothing for a miss, or near an edge, where two faces
+	 * are as good. */
+	std::optional< SlabEntry >
+	slabEntered (const OrientedBox< float > & box, const Vec3 & origin, const Vec3 & motion)
+	{
+		constexpr float EdgeMargin{0.05F};
+
+		auto entry = 0.0F;
+		auto leave = 1.0F;
+		size_t face = 0;
+
+		for ( size_t axis = 0; axis < 3; ++axis )
+		{
+			const auto from = Vec3::dotProduct(origin - box.center(), box.axis(axis));
+			const auto along = Vec3::dotProduct(motion, box.axis(axis));
+			const auto one = (-box.halfExtent(axis) - from) / along;
+			const auto two = (box.halfExtent(axis) - from) / along;
+
+			if ( std::min(one, two) > entry )
+			{
+				entry = std::min(one, two);
+				face = axis;
+			}
+
+			leave = std::min(leave, std::max(one, two));
+		}
+
+		if ( entry >= leave )
+		{
+			return std::nullopt;
+		}
+
+		const auto point = origin + (motion * entry);
+
+		for ( size_t axis = 0; axis < 3; ++axis )
+		{
+			if ( axis != face && std::abs(Vec3::dotProduct(point - box.center(), box.axis(axis))) > box.halfExtent(axis) - EdgeMargin )
+			{
+				return std::nullopt;
+			}
+		}
+
+		return SlabEntry{.point = point, .normal = Vec3::dotProduct(motion, box.axis(face)) > 0.0F ? -box.axis(face) : box.axis(face)};
+	}
+
+	struct RayOnBox
+	{
+		OrientedBox< float > box;
+		Vec3 origin;
+		Vec3 motion;
+		SlabEntry entry;
+	};
+
+	/** A ray drawn at random toward a turned box; nothing when it enters by no clear face. */
+	std::optional< RayOnBox >
+	rayOnTurnedBox (Draw & draw)
+	{
+		const auto box = turnedBox(draw);
+
+		if ( !box.has_value() )
+		{
+			return std::nullopt;
+		}
+
+		const auto origin = box->center() + (draw.vector(-1.0F, 1.0F).normalized() * draw.uniform(12.0F, 30.0F));
+		const auto motion = (box->center() + (draw.vector(-1.0F, 1.0F) * 4.0F) - origin) * 1.5F;
+		const auto entry = slabEntered(*box, origin, motion);
+
+		if ( !entry.has_value() )
+		{
+			return std::nullopt;
+		}
+
+		return RayOnBox{.box = *box, .origin = origin, .motion = motion, .entry = *entry};
+	}
 }
 
 TEST(MathSpace3DCasts, rayDownOntoTheGround)
@@ -128,6 +234,98 @@ TEST(MathSpace3DCasts, rayStartingInsideIsReported)
 	ASSERT_TRUE(castRay(Vec3{0.0F, -0.2F, 0.0F}, Vec3{0.0F, -1.0F, 0.0F}, ground(), hit));
 	EXPECT_EQ(hit.fraction(), 0.0F);
 	EXPECT_TRUE(hit.startedInside());
+}
+
+TEST(MathSpace3DCasts, rayAnswersTheNormalOfTheFaceItMeets)
+{
+	/* A point has no radius: at the contact nothing is left between it and the face to read a direction from. Until 2026-12-26 the
+	 * normal was that rounding noise, or the way back along the ray: a tower's wall answered "down". */
+	const auto tower = axisBox({0.0F, -21.55348F, 60.0F}, {6.0F, 50.0F, 6.0F});
+	const Vec3 wall{0.0F, 0.0F, -1.0F};
+	CastHit< float > hit;
+
+	for ( const auto & motion : {Vec3{0.0F, 0.0F, 4.0F}, Vec3{0.0F, -4.0F, 4.0F}, Vec3{0.0F, 4.0F, 4.0F}, Vec3{4.0F, -4.0F, 4.0F}, Vec3{-4.0F, 1.0F, 4.0F}} )
+	{
+		ASSERT_TRUE(castRay(Vec3{0.0F, 15.0F, 53.5F}, motion, tower, hit));
+		EXPECT_NEAR(hit.point()[Z], 54.0F, Tolerance);
+		expectVector(hit.normal(), wall);
+	}
+
+	/* A triangle, by both of its sides. */
+	const Triangle< float > triangle{Vec3{-5.0F, 0.0F, -5.0F}, Vec3{0.0F, 0.0F, 5.0F}, Vec3{5.0F, 0.0F, -5.0F}};
+
+	ASSERT_TRUE(castRay(Vec3{0.3F, 1.7F, 0.1F}, Vec3{1.1F, -3.3F, -0.7F}, triangle, hit));
+	expectVector(hit.normal(), {0.0F, 1.0F, 0.0F});
+	ASSERT_TRUE(castRay(Vec3{0.3F, -1.7F, 0.1F}, Vec3{1.1F, 3.3F, -0.7F}, triangle, hit));
+	expectVector(hit.normal(), {0.0F, -1.0F, 0.0F});
+}
+
+TEST(MathSpace3DCasts, rayAgainstTurnedBoxesAnswersTheFaceOfTheSlabs)
+{
+	constexpr uint32_t Draws{20000};
+
+	Draw draw{20271226U};
+	uint32_t compared = 0;
+
+	for ( uint32_t index = 0; index < Draws; ++index )
+	{
+		const auto ray = rayOnTurnedBox(draw);
+
+		if ( !ray.has_value() )
+		{
+			continue;
+		}
+
+		CastHit< float > hit;
+
+		ASSERT_TRUE(castRay(ray->origin, ray->motion, ray->box, hit)) << "draw " << index;
+		ASSERT_GT(Vec3::dotProduct(hit.normal(), ray->entry.normal), 0.9999F) << "draw " << index;
+		/* On the face's plane: along it, a grazing ray is stopped earlier (the contact tolerance). A ray less than one degree from the
+		 * face, 200 m from the origin, lands 1.2 mm behind it: the precision of the advancement in single precision. */
+		ASSERT_NEAR(Vec3::dotProduct(hit.point() - ray->entry.point, ray->entry.normal), 0.0F, 2.0F * Tolerance) << "draw " << index;
+		++compared;
+	}
+
+	EXPECT_GT(compared, Draws / 4);
+}
+
+TEST(MathSpace3DCasts, rayStartingInsideALargeBoxIsReported)
+{
+	/* Until 2026-12-26, the rounding between the centre of the box and the point hid it: the ray answered a contact at once, its normal at
+	 * random. The point is drawn on its own: built from the centre, its rounding would cancel out. */
+	constexpr uint32_t Draws{5000};
+
+	Draw draw{20271227U};
+
+	for ( uint32_t index = 0; index < Draws; ++index )
+	{
+		const auto center = draw.vector(-100.0F, 100.0F);
+		const auto inside = draw.vector(-100.0F, 100.0F);
+		const auto halfExtents = Vec3{std::abs(inside[X] - center[X]), std::abs(inside[Y] - center[Y]), std::abs(inside[Z] - center[Z])} + draw.vector(0.5F, 5.0F);
+		const auto motion = draw.vector(-1.0F, 1.0F).normalized() * 200.0F;
+
+		CastHit< float > hit;
+
+		ASSERT_TRUE(castRay(inside, motion, axisBox(center, halfExtents), hit)) << "draw " << index;
+		ASSERT_TRUE(hit.startedInside()) << "draw " << index;
+	}
+}
+
+TEST(MathSpace3DCasts, rayTouchingAWallAtItsStart)
+{
+	/* Less than the contact tolerance (0.1 mm) in front of a wall. */
+	const auto wall = axisBox({0.0F, 0.0F, 60.0F}, {6.0F, 50.0F, 6.0F});
+	const Vec3 start{0.0F, 15.0F, 53.99995F};
+	CastHit< float > hit;
+
+	/* Toward it: a contact at once, on that face. */
+	ASSERT_TRUE(castRay(start, Vec3{0.0F, -4.0F, 0.5F}, wall, hit));
+	EXPECT_FALSE(hit.startedInside());
+	EXPECT_EQ(hit.fraction(), 0.0F);
+	expectVector(hit.normal(), {0.0F, 0.0F, -1.0F});
+
+	/* Away from it: nothing. */
+	EXPECT_FALSE(castRay(start, Vec3{0.0F, -4.0F, -0.5F}, wall, hit));
 }
 
 TEST(MathSpace3DCasts, sphereDownOntoTheGround)

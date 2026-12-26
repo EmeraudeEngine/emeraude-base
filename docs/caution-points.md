@@ -2431,3 +2431,15 @@ the way to do it.
 assertions fail before, pass after. The test `Platform.prettyFunctionStaysTheCompilers` fails with the macro under MSVC only.
 Windows (clang-tidy 21.1.6, the same day): the five files it could not read all parse; with the macro given back on the command line,
 none does. The new test passes there, and fails against a copy of the header that holds the macro.
+
+## Math — the normal of a ray against a box was the rounding noise of its last step (2026-12-26, FIXED)
+
+`Math::Space3D::castRay()` moves a point toward the target and read the normal from the gap left at the contact. A point has no radius: that gap
+is noise, or nothing, and the normal was then the way back along the ray. **Symptom**: a ray level with the ground, on the wall of a tower,
+answered "down", an oblique one 45°; the fraction and the point were right. A ray starting INSIDE a box 100 m high answered a contact at its start
+instead of `startedInside()`: the point rebuilt from the box's far centre was a few micrometres away, not 0.
+**Fix**: the face comes from the box's own axes and from the side the motion comes from (source-tree doc 18, § *Rules worth knowing*).
+**Rule**: never derive a direction from a distance the algorithm drives to zero; and test it with a point drawn on its own, not rebuilt from the
+centre of the shape (the rounding then cancels out, and the test passes on the faulty code).
+**Proof** (Linux, GCC 14, Release): three new tests of `test_MathSpace3DCasts.cpp` fail before and pass after, 20 000 rays on turned boxes among
+them. Not yet run: macOS, Windows.
