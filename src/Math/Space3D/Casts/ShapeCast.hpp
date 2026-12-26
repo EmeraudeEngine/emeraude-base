@@ -53,7 +53,12 @@
  * a capsule — the first contact along the motion, its fraction, point and surface normal. What a character controller
  * sweeps its capsule with (collide and slide), and what a ground probe casts.
  *
- * Method: CONSERVATIVE ADVANCEMENT on the exact closest points. The caster is a point (ray, sphere) or a segment
+ * A RAY against a box or a triangle is solved DIRECTLY (rayOnBox(), rayOnTriangle()): the method of the slabs (T. L. Kay, J. T. Kajiya,
+ * "Ray Tracing Complex Scenes", SIGGRAPH 1986), the plane of the triangle then its edges. A point has no radius: the closer it comes to
+ * a flat surface, the more the direction between them is rounding, and the advancement below took a ray that met it for one that left
+ * (until 2026-12-26: base docs/caution-points.md).
+ *
+ * Every other cast: CONSERVATIVE ADVANCEMENT on the exact closest points. The caster is a point (ray, sphere) or a segment
  * (capsule) with a radius; at each step the exact distance d between the caster and the target is computed, with the
  * unit direction n from the caster towards the target; the caster then advances by d / (motion · n). For a translating
  * convex shape this never overshoots — the target lies beyond the separating plane of normal n — and converges on the
@@ -329,115 +334,244 @@ namespace EmEn::Base::Math::Space3D
 			return capsule.radius();
 		}
 
+		/** @brief A ray (a point) this near to a surface touches it, metres: the tolerance of the casts. */
+		template< typename precision_t >
+		constexpr auto RayContactTolerance = static_cast< precision_t >(1.0e-4);
+
 		/**
-		 * @brief The face of the box a point at its surface, or inside, is the nearest to.
-		 * @param box A reference to the box.
-		 * @param point A reference to the point.
-		 * @param normal A reference to the normal of that face.
-		 * @return precision_t How far the point stands out of the face's plane: negative inside the box. Read along the box's own axes:
-		 * the rounding of its centre does not count.
+		 * @brief Returns whether a ray reaches a face within its motion.
+		 * @note A ray that ends just before the face touches it: its fraction is brought back to 1.
+		 * @param fraction A reference to the fraction of the motion at which it crosses the plane of the face.
+		 * @param speed How much nearer to that plane the whole motion comes, metres.
+		 * @return bool
 		 */
 		template< typename precision_t >
 		[[nodiscard]]
 		constexpr
-		precision_t
-		nearestFace (const OrientedBox< precision_t > & box, const Vector< 3, precision_t > & point, Vector< 3, precision_t > & normal) noexcept
+		bool
+		isReached (precision_t & fraction, precision_t speed) noexcept
 		{
-			using Vec3 = Vector< 3, precision_t >;
+			constexpr auto One = static_cast< precision_t >(1);
 
-			const Vec3 fromCenter = point - box.center();
-			precision_t nearest = std::numeric_limits< precision_t >::lowest();
-
-			for ( size_t index = 0; index < 3; ++index )
+			if ( fraction <= One )
 			{
-				const precision_t local = Vec3::dotProduct(fromCenter, box.axis(index));
-				const precision_t out = std::abs(local) - box.halfExtent(index);
-
-				if ( out > nearest )
-				{
-					nearest = out;
-					normal = local < static_cast< precision_t >(0) ? -box.axis(index) : box.axis(index);
-				}
+				return true;
 			}
 
-			return nearest;
+			if ( !((fraction - One) * speed <= RayContactTolerance< precision_t >) )
+			{
+				return false;
+			}
+
+			fraction = One;
+
+			return true;
 		}
 
 		/**
-		 * @brief The normal of the box's face a point enters by.
-		 * @param point A reference to the point, on the box.
-		 * @param box A reference to the box.
+		 * @brief A ray against an oriented box, by the method of the slabs.
+		 * @note Everything is read along the box's own axes, from its centre: the distance to the world's origin costs nothing but the
+		 * rounding of the point itself.
+		 * @note A value that is not finite meets nothing: every condition is written so that a NaN refuses.
+		 * @param origin A reference to the origin of the ray.
 		 * @param motion A reference to its motion.
-		 * @param normal A reference to the normal; untouched when the motion enters by no face.
+		 * @param box A reference to the box.
+		 * @param hit A reference to the hit written on a contact.
+		 * @return bool True on a contact within the motion.
 		 */
 		template< typename precision_t >
-		constexpr
-		void
-		faceEntered (const Vector< 3, precision_t > & point, const OrientedBox< precision_t > & box, const Vector< 3, precision_t > & motion, Vector< 3, precision_t > & normal) noexcept
+		[[nodiscard]]
+		bool
+		rayOnBox (const Vector< 3, precision_t > & origin, const Vector< 3, precision_t > & motion, const OrientedBox< precision_t > & box, CastHit< precision_t > & hit) noexcept
 		{
 			using Vec3 = Vector< 3, precision_t >;
 
-			const Vec3 fromCenter = point - box.center();
+			constexpr auto Zero = static_cast< precision_t >(0);
+			constexpr auto One = static_cast< precision_t >(1);
+			constexpr auto Tolerance = RayContactTolerance< precision_t >;
+
+			const Vec3 fromCenter = origin - box.center();
+
+			/* Where the ray starts: the face it is the nearest to, or the farthest out of. */
+			Vec3 nearestNormal;
 			precision_t nearest = std::numeric_limits< precision_t >::lowest();
+			bool inside = true;
+			bool touching = true;
+
+			/* What it crosses: the face it enters last, the one it leaves first. The entry is on the face itself, the way out the tolerance
+			 * behind: a ray along a face, or through the edge two boxes share, is not lost to the rounding. */
+			Vec3 entryNormal;
+			precision_t entry = std::numeric_limits< precision_t >::lowest();
+			precision_t entrySpeed = Zero;
+			precision_t leave = std::numeric_limits< precision_t >::max();
 
 			for ( size_t index = 0; index < 3; ++index )
 			{
-				const precision_t along = Vec3::dotProduct(motion, box.axis(index));
+				const Vec3 & axis = box.axis(index);
+				const precision_t halfExtent = box.halfExtent(index);
+				const precision_t local = Vec3::dotProduct(fromCenter, axis);
+				const precision_t along = Vec3::dotProduct(motion, axis);
+				const precision_t out = std::abs(local) - halfExtent;
 
-				if ( along == static_cast< precision_t >(0) )
-				{
-					continue;
-				}
-
-				/* The side that faces the motion, and how far the point stands out of its plane: 0 on it, negative behind. */
-				const Vec3 side = along > static_cast< precision_t >(0) ? -box.axis(index) : box.axis(index);
-				const precision_t out = Vec3::dotProduct(fromCenter, side) - box.halfExtent(index);
+				inside = inside && out <= Zero;
+				touching = touching && out <= Tolerance;
 
 				if ( out > nearest )
 				{
 					nearest = out;
-					normal = side;
+					nearestNormal = local < Zero ? -axis : axis;
 				}
+
+				if ( along == Zero )
+				{
+					/* Between the two faces for ever, or never. */
+					if ( !(out <= Tolerance) )
+					{
+						return false;
+					}
+
+					continue;
+				}
+
+				const precision_t side = along > Zero ? One : -One;
+
+				if ( const precision_t in = ((-side * halfExtent) - local) / along; in > entry )
+				{
+					entry = in;
+					entrySpeed = std::abs(along);
+					entryNormal = axis * -side;
+				}
+
+				leave = std::min(leave, ((side * (halfExtent + Tolerance)) - local) / along);
 			}
+
+			if ( touching )
+			{
+				/* Touching at the start but moving away: not a contact, unless it starts inside, always reported. */
+				if ( !inside && Vec3::dotProduct(motion, nearestNormal) > Zero )
+				{
+					return false;
+				}
+
+				hit = {Zero, origin, nearestNormal, inside};
+
+				return true;
+			}
+
+			/* Never 0: a ray that touches at its start was answered above (an infinite motion gives 0). */
+			if ( !(entry > Zero && entry <= leave) || !isReached(entry, entrySpeed) )
+			{
+				return false;
+			}
+
+			hit = {entry, origin + (motion * entry), entryNormal, false};
+
+			return true;
 		}
 
-		/** @brief The normal of a triangle, on the side a point comes from; untouched along its plane. */
+		/**
+		 * @brief Returns whether a point of a triangle's plane is on it, or within the contact tolerance of it.
+		 * @note Two triangles that share an edge leave no gap between them.
+		 * @param point A reference to the point.
+		 * @param triangle A reference to the triangle; both near the origin of their frame, for the tolerance to mean something in single
+		 * precision.
+		 * @param normal A reference to the unit normal of the triangle.
+		 * @return bool
+		 */
 		template< typename precision_t >
-		constexpr
-		void
-		faceEntered (const Vector< 3, precision_t > & /*point*/, const Triangle< precision_t > & triangle, const Vector< 3, precision_t > & motion, Vector< 3, precision_t > & normal) noexcept
+		[[nodiscard]]
+		bool
+		isOnTriangle (const Vector< 3, precision_t > & point, const Triangle< precision_t > & triangle, const Vector< 3, precision_t > & normal) noexcept
 		{
 			using Vec3 = Vector< 3, precision_t >;
 
-			Vec3 face;
+			constexpr auto Zero = static_cast< precision_t >(0);
+			constexpr auto Tolerance = RayContactTolerance< precision_t >;
 
-			if ( !TriangleDetail::unitNormal(triangle, face) )
+			/* Its signed distance to an edge, times the edge's length. */
+			const auto isInside = [&point, &normal] (const Vec3 & from, const Vec3 & to) {
+				return Vec3::dotProduct(Vec3::crossProduct(to - from, point - from), normal) >= Zero;
+			};
+
+			if ( isInside(triangle.pointA(), triangle.pointB()) && isInside(triangle.pointB(), triangle.pointC()) && isInside(triangle.pointC(), triangle.pointA()) )
 			{
-				return;
+				return true;
 			}
 
-			if ( const precision_t along = Vec3::dotProduct(motion, face); along != static_cast< precision_t >(0) )
+			TriangleDetail::Region region{};
+
+			const Vec3 closest = TriangleDetail::closestPointOnTriangle(point, triangle, region);
+
+			return (point - closest).lengthSquared() <= Tolerance * Tolerance;
+		}
+
+		/**
+		 * @brief A ray against a triangle, met by both of its sides: its plane, then its edges.
+		 * @note Seen edge-on, a triangle has no thickness: a ray in its plane meets nothing, unless it starts on it.
+		 * @note A value that is not finite meets nothing: every condition is written so that a NaN refuses.
+		 * @param origin A reference to the origin of the ray.
+		 * @param motion A reference to its motion.
+		 * @param triangle A reference to the triangle; a degenerate one is never met.
+		 * @param hit A reference to the hit written on a contact.
+		 * @return bool True on a contact within the motion.
+		 */
+		template< typename precision_t >
+		[[nodiscard]]
+		bool
+		rayOnTriangle (const Vector< 3, precision_t > & origin, const Vector< 3, precision_t > & motion, const Triangle< precision_t > & triangle, CastHit< precision_t > & hit) noexcept
+		{
+			using Vec3 = Vector< 3, precision_t >;
+
+			constexpr auto Zero = static_cast< precision_t >(0);
+			constexpr auto Tolerance = RayContactTolerance< precision_t >;
+
+			Vec3 normal;
+
+			if ( !TriangleDetail::unitNormal(triangle, normal) )
 			{
-				normal = along > static_cast< precision_t >(0) ? -face : face;
+				return false;
 			}
-		}
 
-		/** @brief A sphere has no face: untouched. */
-		template< typename precision_t >
-		constexpr
-		void
-		faceEntered (const Vector< 3, precision_t > & /*point*/, const Sphere< precision_t > & /*sphere*/, const Vector< 3, precision_t > & /*motion*/, Vector< 3, precision_t > & /*normal*/) noexcept
-		{
+			/* From the first corner: the distance to the world's origin costs nothing. */
+			const Vec3 fromCorner = origin - triangle.pointA();
+			const Triangle< precision_t > local{Vec3{}, triangle.pointB() - triangle.pointA(), triangle.pointC() - triangle.pointA()};
+			const precision_t height = Vec3::dotProduct(fromCorner, normal);
+			const precision_t along = Vec3::dotProduct(motion, normal);
 
-		}
+			if ( std::abs(height) <= Tolerance && isOnTriangle(fromCorner - (normal * height), local, normal) )
+			{
+				const bool onPlane = height == Zero;
 
-		/** @brief A capsule has no face: untouched. */
-		template< typename precision_t >
-		constexpr
-		void
-		faceEntered (const Vector< 3, precision_t > & /*point*/, const Capsule< precision_t > & /*capsule*/, const Vector< 3, precision_t > & /*motion*/, Vector< 3, precision_t > & /*normal*/) noexcept
-		{
+				/* Touching at the start but moving away: not a contact, unless it starts on the very plane, always reported. */
+				if ( !onPlane && along * height > Zero )
+				{
+					return false;
+				}
 
+				/* The side it comes from; the one it stands on for a ray along the plane. */
+				const bool fromBehind = along == Zero ? height < Zero : along > Zero;
+
+				hit = {Zero, origin, fromBehind ? -normal : normal, onPlane};
+
+				return true;
+			}
+
+			if ( along == Zero )
+			{
+				return false;
+			}
+
+			precision_t fraction = -height / along;
+
+			/* Never 0: a ray that starts on it was answered above (an infinite motion gives 0). */
+			if ( !(fraction > Zero) || !isReached(fraction, std::abs(along)) || !isOnTriangle(fromCorner + (motion * fraction), local, normal) )
+			{
+				return false;
+			}
+
+			hit = {fraction, origin + (motion * fraction), along > Zero ? -normal : normal, false};
+
+			return true;
 		}
 
 		/**
@@ -488,31 +622,18 @@ namespace EmEn::Base::Math::Space3D
 					outward = motionLength > CastDirectionThreshold ? motion * (static_cast< precision_t >(-1) / motionLength) : Vec3{0, 1, 0};
 				}
 
-				/* Started inside: penetrating, or cores overlapping (a point inside a box or a triangle's plane has a
-				 * core distance of 0, not a negative one). */
-				auto startedInside = iteration == 0 && (distance < 0 || coreDistance <= CastDirectionThreshold);
-
-				/* A point on a face, or inside a box (a ray): what is left between them is rounding noise, no direction. */
-				if ( coreDistance <= CastContactTolerance )
-				{
-					if ( iteration > 0 )
-					{
-						faceEntered(closest.onTarget, target, motion, outward);
-					}
-					else if constexpr ( std::is_same_v< target_t, OrientedBox< precision_t > > )
-					{
-						startedInside = startedInside || nearestFace(target, closest.onCaster, outward) <= static_cast< precision_t >(0);
-					}
-				}
-
 				if ( distance <= CastContactTolerance )
 				{
 					/* Touching at the start but moving away (a character leaving the ground): not a contact. A start
 					 * that already PENETRATES is always reported (startedInside), for the caller to resolve. */
-					if ( iteration == 0 && !startedInside && Vec3::dotProduct(motion, outward) > CastDirectionThreshold )
+					if ( iteration == 0 && distance >= 0 && coreDistance > CastDirectionThreshold && Vec3::dotProduct(motion, outward) > CastDirectionThreshold )
 					{
 						return false;
 					}
+
+					/* Started inside: penetrating, or cores overlapping (a point inside a box or a triangle's plane has a
+					 * core distance of 0, not a negative one). */
+					const bool startedInside = iteration == 0 && (distance < 0 || coreDistance <= CastDirectionThreshold);
 
 					hit = {fraction, closest.onTarget + (outward * targetRadius(target)), outward, startedInside};
 
@@ -768,6 +889,8 @@ namespace EmEn::Base::Math::Space3D
 	/**
 	 * @brief Casts a ray (a moving point) along a motion against a target.
 	 * @note The fraction is relative to the motion: the ray covers origin → origin + motion.
+	 * @note Direct against a box or a triangle, whatever the angle and the distance to the world's origin; by advancement against a sphere or
+	 * a capsule, whose radius keeps the direction of the last step.
 	 * @tparam target_t An OrientedBox, a Triangle, a Sphere or a Capsule.
 	 * @param origin A reference to the ray origin.
 	 * @param motion A reference to the motion (direction × length).
@@ -780,7 +903,18 @@ namespace EmEn::Base::Math::Space3D
 	bool
 	castRay (const Vector< 3, precision_t > & origin, const Vector< 3, precision_t > & motion, const target_t & target, CastHit< precision_t > & hit) noexcept requires (std::is_floating_point_v< precision_t >)
 	{
-		return ShapeCastDetail::castCore(origin, origin, static_cast< precision_t >(0), motion, target, hit);
+		if constexpr ( std::is_same_v< target_t, OrientedBox< precision_t > > )
+		{
+			return ShapeCastDetail::rayOnBox(origin, motion, target, hit);
+		}
+		else if constexpr ( std::is_same_v< target_t, Triangle< precision_t > > )
+		{
+			return ShapeCastDetail::rayOnTriangle(origin, motion, target, hit);
+		}
+		else
+		{
+			return ShapeCastDetail::castCore(origin, origin, static_cast< precision_t >(0), motion, target, hit);
+		}
 	}
 
 	/**

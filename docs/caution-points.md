@@ -2438,8 +2438,40 @@ none does. The new test passes there, and fails against a copy of the header tha
 is noise, or nothing, and the normal was then the way back along the ray. **Symptom**: a ray level with the ground, on the wall of a tower,
 answered "down", an oblique one 45°; the fraction and the point were right. A ray starting INSIDE a box 100 m high answered a contact at its start
 instead of `startedInside()`: the point rebuilt from the box's far centre was a few micrometres away, not 0.
-**Fix**: the face comes from the box's own axes and from the side the motion comes from (source-tree doc 18, § *Rules worth knowing*).
+**Fix**: the face comes from the box's own axes and from the side the motion comes from. The same day, the advancement itself was dropped for a
+ray against a box or a triangle (next section): the direct computation gives the face it enters by.
 **Rule**: never derive a direction from a distance the algorithm drives to zero; and test it with a point drawn on its own, not rebuilt from the
 centre of the shape (the rounding then cancels out, and the test passes on the faulty code).
 **Proof** (Linux, GCC 14, Release): three new tests of `test_MathSpace3DCasts.cpp` fail before and pass after, 20 000 rays on turned boxes among
-them. Not yet run: macOS, Windows.
+them.
+
+## Math — a ray went through a box or a triangle it met, the more so far from the origin (2026-12-26, FIXED)
+
+`Math::Space3D::castRay()` advanced step by step along the direction between the point and the target. A few tenths of a millimetre from a flat
+surface that direction is the rounding of two positions subtracted: at a grazing angle it may point away from the motion, and the cast concluded
+"moving away: no contact". **Symptom**: a grazing ray goes through; older than 2026-12-26 (the same count before and after the correction above).
+Rays of 32 m, missed before the fix, the shapes turned any way:
+
+| Distance to the origin | Triangle: more than 5° from it / 1 to 5° / less than 1° | Box: the same |
+|---|---|---|
+| 10 m | 0.07 % / 1.1 % / 26 % | 0 / 0.001 % / 0.3 % |
+| 300 m | 1.2 % / 30 % / 77 % | 0.03 % / 2.6 % / 15 % |
+| 1000 m | 13 % / 64 % / 90 % | 1.0 % / 11 % / 26 % |
+| 3000 m | 52 % / 86 % / 96 % | 28 % / 41 % / 53 % |
+
+A box that stands upright (turned around the vertical only, a building's wall) lost fewer: 0.15 % / 3.7 % / 14 % at 1000 m, 1.8 % / 11 % / 23 % at
+3000 m; one aligned with the axes, 3 rays of a million and a half.
+
+The engine had met it on 2026-11-22 (a ray through a road) and had put it down to the cap of 64 steps, which no ray reached here.
+**Fix**: `rayOnBox()` (the slabs) and `rayOnTriangle()` (the plane, then the edges), without iteration, from the shape's own centre or corner
+(source-tree doc 18). None missed of 400 000 rays a distance but one that lay ON the plane (0.02 mm of descent over 32 m), none met beside; about four
+times faster. A sphere or a capsule, cast or target, keeps the advancement: its radius keeps the direction (0 missed of 245 000 rays; a sphere of
+2 cm at 3000 m still misses 4.8 % under 1°, one of 35 cm 0.01 %).
+**Rule**: an iteration that divides by the distance it drives to zero needs a radius, or a closed form.
+
+⚠️ **Why the tests of the first correction passed on Linux and failed on macOS and Windows**: `draw.vector(…) * draw.uniform(…)` in one expression.
+The operands of an operator are evaluated in the order the compiler chooses, GCC the other way round from clang and MSVC: the "same draws on every
+platform" were not. **Rule**: a seeded test draws ONCE per expression, or inside braces (evaluated left to right).
+**Proof** (Linux, GCC 14, Release): the test that failed on the two others fails there too once the order is fixed, and passes after; four new tests, each
+seen failing before. In an engine that casts its rays through this function, 20 000 rays at an upright wall: 312 went through it 1000 m from the
+origin and 665 at 3100 m, none after. Not yet run: macOS, Windows.

@@ -29,13 +29,16 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <limits>
 #include <numbers>
 #include <optional>
 #include <string>
+#include <vector>
 
 /* Local inclusions. */
 #include "Math/Space3D/Capsule.hpp"
@@ -69,6 +72,22 @@ namespace
 		return axisBox({0.0F, -0.5F, 0.0F}, {10.0F, 0.5F, 10.0F});
 	}
 
+	/** A triangle of the same plane, around the origin. */
+	Triangle< float >
+	floorTriangle ()
+	{
+		return {Vec3{-5.0F, 0.0F, -5.0F}, Vec3{0.0F, 0.0F, 5.0F}, Vec3{5.0F, 0.0F, -5.0F}};
+	}
+
+	/** Whether a ray meets the ground, or the triangle of its plane. */
+	bool
+	meetsAnything (const Vec3 & origin, const Vec3 & motion)
+	{
+		CastHit< float > hit;
+
+		return castRay(origin, motion, ground(), hit) || castRay(origin, motion, floorTriangle(), hit);
+	}
+
 	void
 	expectVector (const Vec3 & actual, const Vec3 & expected, float tolerance = Tolerance)
 	{
@@ -77,7 +96,9 @@ namespace
 		EXPECT_NEAR(actual[Z], expected[Z], tolerance);
 	}
 
-	/** A 32-bit LCG (Numerical Recipes constants): the same draws on every platform. */
+	/** A 32-bit LCG (Numerical Recipes constants): the same draws on every platform, as long as an expression draws ONCE. The operands of
+	 * an operator are evaluated in the order the compiler chooses: until 2026-12-26, GCC drew other rays than clang and MSVC, and only
+	 * these two met the one that failed. */
 	class Draw final
 	{
 		public:
@@ -191,7 +212,8 @@ namespace
 			return std::nullopt;
 		}
 
-		const auto origin = box->center() + (draw.vector(-1.0F, 1.0F).normalized() * draw.uniform(12.0F, 30.0F));
+		const auto away = draw.vector(-1.0F, 1.0F).normalized();
+		const auto origin = box->center() + (away * draw.uniform(12.0F, 30.0F));
 		const auto motion = (box->center() + (draw.vector(-1.0F, 1.0F) * 4.0F) - origin) * 1.5F;
 		const auto entry = slabEntered(*box, origin, motion);
 
@@ -201,6 +223,143 @@ namespace
 		}
 
 		return RayOnBox{.box = *box, .origin = origin, .motion = motion, .entry = *entry};
+	}
+
+	using Exact = Vector< 3, double >;
+
+	Exact
+	exact (const Vec3 & vector)
+	{
+		return {static_cast< double >(vector[X]), static_cast< double >(vector[Y]), static_cast< double >(vector[Z])};
+	}
+
+	/** A triangle far from the origin, and a ray of 32 m toward its plane, most of them at a few degrees from it. */
+	struct FarRay
+	{
+		Triangle< float > triangle;
+		Vec3 origin;
+		Vec3 motion;
+	};
+
+	FarRay
+	farRay (Draw & draw, float away)
+	{
+		const auto first = draw.vector(-1.0F, 1.0F).normalized();
+		const auto normal = Vec3::crossProduct(first, draw.vector(-1.0F, 1.0F)).normalized();
+		const auto second = Vec3::crossProduct(normal, first);
+		const auto center = draw.vector(-1.0F, 1.0F).normalized() * away;
+		const auto width = draw.uniform(1.0F, 10.0F);
+		const auto depth = draw.uniform(1.0F, 10.0F);
+		const auto across = first * draw.uniform(-1.0F, 1.0F);
+		const auto along = second * draw.uniform(-1.0F, 1.0F);
+		const auto direction = (across + along + (normal * draw.uniform(-0.1F, 0.1F))).normalized();
+		const auto aimAcross = first * (width * draw.uniform(-1.2F, 1.2F));
+		const auto aim = center + aimAcross + (second * (depth * draw.uniform(-1.2F, 1.2F)));
+
+		return {
+			.triangle = Triangle< float >{center - (first * width) - (second * depth), center + (first * width) - (second * depth), center + (second * depth)},
+			.origin = aim - (direction * draw.uniform(1.0F, 31.0F)),
+			.motion = direction * 32.0F
+		};
+	}
+
+	/** What a ray and a triangle do, computed in double precision from the same floats. */
+	struct FarTruth
+	{
+		Exact point;
+		Exact normal;
+		/** How far the point of the plane stands from the nearest edge: positive inside. */
+		double inside{0.0};
+		double fraction{0.0};
+		/** How much nearer to the plane the whole motion comes, metres. */
+		double descent{0.0};
+
+		/** Whether single precision, and a contact tolerance of 0.1 mm, may answer otherwise: near an edge, near an end of the ray, or
+		 * lying on the plane over metres (less than 0.02 degree). */
+		[[nodiscard]]
+		bool
+		isUnclear () const noexcept
+		{
+			constexpr double Margin{0.01};
+			constexpr double EndMargin{0.001};
+
+			return std::abs(inside) < Margin || descent < Margin || std::abs(fraction) < EndMargin || std::abs(fraction - 1.0) < EndMargin;
+		}
+
+		[[nodiscard]]
+		bool
+		isMet () const noexcept
+		{
+			return inside > 0.0 && fraction > 0.0 && fraction < 1.0;
+		}
+	};
+
+	FarTruth
+	truthOf (const FarRay & ray)
+	{
+		const std::array< Exact, 3 > corners{exact(ray.triangle.pointA()), exact(ray.triangle.pointB()), exact(ray.triangle.pointC())};
+		const auto origin = exact(ray.origin);
+		const auto motion = exact(ray.motion);
+		const auto normal = Exact::crossProduct(corners[1] - corners[0], corners[2] - corners[0]).normalized();
+		const auto along = Exact::dotProduct(motion, normal);
+
+		FarTruth truth;
+		truth.fraction = Exact::dotProduct(corners[0] - origin, normal) / along;
+		truth.descent = std::abs(along);
+		truth.point = origin + (motion * truth.fraction);
+		truth.normal = along > 0.0 ? -normal : normal;
+
+		const auto edgeSide = [&] (const Exact & from, const Exact & to) {
+			return Exact::dotProduct(Exact::crossProduct((to - from).normalized(), truth.point - from), normal);
+		};
+
+		truth.inside = std::min({edgeSide(corners[0], corners[1]), edgeSide(corners[1], corners[2]), edgeSide(corners[2], corners[0])});
+
+		return truth;
+	}
+
+	/** How many rays are cast at each distance. */
+	constexpr uint32_t FarDraws{20000};
+
+	/** Casts rays at this distance from the origin; a line for each one that answers wrong. */
+	std::vector< std::string >
+	wrongAnswersAt (float away, uint32_t & met)
+	{
+		/* Eight steps of a float at that distance, and never less than the width of a hair. */
+		const auto precision = std::max(1.0e-4, static_cast< double >(away) * 8.0 * static_cast< double >(std::numeric_limits< float >::epsilon()));
+
+		std::vector< std::string > wrong;
+		Draw draw{20271228U};
+
+		for ( uint32_t index = 0; index < FarDraws; ++index )
+		{
+			const auto ray = farRay(draw, away);
+			const auto truth = truthOf(ray);
+			if ( truth.isUnclear() )
+			{
+				continue;
+			}
+
+			CastHit< float > hit;
+
+			if ( castRay(ray.origin, ray.motion, ray.triangle, hit) != truth.isMet() )
+			{
+				wrong.push_back((truth.isMet() ? "missed, draw " : "met beside it, draw ") + std::to_string(index));
+			}
+			else if ( truth.isMet() )
+			{
+				++met;
+
+				const auto off = std::abs(Exact::dotProduct(exact(hit.point()) - truth.point, truth.normal));
+
+				if ( off > precision || Exact::dotProduct(exact(hit.normal()), truth.normal) < 0.9999 )
+				{
+					wrong.push_back("off by " + std::to_string(off) + " m, draw " + std::to_string(index));
+				}
+			}
+		}
+
+		return wrong;
 	}
 }
 
@@ -280,13 +439,108 @@ TEST(MathSpace3DCasts, rayAgainstTurnedBoxesAnswersTheFaceOfTheSlabs)
 
 		ASSERT_TRUE(castRay(ray->origin, ray->motion, ray->box, hit)) << "draw " << index;
 		ASSERT_GT(Vec3::dotProduct(hit.normal(), ray->entry.normal), 0.9999F) << "draw " << index;
-		/* On the face's plane: along it, a grazing ray is stopped earlier (the contact tolerance). A ray less than one degree from the
-		 * face, 200 m from the origin, lands 1.2 mm behind it: the precision of the advancement in single precision. */
-		ASSERT_NEAR(Vec3::dotProduct(hit.point() - ray->entry.point, ray->entry.normal), 0.0F, 2.0F * Tolerance) << "draw " << index;
+		/* On the face's plane, to the rounding of a point 300 m from the origin. */
+		ASSERT_NEAR(Vec3::dotProduct(hit.point() - ray->entry.point, ray->entry.normal), 0.0F, 0.1F * Tolerance) << "draw " << index;
 		++compared;
 	}
 
 	EXPECT_GT(compared, Draws / 4);
+}
+
+TEST(MathSpace3DCasts, rayFarFromTheOriginMeetsTheTriangle)
+{
+	/* Until 2026-12-26 a ray advanced step by step, along the direction between the point and the surface: near it, that direction was
+	 * rounding, and the ray was told it left. At less than five degrees, one ray of three went through a triangle 300 m from the origin. */
+	for ( const auto away : {1.0F, 100.0F, 1000.0F, 3000.0F} )
+	{
+		uint32_t met = 0;
+		const auto wrong = wrongAnswersAt(away, met);
+
+		EXPECT_TRUE(wrong.empty()) << wrong.size() << " wrong answers, " << away << " m from the origin; the first one: " << wrong.front();
+		EXPECT_GT(met, FarDraws / 5);
+	}
+}
+
+TEST(MathSpace3DCasts, rayThroughASharedEdgeIsNotLost)
+{
+	/* Two triangles of a square, far from the origin, and rays aimed at their diagonal. */
+	constexpr uint32_t Draws{20000};
+
+	Draw draw{20271229U};
+	uint32_t lost = 0;
+
+	for ( uint32_t index = 0; index < Draws; ++index )
+	{
+		const auto first = draw.vector(-1.0F, 1.0F).normalized();
+		const auto normal = Vec3::crossProduct(first, draw.vector(-1.0F, 1.0F)).normalized();
+		const auto second = Vec3::crossProduct(normal, first);
+		const auto corner = draw.vector(-1000.0F, 1000.0F);
+		const auto opposite = corner + ((first + second) * 2.0F);
+		const Triangle< float > left{corner, corner + (first * 2.0F), opposite};
+		const Triangle< float > right{corner, opposite, corner + (second * 2.0F)};
+		const auto aim = corner + ((opposite - corner) * draw.uniform(0.05F, 0.95F));
+		const auto slope = first * draw.uniform(-1.0F, 1.0F);
+		const auto direction = (slope - (normal * draw.uniform(0.05F, 1.0F))).normalized();
+		const auto origin = aim - (direction * 16.0F);
+
+		CastHit< float > hit;
+
+		if ( !castRay(origin, direction * 32.0F, left, hit) && !castRay(origin, direction * 32.0F, right, hit) )
+		{
+			++lost;
+		}
+	}
+
+	EXPECT_EQ(lost, 0U);
+}
+
+TEST(MathSpace3DCasts, rayEndingOrStartingOnASurface)
+{
+	/* Less than the contact tolerance (0.1 mm) before the surface, the ray touches it; more, it falls short. */
+	const auto floor = floorTriangle();
+	const Vec3 down{0.0F, -1.0F, 0.0F};
+	CastHit< float > hit;
+
+	ASSERT_TRUE(castRay(Vec3{0.0F, 1.00005F, 0.0F}, down, floor, hit));
+	EXPECT_EQ(hit.fraction(), 1.0F);
+	EXPECT_FALSE(castRay(Vec3{0.0F, 1.0005F, 0.0F}, down, floor, hit));
+	ASSERT_TRUE(castRay(Vec3{0.0F, 1.00005F, 0.0F}, down, ground(), hit));
+	EXPECT_EQ(hit.fraction(), 1.0F);
+	EXPECT_FALSE(castRay(Vec3{0.0F, 1.0005F, 0.0F}, down, ground(), hit));
+
+	/* From just above it: a contact at once toward it or along it, none away from it. */
+	ASSERT_TRUE(castRay(Vec3{0.0F, 0.00005F, 0.0F}, down, floor, hit));
+	EXPECT_EQ(hit.fraction(), 0.0F);
+	EXPECT_FALSE(hit.startedInside());
+	expectVector(hit.normal(), {0.0F, 1.0F, 0.0F});
+	ASSERT_TRUE(castRay(Vec3{0.0F, 0.00005F, 0.0F}, Vec3{1.0F, 0.0F, 0.0F}, floor, hit));
+	expectVector(hit.normal(), {0.0F, 1.0F, 0.0F});
+	EXPECT_FALSE(castRay(Vec3{0.0F, 0.00005F, 0.0F}, Vec3{0.0F, 1.0F, 0.0F}, floor, hit));
+
+	/* From its very plane: reported, whatever the motion. Edge-on, from outside: a triangle has no thickness. */
+	ASSERT_TRUE(castRay(Vec3{0.0F, 0.0F, 0.0F}, Vec3{0.0F, 1.0F, 0.0F}, floor, hit));
+	EXPECT_TRUE(hit.startedInside());
+	EXPECT_FALSE(castRay(Vec3{-20.0F, 0.0F, 0.0F}, Vec3{40.0F, 0.0F, 0.0F}, floor, hit));
+}
+
+TEST(MathSpace3DCasts, rayOfValuesThatAreNotFiniteMeetsNothing)
+{
+	constexpr auto NotANumber = std::numeric_limits< float >::quiet_NaN();
+	constexpr auto Infinite = std::numeric_limits< float >::infinity();
+
+	const Vec3 above{0.0F, 5.0F, 0.0F};
+	const Vec3 down{0.0F, -10.0F, 0.0F};
+
+	ASSERT_TRUE(meetsAnything(above, down));
+
+	for ( const auto value : {NotANumber, Infinite, -Infinite} )
+	{
+		for ( const auto & bad : {Vec3{value, 0.0F, 0.0F}, Vec3{0.0F, value, 0.0F}, Vec3{0.0F, 0.0F, value}} )
+		{
+			EXPECT_FALSE(meetsAnything(above + bad, down)) << bad;
+			EXPECT_FALSE(meetsAnything(above, down + bad)) << bad;
+		}
+	}
 }
 
 TEST(MathSpace3DCasts, rayStartingInsideALargeBoxIsReported)
@@ -447,7 +701,8 @@ TEST(MathSpace3DCasts, randomSphereCastsAreConservativeAndExactAgainstBoxes)
 			Vec3{1.0F, 0.0F, 0.0F}, Vec3{0.0F, 1.0F, 0.0F}, Vec3{0.0F, 0.0F, 1.0F}
 		}, Vec3{draw.uniform(0.2F, 1.0F), draw.uniform(0.2F, 1.0F), draw.uniform(0.2F, 1.0F)}};
 		const Sphere< float > sphere{draw.uniform(0.1F, 0.5F), draw.vector(-4.0F, 4.0F)};
-		const Vec3 motion = (box.center() - sphere.position()) * draw.uniform(0.5F, 2.0F) + draw.vector(-1.0F, 1.0F);
+		const Vec3 toward = (box.center() - sphere.position()) * draw.uniform(0.5F, 2.0F);
+		const Vec3 motion = toward + draw.vector(-1.0F, 1.0F);
 
 		const auto gapAt = [&] (float fraction) {
 			const Vec3 center = sphere.position() + (motion * fraction);
@@ -510,7 +765,8 @@ TEST(MathSpace3DCasts, randomCapsuleCastsAreConservativeAndExactAgainstTriangles
 		const Vec3 end = start + (draw.vector(-1.0F, 1.0F) * 0.7F);
 		const Capsule< float > capsule{start, end, draw.uniform(0.1F, 0.5F)};
 		const Vec3 aim = (triangle.pointA() + triangle.pointB() + triangle.pointC()) * (1.0F / 3.0F);
-		const Vec3 motion = (aim - ((start + end) * 0.5F)) * draw.uniform(0.5F, 2.0F) + draw.vector(-0.5F, 0.5F);
+		const Vec3 toward = (aim - ((start + end) * 0.5F)) * draw.uniform(0.5F, 2.0F);
+		const Vec3 motion = toward + draw.vector(-0.5F, 0.5F);
 
 		const auto gapAt = [&] (float fraction) {
 			const Vec3 offset = motion * fraction;
