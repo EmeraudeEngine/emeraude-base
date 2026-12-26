@@ -206,15 +206,15 @@ TEST(PixelFactoryEmissionRamp, refusesStopsThatAreNoRamp)
 		std::vector< Stop >(EmissionRamp::MaximumStopCount + 1, dark),
 		{bright, dark},
 		{dark, dark},
-		{{-0.1F, PureRed, 1.0F}, bright},
-		{dark, {1.1F, PureRed, 1.0F}},
-		{dark, {NaN, PureRed, 1.0F}},
-		{dark, {1.0F, PureRed, -1.0F}},
-		{dark, {1.0F, PureRed, NaN}},
-		{dark, {1.0F, PureRed, std::numeric_limits< float >::infinity()}},
-		{dark, {1.0F, PureBlack, 10.0F}},
-		{{0.0F, PureRed, 0.0F}, {1.0F, PureRed, 0.0F}},
-		{{0.5F, PureBlack, 0.0F}, {0.5005F, PureRed, 1.0F}, {0.501F, PureBlack, 0.0F}}
+		{{.heat = -0.1F, .color = PureRed, .luminance = 1.0F}, bright},
+		{dark, {.heat = 1.1F, .color = PureRed, .luminance = 1.0F}},
+		{dark, {.heat = NaN, .color = PureRed, .luminance = 1.0F}},
+		{dark, {.heat = 1.0F, .color = PureRed, .luminance = -1.0F}},
+		{dark, {.heat = 1.0F, .color = PureRed, .luminance = NaN}},
+		{dark, {.heat = 1.0F, .color = PureRed, .luminance = std::numeric_limits< float >::infinity()}},
+		{dark, {.heat = 1.0F, .color = PureBlack, .luminance = 10.0F}},
+		{{.heat = 0.0F, .color = PureRed, .luminance = 0.0F}, {.heat = 1.0F, .color = PureRed, .luminance = 0.0F}},
+		{{.heat = 0.5F, .color = PureBlack, .luminance = 0.0F}, {.heat = 0.5005F, .color = PureRed, .luminance = 1.0F}, {.heat = 0.501F, .color = PureBlack, .luminance = 0.0F}}
 	};
 
 	size_t index = 0;
