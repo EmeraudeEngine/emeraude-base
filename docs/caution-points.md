@@ -258,9 +258,9 @@ headers now prefix every local constant per file (`CastContactTolerance`, `BoxBo
 
 ⚠️ **And again on 2026-12-26**, in the same header with the same word: `rayOnBox()`, `isOnTriangle()` and `rayOnTriangle()` came
 with a local `Tolerance` each, by an author who had not read this entry either. `EmeraudeBaseUnitTests` did not build on Windows
-(`test_MathSpace3DCasts.cpp` alone; an application, which has no such name, built clean). Renamed `RayTolerance`. A comparison by
-script of the constants local to the headers with the namespace-scope names of the tests which include them (278 headers, 109 tests)
-finds the two tests on the code of before and nothing after: the comparison this entry asks for can be made by a tool.
+(`test_MathSpace3DCasts.cpp` alone; an application, which has no such name, built clean). Renamed `RayTolerance`. The comparison
+this entry asks for is made by a tool since: `gate.py hidden-names` of the testbed (projet-alpha), which finds the four breaks this section tells of, the form
+below included, and nothing after their corrections.
 
 ⚠️ **A third form, 2026-10-27 — no template needed:** inside `namespace EmEn::Base::Math` (and every namespace nested in it),
 the component indices of `Vector.hpp` (`X Y Z W`, `U V`, `R G B A`) are namespace-scope constants, so ANY local named by one
@@ -2481,4 +2481,5 @@ platform" were not. **Rule**: a seeded test draws ONCE per expression, or inside
 **Proof** (Linux, GCC 14, Release): the test that failed on the two others fails there too once the order is fixed, and passes after; four new tests, each
 seen failing before. In an engine that casts its rays through this function, 20 000 rays at an upright wall: 312 went through it 1000 m from the
 origin and 665 at 3100 m, none after. macOS (Apple M6, AppleClang): the suite passes, 3104 of 3109 and 5 skipped, the 21 cast tests under ASan /
-UBSan too. Windows: the tests did not build at first (C4459, § *A template's local constant shadows a name of the INCLUDING file*); corrected, not yet run.
+UBSan too. Windows: the tests did not build at first (C4459, § *A template's local constant shadows a name of the INCLUDING file*); corrected the same day, the suite passes there too, 3100 of
+3106 and 6 skipped, the 21 cast tests under MSVC ASan, 0 report.
