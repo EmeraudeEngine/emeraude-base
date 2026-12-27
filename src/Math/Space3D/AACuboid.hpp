@@ -27,14 +27,17 @@
 #pragma once
 
 /* STL inclusions. */
-#include <cstddef>
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <limits>
-#include <ostream>
 #include <sstream>
 #include <string>
+#include <type_traits>
 
 /* Local inclusions for usages. */
+#include "Math/Vector.hpp"
 #include "Point.hpp"
 
 namespace EmEn::Base::Math::Space3D
@@ -117,6 +120,66 @@ namespace EmEn::Base::Math::Space3D
 				}
 
 				return true;
+			}
+
+			/**
+			 * @brief Checks if the cuboid bounds something: finite bounds, in order on every axis.
+			 * @note Unlike isValid(), a cuboid flat on one axis or more answers too: the box of a flat mesh has no volume, and
+			 * is still where the mesh stands. An empty cuboid (the default one, reset()) has its minimum above its maximum.
+			 * @return bool True if max >= min on all axes and every bound is finite.
+			 */
+			[[nodiscard]]
+			bool
+			isBounded () const noexcept
+			{
+				for ( size_t axis = 0; axis < 3; ++axis )
+				{
+					if ( !std::isfinite(m_maximum[axis]) || !std::isfinite(m_minimum[axis]) || m_maximum[axis] < m_minimum[axis] )
+					{
+						return false;
+					}
+				}
+
+				return true;
+			}
+
+			/**
+			 * @brief Returns the cuboid with a least thickness on every axis, a thinner axis grown around its middle.
+			 * @note What gives a flat mesh a box isValid() accepts. An axis already as thick keeps its bounds to the bit. Far
+			 * from the origin a thickness under the step of precision_t is lost to the rounding: at 20 km, a float steps by 2 mm.
+			 * @param thickness The least thickness of each axis. A value which is not above zero, or not finite, leaves its axis.
+			 * @return AACuboid< precision_t > The same cuboid when it bounds nothing (isBounded()).
+			 */
+			[[nodiscard]]
+			AACuboid
+			withLeastThickness (const Vector< 3, precision_t > & thickness) const noexcept requires (std::is_floating_point_v< precision_t >)
+			{
+				if ( !this->isBounded() )
+				{
+					return *this;
+				}
+
+				auto thickened = *this;
+
+				for ( size_t axis = 0; axis < 3; ++axis )
+				{
+					const auto extent = m_maximum[axis] - m_minimum[axis];
+
+					/* NOTE: The first test is false for a NaN too. */
+					if ( !(thickness[axis] > extent) || !std::isfinite(thickness[axis]) )
+					{
+						continue;
+					}
+
+					const auto middle = m_minimum[axis] + (extent * static_cast< precision_t >(0.5));
+					const auto half = thickness[axis] * static_cast< precision_t >(0.5);
+
+					/* NOTE: Never smaller than what it was, whatever the rounding. */
+					thickened.m_maximum[axis] = std::max(m_maximum[axis], middle + half);
+					thickened.m_minimum[axis] = std::min(m_minimum[axis], middle - half);
+				}
+
+				return thickened;
 			}
 
 			/**

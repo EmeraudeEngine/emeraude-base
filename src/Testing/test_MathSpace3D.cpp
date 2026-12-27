@@ -24,6 +24,14 @@
  * --- THIS IS AUTOMATICALLY GENERATED, DO NOT CHANGE ---
  */
 
+/* STL inclusions. */
+#include <array>
+#include <cmath>
+#include <initializer_list>
+#include <limits>
+#include <numbers>
+#include <string>
+
 /* Third-party inclusions. */
 #include <gtest/gtest.h>
 
@@ -41,6 +49,7 @@
 #include "Math/Space3D/Collisions/SphereCuboid.hpp"
 #include "Math/Space3D/Collisions/TriangleCuboid.hpp"
 #include "Math/Space3D/Collisions/TriangleSphere.hpp"
+#include "Math/Space3D/Contacts/ContactManifold.hpp"
 #include "Math/Space3D/Contacts/RoundShapes.hpp"
 #include "Math/Space3D/Intersections/LineCapsule.hpp"
 #include "Math/Space3D/Intersections/LineCuboid.hpp"
@@ -54,9 +63,11 @@
 #include "Math/Space3D/Intersections/SegmentTriangle.hpp"
 #include "Math/Space3D/Line.hpp"
 #include "Math/Space3D/Point.hpp"
+#include "Math/Space3D/SAT.hpp"
 #include "Math/Space3D/Segment.hpp"
 #include "Math/Space3D/Sphere.hpp"
 #include "Math/Space3D/Triangle.hpp"
+#include "Math/Vector.hpp"
 
 using namespace EmEn::Base;
 using namespace EmEn::Base::Math;
@@ -507,6 +518,74 @@ TYPED_TEST(MathSpace3D, AACuboidIsValid)
 
 	AACuboid< TypeParam > invalidCuboid;
 	ASSERT_FALSE(invalidCuboid.isValid());
+}
+
+TYPED_TEST(MathSpace3D, AACuboidIsBounded)
+{
+	EXPECT_TRUE(AACuboid< TypeParam >{static_cast< TypeParam >(5.0)}.isBounded());
+
+	/* Flat on one axis, then a point: no volume, and still a place. */
+	const AACuboid< TypeParam > flat{{4, 0, 4}, {-4, 0, -4}};
+
+	EXPECT_FALSE(flat.isValid());
+	EXPECT_TRUE(flat.isBounded());
+	EXPECT_TRUE((AACuboid< TypeParam >{{7, 8, 9}, {7, 8, 9}}.isBounded()));
+
+	/* Empty, then bounds which are not finite. */
+	EXPECT_FALSE(AACuboid< TypeParam >{}.isBounded());
+
+	constexpr auto infinity = std::numeric_limits< TypeParam >::infinity();
+	constexpr auto notANumber = std::numeric_limits< TypeParam >::quiet_NaN();
+
+	EXPECT_FALSE((AACuboid< TypeParam >{{infinity, 1, 1}, {0, 0, 0}}.isBounded()));
+	EXPECT_FALSE((AACuboid< TypeParam >{{1, notANumber, 1}, {0, 0, 0}}.isBounded()));
+}
+
+TYPED_TEST(MathSpace3D, AACuboidWithLeastThickness)
+{
+	constexpr auto Thickness = static_cast< TypeParam >(0.002);
+	const Vector< 3, TypeParam > thickness{Thickness, Thickness, Thickness};
+
+	/* A flat cuboid gets a volume around its plane, on its flat axis alone. */
+	const AACuboid< TypeParam > flat{{4, 0, 4}, {-4, 0, -4}};
+	const auto thickened = flat.withLeastThickness(thickness);
+
+	EXPECT_TRUE(thickened.isValid());
+	EXPECT_EQ(thickened.maximum(Y), Thickness / 2);
+	EXPECT_EQ(thickened.minimum(Y), -Thickness / 2);
+	EXPECT_EQ(thickened.maximum(X), flat.maximum(X));
+	EXPECT_EQ(thickened.minimum(Z), flat.minimum(Z));
+
+	/* A cuboid thick enough keeps its bounds to the bit. */
+	const AACuboid< TypeParam > thick{{static_cast< TypeParam >(0.3), static_cast< TypeParam >(0.7), static_cast< TypeParam >(0.002)}, {static_cast< TypeParam >(-0.1), static_cast< TypeParam >(0.1), 0}};
+	const auto same = thick.withLeastThickness(thickness);
+
+	EXPECT_EQ(same.maximum(), thick.maximum());
+	EXPECT_EQ(same.minimum(), thick.minimum());
+
+	/* Away from the origin the middle is kept, and the cuboid never shrinks. */
+	const AACuboid< TypeParam > away{{1000, 501, 3}, {1000, 500, -3}};
+	const auto awayThickened = away.withLeastThickness(thickness);
+
+	EXPECT_TRUE(awayThickened.isValid());
+	EXPECT_GT(awayThickened.maximum(X), static_cast< TypeParam >(1000));
+	EXPECT_LT(awayThickened.minimum(X), static_cast< TypeParam >(1000));
+	EXPECT_EQ(awayThickened.maximum(Y), away.maximum(Y));
+
+	/* One thickness per axis; zero, a negative value and a value which is not finite leave their axis. */
+	const auto perAxis = AACuboid< TypeParam >{{0, 0, 0}, {0, 0, 0}}.withLeastThickness({2, 0, -1});
+
+	EXPECT_EQ(perAxis.width(), static_cast< TypeParam >(2));
+	EXPECT_EQ(perAxis.height(), static_cast< TypeParam >(0));
+	EXPECT_EQ(perAxis.depth(), static_cast< TypeParam >(0));
+
+	const auto notFinite = flat.withLeastThickness({std::numeric_limits< TypeParam >::infinity(), std::numeric_limits< TypeParam >::quiet_NaN(), Thickness});
+
+	EXPECT_EQ(notFinite.maximum(), flat.maximum());
+	EXPECT_EQ(notFinite.minimum(), flat.minimum());
+
+	/* An empty cuboid stays empty. */
+	EXPECT_FALSE(AACuboid< TypeParam >{}.withLeastThickness(thickness).isBounded());
 }
 
 TYPED_TEST(MathSpace3D, AACuboidSetValue)

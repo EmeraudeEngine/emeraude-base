@@ -22,7 +22,8 @@
 - `Sphere.hpp` - Sphere (center + radius)
 - `Capsule.hpp` - Capsule/Stadium solid (axis segment + radius)
 - `Triangle.hpp` - Triangle (3 vertices)
-- `AACuboid.hpp` - Axis-aligned bounding box
+- `AACuboid.hpp` - Axis-aligned bounding box. `isValid()` wants a VOLUME: the box of a flat mesh is refused, and `merge()` skips it. `isBounded()` (2026-12-27) accepts it, and
+  `withLeastThickness()` returns the box with a least thickness per axis, an axis already as thick kept to the bit. Tests `MathSpace3D.AACuboidIsBounded`, `AACuboidWithLeastThickness`
 
 ### Math/Space3D Collisions
 - `Collisions/SamePrimitive.hpp` - Same-type collisions (Sphere-Sphere, Capsule-Capsule, etc.)
