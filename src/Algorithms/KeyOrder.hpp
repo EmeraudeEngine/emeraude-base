@@ -27,6 +27,7 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -59,6 +60,28 @@ namespace EmEn::Base::Algorithms
 
 			/** @brief The number of keys up to which comparing them is as fast as a radix sort (measured, source-tree doc 41). */
 			static constexpr size_t ComparisonLimit{1024};
+
+			/**
+			 * @brief Returns the key that orders a number as its value does: a < b gives keyOf(a) < keyOf(b), infinities included.
+			 * @note -0 and +0 are equal, so they have the same key. A NaN comes after +infinity, or before -infinity when its sign bit is
+			 * set: the order stays total.
+			 * @note The bits of two positive numbers compare as the numbers do (IEEE 754, sign and magnitude); those of the negative ones
+			 * the other way round, hence their complement (M. Herf, "Radix tricks", 2001).
+			 * @param value The number.
+			 * @return uint64_t A key of 32 bits: the upper half is free.
+			 */
+			[[nodiscard]]
+			static
+			uint64_t
+			keyOf (float value) noexcept
+			{
+				constexpr uint32_t SignBit{0x80000000U};
+
+				/* NOTE: -0 + 0 is +0, any other number is unchanged. */
+				const auto bits = std::bit_cast< uint32_t >(value + 0.0F);
+
+				return (bits & SignBit) != 0U ? ~bits : bits | SignBit;
+			}
 
 			/**
 			 * @brief Forgets the keys, and keeps the memory.

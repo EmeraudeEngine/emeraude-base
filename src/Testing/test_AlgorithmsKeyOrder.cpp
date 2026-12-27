@@ -27,12 +27,15 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
 #include <limits>
 #include <random>
+#include <ranges>
 #include <span>
 #include <string>
 #include <vector>
@@ -225,4 +228,33 @@ TEST(AlgorithmsKeyOrder, AListOfAnotherSizeAfterTheFirstOne)
 
 		EXPECT_EQ(orderOf(order, keys), expectedOrder(keys)) << count << " keys";
 	}
+}
+
+TEST(AlgorithmsKeyOrder, TheKeyOfANumberOrdersLikeItsValue)
+{
+	constexpr auto Infinity = std::numeric_limits< float >::infinity();
+	constexpr auto Largest = std::numeric_limits< float >::max();
+	constexpr auto Smallest = std::numeric_limits< float >::denorm_min();
+
+	/* In increasing order. */
+	constexpr std::array Values{-Infinity, -Largest, -2.5F, -1.0F, -Smallest, 0.0F, Smallest, 1.0F, 1.0F + std::numeric_limits< float >::epsilon(), 2.5F, Largest, Infinity};
+
+	/* Strictly increasing keys: every pair of numbers is then ordered as its keys are. */
+	std::array< uint64_t, Values.size() > keys{};
+
+	std::ranges::transform(Values, keys.begin(), KeyOrder::keyOf);
+
+	EXPECT_EQ(std::ranges::adjacent_find(keys, std::ranges::greater_equal{}), keys.end());
+
+	/* Two zeros, one key. */
+	EXPECT_EQ(KeyOrder::keyOf(-0.0F), KeyOrder::keyOf(0.0F));
+
+	/* What is not a number is outside of the numbers, on the side of its sign. */
+	const auto notANumber = std::numeric_limits< float >::quiet_NaN();
+
+	EXPECT_GT(KeyOrder::keyOf(std::copysign(notANumber, 1.0F)), KeyOrder::keyOf(Infinity));
+	EXPECT_LT(KeyOrder::keyOf(std::copysign(notANumber, -1.0F)), KeyOrder::keyOf(-Infinity));
+
+	/* 32 bits only: a caller may use the others. */
+	EXPECT_LE(KeyOrder::keyOf(Infinity), uint64_t{std::numeric_limits< uint32_t >::max()});
 }
