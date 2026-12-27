@@ -64,6 +64,8 @@
 - `INIParser.hpp` - INI-style parser (INIVariable, INISection, INIParser)
 - `SourceCodeParser.hpp` - Source code parser with annotations
 - `SourceIncludeResolver.hpp` - Assembles a source file with its includes (doc 38)
+- `SourceMacroMeter.hpp` - Counts the words the macros of a source make, before a compiler expands them (doc 38)
+- `SourceText.hpp` - The words of a source text, as a preprocessor cuts them
 
 ### I/O Foundation
 - `IO/ByteStream.hpp` - Abstract polymorphic stream interface (read/write/seek/tell)

@@ -250,6 +250,8 @@
 #include "SharedMutex.hpp"
 #include "SourceCodeParser.hpp"
 #include "SourceIncludeResolver.hpp"
+#include "SourceMacroMeter.hpp"
+#include "SourceText.hpp"
 #include "StaticVector.hpp"
 #include "String.hpp"
 #include "Thread.hpp"

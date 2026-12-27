@@ -49,15 +49,21 @@
 /* Local inclusions. */
 #include "Hash/FNV1a.hpp"
 #include "IO/IO.hpp"
+#include "SourceMacroMeter.hpp"
+#include "SourceText.hpp"
 
 namespace EmEn::Base
 {
+	using SourceText::Blanks;
+	using SourceText::isDigit;
+	using SourceText::skipBlanks;
+	using SourceText::takeWord;
+
 	namespace
 	{
 		constexpr std::string_view FileMarker{"// EMEN_SOURCE_FILE "};
 		constexpr std::string_view ResumeMarker{"// EMEN_RESUME_GENERATED_LINES"};
 		constexpr std::string_view LineDirective{"#line "};
-		constexpr std::string_view Blanks{" \t"};
 
 		/** @brief Takes the next line of a text, without its end, and moves past it. */
 		[[nodiscard]]
@@ -70,16 +76,6 @@ namespace EmEn::Base
 			text.remove_prefix(end == std::string_view::npos ? text.size() : end + 1);
 
 			return line;
-		}
-
-		/** @brief Removes the leading blanks. */
-		[[nodiscard]]
-		std::string_view
-		skipBlanks (std::string_view text) noexcept
-		{
-			const auto first = text.find_first_not_of(Blanks);
-
-			return first == std::string_view::npos ? std::string_view{} : text.substr(first);
 		}
 
 		/** @brief Reads an unsigned number at the beginning of a text and moves past it. */
@@ -144,32 +140,6 @@ namespace EmEn::Base
 			const auto number = static_cast< uint32_t >((hash ^ (hash >> 32U)) & 0x7FFFFFFFU);
 
 			return number == 0 ? 1U : number;
-		}
-
-		[[nodiscard]]
-		bool
-		isDigit (char character) noexcept
-		{
-			return character >= '0' && character <= '9';
-		}
-
-		[[nodiscard]]
-		bool
-		isWordCharacter (char character) noexcept
-		{
-			return ( character >= 'a' && character <= 'z' ) || ( character >= 'A' && character <= 'Z' ) || isDigit(character) || character == '_';
-		}
-
-		/** @brief Takes the identifier or the number at the beginning of a text and moves past it. Empty when there is none. */
-		[[nodiscard]]
-		std::string_view
-		takeWord (std::string_view & text) noexcept
-		{
-			const auto word = text.substr(0, static_cast< size_t >(std::ranges::distance(text | std::views::take_while(isWordCharacter))));
-
-			text.remove_prefix(word.size());
-
-			return word;
 		}
 
 		/**
@@ -430,6 +400,11 @@ namespace EmEn::Base
 						}
 					}
 
+					if ( m_error.empty() )
+					{
+						this->measureMacros();
+					}
+
 					return m_error.empty();
 				}
 
@@ -467,6 +442,7 @@ namespace EmEn::Base
 					std::string_view remaining; ///< What is left to emit, in a text of m_contents.
 					size_t lineNumber{0}; ///< The last line taken.
 					uint32_t number{0};
+					bool isRepeated{false}; ///< Its guard drops it: the macros of its lines are expanded once.
 					CodeTracker tracker;
 				};
 
@@ -505,6 +481,7 @@ namespace EmEn::Base
 						return;
 					}
 
+					const auto isRepeated = m_contents.contains(path);
 					const auto * file = this->open(path, includedFrom, reader);
 
 					if ( file == nullptr )
@@ -526,7 +503,7 @@ namespace EmEn::Base
 
 					this->emitLineDirective(1, file->number);
 
-					m_openFiles.emplace_back(OpenFile{.path = path, .remaining = file->text, .lineNumber = 0, .number = file->number, .tracker = {}});
+					m_openFiles.emplace_back(OpenFile{.path = path, .remaining = file->text, .lineNumber = 0, .number = file->number, .isRepeated = isRepeated, .tracker = {}});
 				}
 
 				/** @brief Closes the current file and goes back to the one that includes it. */
@@ -569,10 +546,39 @@ namespace EmEn::Base
 					}
 				}
 
+				/** @brief Refuses a text whose macros make more words than a compiler can take. */
+				void
+				measureMacros () noexcept
+				{
+					const auto refusal = m_macroMeter.measure();
+
+					if ( !refusal )
+					{
+						return;
+					}
+
+					const auto fileIt = std::ranges::find(m_files, refusal->origin.file, &SourceIncludeResolver::File::number);
+					const auto position = (fileIt != m_files.cend() ? fileIt->path : std::string{}) + ":" + std::to_string(refusal->origin.line);
+
+					if ( refusal->isTooDeep )
+					{
+						this->refuse(position + ": the calls of the macro '" + refusal->macro + "' are nested deeper than " + std::to_string(SourceMacroMeter::MaxNesting));
+					}
+					else
+					{
+						this->refuse(position + ": the macros make more than " + std::to_string(SourceMacroMeter::MaxExpandedWords) + " words at '" + refusal->macro + "', the compiler would take all the memory");
+					}
+				}
+
 				/** @brief Reads a whole line of code: the macro it defines, the words it uses. */
 				void
 				inspect (const OpenFile & file) noexcept
 				{
+					if ( !file.isRepeated )
+					{
+						m_macroMeter.addLine(file.tracker.code(), {.line = file.tracker.firstLine(), .file = file.number});
+					}
+
 					auto text = skipBlanks(file.tracker.code());
 
 					if ( text.starts_with('#') )
@@ -733,6 +739,7 @@ namespace EmEn::Base
 				std::vector< OpenFile > m_openFiles;
 				std::set< std::string, std::less<> > m_macros; ///< NOTE: Sorted: the same input gives the same text.
 				std::span< const SourceIncludeResolver::RefusedWord > m_refusedWords;
+				SourceMacroMeter m_macroMeter;
 				size_t m_emittedFiles{0};
 		};
 	}

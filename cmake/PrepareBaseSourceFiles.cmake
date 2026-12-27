@@ -24,6 +24,7 @@ set(EMERAUDE_BASE_CORE_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Process.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/SourceCodeParser.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/SourceIncludeResolver.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/SourceMacroMeter.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/String.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Thread.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/ThreadPool.cpp
@@ -203,6 +204,7 @@ set(EMERAUDE_BASE_TEST_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_PixelFactoryTextPixmap.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_ScopedRegistration.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_SourceIncludeResolver.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_SourceMacroMeter.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_StaticVector.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_String.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_TemplateInstantiation.cpp

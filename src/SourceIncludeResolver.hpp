@@ -111,7 +111,8 @@ namespace EmEn::Base
 			 * @note The refused words guard against a mistake, not against malice: the preprocessor is not run, two halves pasted
 			 * by a macro are not seen.
 			 * @return std::optional< Result > Nothing on a refusal: a file missing or too large, a path out of the root, a cycle, a
-			 * malformed directive, a comment left open, a NUL byte, a refused word, a limit reached.
+			 * malformed directive, a comment left open, a NUL byte, a refused word, a limit reached, macros that make more words than
+			 * SourceMacroMeter::MaxExpandedWords.
 			 */
 			[[nodiscard]]
 			static std::optional< Result > resolve (const std::string & rootPath, const Reader & reader, std::string & error, std::span< const RefusedWord > refusedWords = {}) noexcept;
