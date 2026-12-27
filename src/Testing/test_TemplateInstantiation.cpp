@@ -49,6 +49,7 @@
 #include "Algorithms/DelaunayTriangulation.hpp"
 #include "Algorithms/DiamondSquare.hpp"
 #include "Algorithms/GradientNoise.hpp"
+#include "Algorithms/KeyOrder.hpp"
 #include "Algorithms/Mandelbrot.hpp"
 #include "Algorithms/PerlinNoise.hpp"
 #include "Algorithms/VoronoiNoise.hpp"
