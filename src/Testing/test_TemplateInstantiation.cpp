@@ -122,6 +122,7 @@
 #include "Math/Quaternion.hpp"
 #include "Math/Range.hpp"
 #include "Math/RigidBody.hpp"
+#include "Math/SIMD.hpp"
 #include "Math/SolarSystem.hpp"
 #include "Math/Space2D/AARectangle.hpp"
 #include "Math/Space2D/Circle.hpp"
