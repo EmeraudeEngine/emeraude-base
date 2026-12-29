@@ -299,8 +299,9 @@ namespace
 	{
 		Pose alone(JointCount);
 		Pose scratch(JointCount);
+		Pose blend(JointCount);
 
-		player.body().evaluate(body(), alone, scratch);
+		player.body().evaluate(body(), alone, scratch, blend);
 
 		EXPECT_EQ(pose[index].rotation, alone[index].rotation) << "joint " << index;
 		EXPECT_EQ(pose[index].translation, alone[index].translation) << "joint " << index;

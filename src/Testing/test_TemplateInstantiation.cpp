@@ -61,6 +61,8 @@
 #include "Animation/AnimationChannel.hpp"
 #include "Animation/AnimationClip.hpp"
 #include "Animation/ClipCrossFader.hpp"
+#include "Animation/GaitAnalysis.hpp"
+#include "Animation/GaitBlend.hpp"
 #include "Animation/Joint.hpp"
 #include "Animation/JointMask.hpp"
 #include "Animation/JointPose.hpp"
@@ -352,6 +354,13 @@ template struct EmEn::Base::Animation::AnimationChannel<>;
 template class EmEn::Base::Animation::AnimationClip<>;
 template class EmEn::Base::Animation::ClipCrossFader<>;
 template class EmEn::Base::Animation::ClipCrossFader< double >;
+template struct EmEn::Base::Animation::Gait<>;
+template class EmEn::Base::Animation::GaitBlend<>;
+template class EmEn::Base::Animation::GaitBlend< double >;
+template struct EmEn::Base::Animation::GaitCycle<>;
+template struct EmEn::Base::Animation::GaitState<>;
+template std::optional< EmEn::Base::Animation::GaitCycle< float > > EmEn::Base::Animation::analyzeGait(const EmEn::Base::Animation::AnimationClip< float > &, const EmEn::Base::Animation::Skeleton< float > &, const EmEn::Base::Animation::FootJoints &) noexcept;
+template std::optional< EmEn::Base::Animation::GaitCycle< double > > EmEn::Base::Animation::analyzeGait(const EmEn::Base::Animation::AnimationClip< double > &, const EmEn::Base::Animation::Skeleton< double > &, const EmEn::Base::Animation::FootJoints &) noexcept;
 template struct EmEn::Base::Animation::Joint<>;
 template class EmEn::Base::Animation::JointMask<>;
 template struct EmEn::Base::Animation::JointPose<>;

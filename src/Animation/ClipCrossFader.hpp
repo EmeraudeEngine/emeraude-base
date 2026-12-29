@@ -39,6 +39,7 @@
 
 /* Local inclusions. */
 #include "AnimationClip.hpp"
+#include "GaitBlend.hpp"
 #include "JointPose.hpp"
 #include "Math/Base.hpp" // IWYU pragma: keep (cubicSplineInterpolation(), reached through the sampling templates: one unit asks for it, another asks to remove it)
 #include "PlaybackWrap.hpp"
@@ -70,6 +71,9 @@ namespace EmEn::Base::Animation
 	 * from 0 to 1 over its fade: a clip replaced in the middle of its own fade keeps fading while the next one covers it, so
 	 * an interruption never makes the pose jump. A layer fully covered is dropped.
 	 *
+	 * A layer plays a clip, or a GaitBlend: the clips of a character at rest, walking and running, mixed by its speed. A clip
+	 * covers a blend, and a blend a clip, as two clips do.
+	 *
 	 * @note The pose is a function of the layers alone (clips, times, weights), with no memory of the frames drawn before: a
 	 * copy of this object is a complete saved state, and evaluate() gives the same pose again from it.
 	 * @note At most MaxLayers clips are mixed. When one more starts, the clip that weighs least in the pose is dropped.
@@ -86,12 +90,16 @@ namespace EmEn::Base::Animation
 			static constexpr size_t MaxLayers{4};
 
 			/**
-			 * @brief One clip being played.
+			 * @brief One clip, or one blend, being played.
 			 */
 			struct Layer final
 			{
-				/** @brief The clip, never null. */
+				/** @brief The clip. Null when the layer plays a blend. */
 				std::shared_ptr< const AnimationClip< precision_t > > clip;
+				/** @brief The blend. Null when the layer plays a clip. One of the two is there, never both. */
+				std::shared_ptr< const GaitBlend< precision_t > > blend;
+				/** @brief Where the character is in the blend. */
+				GaitState< precision_t > gait;
 				/** @brief The time inside the clip, in seconds. */
 				precision_t time{0};
 				/** @brief The speed multiplier of its clock. */
@@ -131,49 +139,98 @@ namespace EmEn::Base::Animation
 					return false;
 				}
 
-				/* A clip replaced before it was ever seen leaves nothing to fade from. */
-				while ( m_layers.size() > 1 && this->ownWeight(m_layers.size() - 1) <= Zero )
-				{
-					this->removeLayer(m_layers.size() - 1);
-				}
+				this->dropUnseenLayers();
 
 				Layer layer{};
 				layer.clip = std::move(clip);
-				layer.speed = m_speed;
 				layer.wrap = wrap;
 
 				if ( start == ClipStart::InPhase && !m_layers.empty() )
 				{
 					auto & previous = m_layers.back();
 
-					if ( wrap == PlaybackWrap::Loop && previous.wrap == PlaybackWrap::Loop && layer.clip->duration() > Zero && previous.clip->duration() > Zero )
+					if ( wrap == PlaybackWrap::Loop && previous.clip != nullptr && previous.wrap == PlaybackWrap::Loop && layer.clip->duration() > Zero && previous.clip->duration() > Zero )
 					{
 						layer.time = phaseOf(previous) * layer.clip->duration();
 						previous.followsAbove = true;
 					}
 				}
 
-				if ( fadeSeconds <= Zero )
-				{
-					m_layers.clear();
-				}
-				else if ( !m_layers.empty() )
-				{
-					layer.fadeDuration = fadeSeconds;
-
-					if ( m_layers.full() )
-					{
-						this->removeLayer(this->lightestLayer());
-					}
-				}
-
-				m_layers.push_back(std::move(layer));
+				this->pushLayer(std::move(layer), fadeSeconds);
 
 				return true;
 			}
 
 			/**
-			 * @brief Drops every clip. The speed is kept.
+			 * @brief Starts a blend over what is playing. It loops, and follows the speed of the body (setGaitSpeed()).
+			 * @note It starts at the speed of the body, without the delay of a change. When the same blend is still leaving, it
+			 * goes on from where that one is: a blow interrupted by the walk gives the walk back in step.
+			 * @param blend The blend.
+			 * @param fadeSeconds How long it takes to replace what is playing, in seconds. 0 is a cut.
+			 * @return bool False, and nothing changes, when the blend is null or the fade is negative or not finite.
+			 */
+			[[nodiscard]]
+			bool
+			playBlend (std::shared_ptr< const GaitBlend< precision_t > > blend, precision_t fadeSeconds = 0) noexcept
+			{
+				if ( blend == nullptr || !std::isfinite(fadeSeconds) || fadeSeconds < Zero )
+				{
+					return false;
+				}
+
+				Layer layer{};
+				layer.gait.speed = m_gaitSpeed;
+
+				/* NOTE: The newest of them, the one nearest to what is seen. */
+				for ( const auto & playing : m_layers )
+				{
+					if ( playing.blend == blend )
+					{
+						layer.gait = playing.gait;
+					}
+				}
+
+				layer.blend = std::move(blend);
+
+				this->dropUnseenLayers();
+				this->pushLayer(std::move(layer), fadeSeconds);
+
+				return true;
+			}
+
+			/**
+			 * @brief Sets the speed of the body, which the blends follow, the leaving ones included.
+			 * @note Not the speed of a clock: setSpeed() is.
+			 * @param speed The speed, in the unit the blends were made with.
+			 * @return bool False, and nothing changes, when the speed is negative or not finite.
+			 */
+			[[nodiscard]]
+			bool
+			setGaitSpeed (precision_t speed) noexcept
+			{
+				if ( !std::isfinite(speed) || speed < Zero )
+				{
+					return false;
+				}
+
+				m_gaitSpeed = speed;
+
+				return true;
+			}
+
+			/**
+			 * @brief Returns the speed of the body, which the blends follow.
+			 * @return precision_t
+			 */
+			[[nodiscard]]
+			precision_t
+			gaitSpeed () const noexcept
+			{
+				return m_gaitSpeed;
+			}
+
+			/**
+			 * @brief Drops every clip. The speeds are kept.
 			 */
 			void
 			clear () noexcept
@@ -183,7 +240,8 @@ namespace EmEn::Base::Animation
 
 			/**
 			 * @brief Sets the speed multiplier of the newest clip, and of the clips started later.
-			 * @note The clips that leave keep the speed they had. A negative speed plays a looping clip backwards.
+			 * @note The clips that leave keep the speed they had. A negative speed plays a looping clip backwards,
+			 * and stops a blend.
 			 * @param speed The speed (1 = normal, 0.5 = half, 2 = double).
 			 * @return bool False, and nothing changes, when the speed is not finite.
 			 */
@@ -235,7 +293,11 @@ namespace EmEn::Base::Animation
 				{
 					auto & layer = m_layers[index];
 
-					if ( layer.followsAbove && index + 1 < m_layers.size() )
+					if ( layer.blend != nullptr )
+					{
+						layer.blend->advance(layer.gait, deltaSeconds * std::max(layer.speed, Zero), m_gaitSpeed);
+					}
+					else if ( layer.followsAbove && index + 1 < m_layers.size() )
 					{
 						layer.time = phaseOf(m_layers[index + 1]) * layer.clip->duration();
 					}
@@ -266,9 +328,10 @@ namespace EmEn::Base::Animation
 			 * @param skeleton The skeleton the clips drive.
 			 * @param pose The pose to write, one element per joint: the bind pose when nothing plays.
 			 * @param scratch A working pose of the same size, used only during a fade. Its content is lost.
+			 * @param blendScratch Another one, used only by a blend. Its content is lost.
 			 */
 			void
-			evaluate (const Skeleton< precision_t > & skeleton, std::span< JointPose< precision_t > > pose, std::span< JointPose< precision_t > > scratch) const noexcept
+			evaluate (const Skeleton< precision_t > & skeleton, std::span< JointPose< precision_t > > pose, std::span< JointPose< precision_t > > scratch, std::span< JointPose< precision_t > > blendScratch) const noexcept
 			{
 				if ( m_layers.empty() )
 				{
@@ -277,7 +340,7 @@ namespace EmEn::Base::Animation
 					return;
 				}
 
-				sampleClipPose(*m_layers.front().clip, skeleton, m_layers.front().time, pose);
+				sampleLayer(m_layers.front(), skeleton, pose, blendScratch);
 
 				for ( size_t index = 1; index < m_layers.size(); ++index )
 				{
@@ -288,7 +351,7 @@ namespace EmEn::Base::Animation
 						continue;
 					}
 
-					sampleClipPose(*m_layers[index].clip, skeleton, m_layers[index].time, scratch);
+					sampleLayer(m_layers[index], skeleton, scratch, blendScratch);
 					mixPose(pose, std::span< const JointPose< precision_t > >{scratch}, weight);
 				}
 			}
@@ -379,9 +442,70 @@ namespace EmEn::Base::Animation
 			}
 
 			/**
+			 * @brief Writes the pose of one layer alone.
+			 * @param layer The layer.
+			 * @param skeleton The skeleton.
+			 * @param pose The pose to write.
+			 * @param blendScratch A working pose, used only by a blend.
+			 */
+			static
+			void
+			sampleLayer (const Layer & layer, const Skeleton< precision_t > & skeleton, std::span< JointPose< precision_t > > pose, std::span< JointPose< precision_t > > blendScratch) noexcept
+			{
+				if ( layer.blend != nullptr )
+				{
+					layer.blend->evaluate(layer.gait, skeleton, pose, blendScratch);
+				}
+				else
+				{
+					sampleClipPose(*layer.clip, skeleton, layer.time, pose);
+				}
+			}
+
+			/**
+			 * @brief Drops the newest clips that were never seen: replaced in the cycle they started, they leave nothing to fade
+			 * from.
+			 */
+			void
+			dropUnseenLayers () noexcept
+			{
+				while ( m_layers.size() > 1 && this->ownWeight(m_layers.size() - 1) <= Zero )
+				{
+					this->removeLayer(m_layers.size() - 1);
+				}
+			}
+
+			/**
+			 * @brief Puts a layer over the others.
+			 * @param layer The layer.
+			 * @param fadeSeconds How long it takes to cover them. 0 drops them.
+			 */
+			void
+			pushLayer (Layer layer, precision_t fadeSeconds) noexcept
+			{
+				layer.speed = m_speed;
+
+				if ( fadeSeconds <= Zero )
+				{
+					m_layers.clear();
+				}
+				else if ( !m_layers.empty() )
+				{
+					layer.fadeDuration = fadeSeconds;
+
+					if ( m_layers.full() )
+					{
+						this->removeLayer(this->lightestLayer());
+					}
+				}
+
+				m_layers.push_back(std::move(layer));
+			}
+
+			/**
 			 * @brief Returns the phase of a clip: its time over its duration.
 			 * @param layer The layer.
-			 * @pre The clip has a duration.
+			 * @pre The layer plays a clip that has a duration.
 			 * @return precision_t
 			 */
 			[[nodiscard]]
@@ -432,6 +556,7 @@ namespace EmEn::Base::Animation
 
 			StaticVector< Layer, MaxLayers > m_layers;
 			precision_t m_speed{1};
+			precision_t m_gaitSpeed{0};
 	};
 
 	using ClipCrossFaderF = ClipCrossFader< float >;

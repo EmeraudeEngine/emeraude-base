@@ -126,9 +126,7 @@ namespace EmEn::Base::Animation
 		{
 			const auto & joint = skeleton.joint(index);
 
-			pose[index].translation = joint.translation;
-			pose[index].rotation = joint.rotation;
-			pose[index].scale = joint.scale;
+			pose[index] = {.translation = joint.translation, .rotation = joint.rotation, .scale = joint.scale};
 		}
 	}
 

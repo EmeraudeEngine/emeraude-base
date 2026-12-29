@@ -45,6 +45,7 @@
 #include "Joint.hpp"
 #include "JointMask.hpp"
 #include "JointPose.hpp"
+#include "Math/Base.hpp" // IWYU pragma: keep (Math::exponential(), reached through the gait blend of the cross-fader it holds: one unit asks for it, another does not)
 #include "Math/Quaternion.hpp"
 #include "PlaybackWrap.hpp"
 #include "Skeleton.hpp"
@@ -92,6 +93,7 @@ namespace EmEn::Base::Animation
 	{
 		std::vector< JointPose< precision_t > > overlay;
 		std::vector< JointPose< precision_t > > scratch;
+		std::vector< JointPose< precision_t > > blend;
 		/** @brief The rotations relative to the character: under the overlay, in the overlay, and mixed. */
 		std::vector< Math::Quaternion< precision_t > > underRotations;
 		std::vector< Math::Quaternion< precision_t > > overlayRotations;
@@ -106,6 +108,7 @@ namespace EmEn::Base::Animation
 		{
 			overlay.resize(jointCount);
 			scratch.resize(jointCount);
+			blend.resize(jointCount);
 			underRotations.resize(jointCount);
 			overlayRotations.resize(jointCount);
 			mixedRotations.resize(jointCount);
@@ -302,7 +305,7 @@ namespace EmEn::Base::Animation
 
 				buffers.resize(jointCount);
 
-				m_body.evaluate(skeleton, pose, buffers.scratch);
+				m_body.evaluate(skeleton, pose, buffers.scratch, buffers.blend);
 
 				if ( pose.size() < jointCount )
 				{
@@ -318,7 +321,7 @@ namespace EmEn::Base::Animation
 						continue;
 					}
 
-					overlay.clips.evaluate(skeleton, buffers.overlay, buffers.scratch);
+					overlay.clips.evaluate(skeleton, buffers.overlay, buffers.scratch, buffers.blend);
 
 					if ( overlay.rotation == OverlayRotation::Model )
 					{

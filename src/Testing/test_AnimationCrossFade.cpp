@@ -139,8 +139,9 @@ namespace
 
 		std::array< JointPose< float >, 1 > pose{};
 		std::array< JointPose< float >, 1 > scratch{};
+		std::array< JointPose< float >, 1 > blendScratch{};
 
-		fader.evaluate(skeleton, pose, scratch);
+		fader.evaluate(skeleton, pose, scratch, blendScratch);
 
 		return pose[0].translation[Math::X];
 	}
