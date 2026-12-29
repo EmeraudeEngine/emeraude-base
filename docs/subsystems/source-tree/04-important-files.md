@@ -6,6 +6,7 @@
 - `Animation/AnimationChannel.hpp` - Keyframes for one `targetIndex` (joint OR node), 3 interpolation modes, ChannelTarget enum, `sampleVector()`/`sampleQuaternion()`
 - `Animation/AnimationClip.hpp` - Named channel collection, auto-computed duration
 - `Animation/Skin.hpp` - Mesh-to-skeleton binding, joint remapping, inverse bind matrices, and the root transform above the root joints (`setRootTransform()`, the glTF mesh-node correction, 2026-10-01)
+- `Animation/ClipCrossFader.hpp`, `Animation/JointPose.hpp`, `Animation/PlaybackWrap.hpp` - The clips being mixed, a pose and the mix of two, the time of a clip ([`43-animation-cross-fade.md`](43-animation-cross-fade.md))
 
 ### Math (critical)
 - `Vector.hpp` - 2D/3D/4D vectors

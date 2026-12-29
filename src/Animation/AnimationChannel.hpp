@@ -29,6 +29,7 @@
 /* STL inclusions. */
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 #include <vector>
 
 /* Local inclusions. */
@@ -274,7 +275,9 @@ namespace EmEn::Base::Animation
 				return result;
 			}
 
-			return Math::Quaternion< precision_t >::slerp(previous.value, next.value, factor, static_cast< precision_t >(0.05));
+			/* ⚠️ Between two keys less than about 36 degrees apart, slerp() answers a plain linear mix, which is NOT unit
+			 * length either (0.99 half-way between two keys 30 degrees apart): unnormalized, it distorts the matrix. */
+			return Math::Quaternion< precision_t >::slerp(previous.value, next.value, factor, static_cast< precision_t >(0.05)).normalized();
 		}
 
 		private:

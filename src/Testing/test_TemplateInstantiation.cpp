@@ -60,8 +60,11 @@
 #include "Algorithms/WorleyNoise.hpp"
 #include "Animation/AnimationChannel.hpp"
 #include "Animation/AnimationClip.hpp"
+#include "Animation/ClipCrossFader.hpp"
 #include "Animation/Joint.hpp"
+#include "Animation/JointPose.hpp"
 #include "Animation/MD5AnimParser.hpp"
+#include "Animation/PlaybackWrap.hpp"
 #include "Animation/Skeleton.hpp"
 #include "Animation/Skin.hpp"
 #include "Any.hpp"
@@ -345,8 +348,12 @@ template class EmEn::Base::Algorithms::VoronoiNoise<>;
 template class EmEn::Base::Algorithms::WorleyNoise<>;
 template struct EmEn::Base::Animation::AnimationChannel<>;
 template class EmEn::Base::Animation::AnimationClip<>;
+template class EmEn::Base::Animation::ClipCrossFader<>;
+template class EmEn::Base::Animation::ClipCrossFader< double >;
 template struct EmEn::Base::Animation::Joint<>;
+template struct EmEn::Base::Animation::JointPose<>;
 template class EmEn::Base::Animation::MD5AnimParser<>;
+template struct EmEn::Base::Animation::PlaybackPosition<>;
 template struct EmEn::Base::Animation::QuaternionKeyFrame<>;
 template class EmEn::Base::Animation::Skeleton<>;
 template class EmEn::Base::Animation::Skin<>;

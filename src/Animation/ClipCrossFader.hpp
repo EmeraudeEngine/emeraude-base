@@ -1,0 +1,439 @@
+/*
+ * src/Animation/ClipCrossFader.hpp
+ * This file is part of Emeraude-Base
+ *
+ * Copyright (C) 2010-2026 - Sébastien Léon Claude Christian Bémelmans "LondNoir" <londnoir@gmail.com>
+ *
+ * Emeraude-Base is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 3 of the License, or (at your option) any later version.
+ *
+ * Emeraude-Base is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with Emeraude-Base; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ *
+ * Complete project and additional information can be found at :
+ * https://github.com/EmeraudeEngine/emeraude-base
+ *
+ * --- THIS IS AUTOMATICALLY GENERATED, DO NOT CHANGE ---
+ */
+
+#pragma once
+
+/* STL inclusions. */
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <memory>
+#include <span>
+#include <type_traits>
+#include <utility>
+
+/* Local inclusions. */
+#include "AnimationClip.hpp"
+#include "JointPose.hpp"
+#include "Math/Base.hpp" // IWYU pragma: keep (cubicSplineInterpolation(), reached through the sampling templates: one unit asks for it, another asks to remove it)
+#include "PlaybackWrap.hpp"
+#include "Skeleton.hpp"
+#include "StaticVector.hpp"
+
+namespace EmEn::Base::Animation
+{
+	/**
+	 * @brief Where a clip starts when it takes over from another one.
+	 */
+	enum class ClipStart : uint8_t
+	{
+		/** @brief At its first frame. */
+		FromBeginning,
+		/**
+		 * @brief At the phase (time / duration) of the clip it replaces, which then follows the new clip's phase until it is
+		 * gone. For two gaits of one character: the same foot is down in both during the whole fade, so it does not slide.
+		 * @note Only between two PlaybackWrap::Loop clips; anything else starts at the first frame.
+		 */
+		InPhase
+	};
+
+	/**
+	 * @brief Plays one clip at a time and cross-fades from one to the next: the clips that leave keep playing while the new
+	 * one takes over, and their poses are mixed.
+	 *
+	 * The clips are LAYERS, from the oldest to the newest. Each one covers everything under it by its own weight, which goes
+	 * from 0 to 1 over its fade: a clip replaced in the middle of its own fade keeps fading while the next one covers it, so
+	 * an interruption never makes the pose jump. A layer fully covered is dropped.
+	 *
+	 * @note The pose is a function of the layers alone (clips, times, weights), with no memory of the frames drawn before: a
+	 * copy of this object is a complete saved state, and evaluate() gives the same pose again from it.
+	 * @note At most MaxLayers clips are mixed. When one more starts, the clip that weighs least in the pose is dropped.
+	 * @note Nothing here allocates.
+	 * @tparam precision_t Floating point type. Default float.
+	 */
+	template< typename precision_t = float >
+	requires (std::is_floating_point_v< precision_t >)
+	class ClipCrossFader final
+	{
+		public:
+
+			/** @brief The most clips mixed at the same time, the newest included. */
+			static constexpr size_t MaxLayers{4};
+
+			/**
+			 * @brief One clip being played.
+			 */
+			struct Layer final
+			{
+				/** @brief The clip, never null. */
+				std::shared_ptr< const AnimationClip< precision_t > > clip;
+				/** @brief The time inside the clip, in seconds. */
+				precision_t time{0};
+				/** @brief The speed multiplier of its clock. */
+				precision_t speed{1};
+				/** @brief How long the clip takes to cover the ones under it, in seconds. */
+				precision_t fadeDuration{0};
+				/** @brief How long it has been doing so, in seconds. */
+				precision_t fadeElapsed{0};
+				/** @brief The wrap mode. */
+				PlaybackWrap wrap{PlaybackWrap::Loop};
+				/** @brief True once a PlaybackWrap::Once clip reached its end; it holds its last frame. */
+				bool ended{false};
+				/** @brief True when the clip follows the phase of the layer above instead of its own clock. */
+				bool followsAbove{false};
+			};
+
+			/**
+			 * @brief Constructs a cross-fader that plays nothing.
+			 */
+			ClipCrossFader () noexcept = default;
+
+			/**
+			 * @brief Starts a clip over what is playing.
+			 * @note The first clip starts at once whatever the fade says: there is nothing to fade from.
+			 * @param clip The clip.
+			 * @param wrap The wrap mode.
+			 * @param fadeSeconds How long the clip takes to replace what is playing, in seconds. 0 is a cut.
+			 * @param start Where the clip starts. Default the first frame.
+			 * @return bool False, and nothing changes, when the clip is null or the fade is negative or not finite.
+			 */
+			[[nodiscard]]
+			bool
+			play (std::shared_ptr< const AnimationClip< precision_t > > clip, PlaybackWrap wrap, precision_t fadeSeconds = 0, ClipStart start = ClipStart::FromBeginning) noexcept
+			{
+				if ( clip == nullptr || !std::isfinite(fadeSeconds) || fadeSeconds < Zero )
+				{
+					return false;
+				}
+
+				/* A clip replaced before it was ever seen leaves nothing to fade from. */
+				while ( m_layers.size() > 1 && this->ownWeight(m_layers.size() - 1) <= Zero )
+				{
+					this->removeLayer(m_layers.size() - 1);
+				}
+
+				Layer layer{};
+				layer.clip = std::move(clip);
+				layer.speed = m_speed;
+				layer.wrap = wrap;
+
+				if ( start == ClipStart::InPhase && !m_layers.empty() )
+				{
+					auto & previous = m_layers.back();
+
+					if ( wrap == PlaybackWrap::Loop && previous.wrap == PlaybackWrap::Loop && layer.clip->duration() > Zero && previous.clip->duration() > Zero )
+					{
+						layer.time = phaseOf(previous) * layer.clip->duration();
+						previous.followsAbove = true;
+					}
+				}
+
+				if ( fadeSeconds <= Zero )
+				{
+					m_layers.clear();
+				}
+				else if ( !m_layers.empty() )
+				{
+					layer.fadeDuration = fadeSeconds;
+
+					if ( m_layers.full() )
+					{
+						this->removeLayer(this->lightestLayer());
+					}
+				}
+
+				m_layers.push_back(std::move(layer));
+
+				return true;
+			}
+
+			/**
+			 * @brief Drops every clip. The speed is kept.
+			 */
+			void
+			clear () noexcept
+			{
+				m_layers.clear();
+			}
+
+			/**
+			 * @brief Sets the speed multiplier of the newest clip, and of the clips started later.
+			 * @note The clips that leave keep the speed they had. A negative speed plays a looping clip backwards.
+			 * @param speed The speed (1 = normal, 0.5 = half, 2 = double).
+			 * @return bool False, and nothing changes, when the speed is not finite.
+			 */
+			[[nodiscard]]
+			bool
+			setSpeed (precision_t speed) noexcept
+			{
+				if ( !std::isfinite(speed) )
+				{
+					return false;
+				}
+
+				m_speed = speed;
+
+				if ( !m_layers.empty() )
+				{
+					m_layers.back().speed = speed;
+				}
+
+				return true;
+			}
+
+			/**
+			 * @brief Returns the speed multiplier of the newest clip.
+			 * @return precision_t
+			 */
+			[[nodiscard]]
+			precision_t
+			speed () const noexcept
+			{
+				return m_speed;
+			}
+
+			/**
+			 * @brief Advances every clip and every fade, and drops the clips that are fully covered.
+			 * @note The fades run in real time: the speed of a clip does not change how long it takes to come in.
+			 * @param deltaSeconds The time elapsed, in seconds. A negative or non-finite one changes nothing.
+			 */
+			void
+			advance (precision_t deltaSeconds) noexcept
+			{
+				if ( m_layers.empty() || !std::isfinite(deltaSeconds) || deltaSeconds < Zero )
+				{
+					return;
+				}
+
+				/* From the newest to the oldest: a clip that follows the phase above needs it advanced first. */
+				for ( size_t index = m_layers.size(); index-- > 0; )
+				{
+					auto & layer = m_layers[index];
+
+					if ( layer.followsAbove && index + 1 < m_layers.size() )
+					{
+						layer.time = phaseOf(m_layers[index + 1]) * layer.clip->duration();
+					}
+					else if ( !layer.ended )
+					{
+						const auto position = wrapPlaybackTime(layer.time + (deltaSeconds * layer.speed), layer.clip->duration(), layer.wrap);
+
+						layer.time = position.time;
+						layer.ended = position.ended;
+					}
+
+					layer.fadeElapsed = std::min(layer.fadeElapsed + deltaSeconds, layer.fadeDuration);
+				}
+
+				for ( size_t index = m_layers.size() - 1; index > 0; --index )
+				{
+					if ( this->ownWeight(index) >= One )
+					{
+						m_layers.erase(m_layers.begin(), std::next(m_layers.begin(), static_cast< std::ptrdiff_t >(index)));
+
+						break;
+					}
+				}
+			}
+
+			/**
+			 * @brief Writes the mixed pose.
+			 * @param skeleton The skeleton the clips drive.
+			 * @param pose The pose to write, one element per joint: the bind pose when nothing plays.
+			 * @param scratch A working pose of the same size, used only during a fade. Its content is lost.
+			 */
+			void
+			evaluate (const Skeleton< precision_t > & skeleton, std::span< JointPose< precision_t > > pose, std::span< JointPose< precision_t > > scratch) const noexcept
+			{
+				if ( m_layers.empty() )
+				{
+					sampleBindPose(skeleton, pose);
+
+					return;
+				}
+
+				sampleClipPose(*m_layers.front().clip, skeleton, m_layers.front().time, pose);
+
+				for ( size_t index = 1; index < m_layers.size(); ++index )
+				{
+					const auto weight = this->ownWeight(index);
+
+					if ( weight <= Zero )
+					{
+						continue;
+					}
+
+					sampleClipPose(*m_layers[index].clip, skeleton, m_layers[index].time, scratch);
+					mixPose(pose, std::span< const JointPose< precision_t > >{scratch}, weight);
+				}
+			}
+
+			/**
+			 * @brief Returns whether the newest clip is still running: false when nothing plays, and once a PlaybackWrap::Once
+			 * clip reached its end (a fade may still be running then: isFading()).
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			isPlaying () const noexcept
+			{
+				return !m_layers.empty() && !m_layers.back().ended;
+			}
+
+			/**
+			 * @brief Returns whether several clips are being mixed.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			isFading () const noexcept
+			{
+				return m_layers.size() > 1;
+			}
+
+			/**
+			 * @brief Returns the clips being played, from the oldest to the newest.
+			 * @return std::span< const Layer > Valid until the next play(), clear() or advance().
+			 */
+			[[nodiscard]]
+			std::span< const Layer >
+			layers () const noexcept
+			{
+				return std::span< const Layer >(m_layers.data(), m_layers.size());
+			}
+
+			/**
+			 * @brief Returns the share of a clip in the mixed pose. The shares of all the clips add up to 1.
+			 * @param index The index in layers().
+			 * @return precision_t In [0, 1]; 0 when there is no such clip.
+			 */
+			[[nodiscard]]
+			precision_t
+			weight (size_t index) const noexcept
+			{
+				if ( index >= m_layers.size() )
+				{
+					return Zero;
+				}
+
+				auto share = this->ownWeight(index);
+
+				for ( size_t above = index + 1; above < m_layers.size(); ++above )
+				{
+					share *= One - this->ownWeight(above);
+				}
+
+				return share;
+			}
+
+		private:
+
+			static constexpr precision_t Zero{0};
+			static constexpr precision_t One{1};
+
+			/**
+			 * @brief Returns how much a layer covers the ones under it, eased at both ends (Hermite cubic, 3x² - 2x³).
+			 * @param index The index of the layer.
+			 * @pre `index` is a layer.
+			 * @return precision_t In [0, 1]; 1 for the oldest layer, which has nothing under it.
+			 */
+			[[nodiscard]]
+			precision_t
+			ownWeight (size_t index) const noexcept
+			{
+				const auto & layer = m_layers[index];
+
+				if ( index == 0 || layer.fadeElapsed >= layer.fadeDuration )
+				{
+					return One;
+				}
+
+				const auto progress = layer.fadeElapsed / layer.fadeDuration;
+
+				return progress * progress * (precision_t{3} - (precision_t{2} * progress));
+			}
+
+			/**
+			 * @brief Returns the phase of a clip: its time over its duration.
+			 * @param layer The layer.
+			 * @pre The clip has a duration.
+			 * @return precision_t
+			 */
+			[[nodiscard]]
+			static
+			precision_t
+			phaseOf (const Layer & layer) noexcept
+			{
+				return layer.time / layer.clip->duration();
+			}
+
+			/**
+			 * @brief Returns the index of the layer that weighs least in the pose, the oldest one of equals.
+			 * @return size_t
+			 */
+			[[nodiscard]]
+			size_t
+			lightestLayer () const noexcept
+			{
+				size_t lightest = 0;
+
+				for ( size_t index = 1; index < m_layers.size(); ++index )
+				{
+					if ( this->weight(index) < this->weight(lightest) )
+					{
+						lightest = index;
+					}
+				}
+
+				return lightest;
+			}
+
+			/**
+			 * @brief Removes a layer.
+			 * @note The layer under it then follows the phase of the one above only if the removed layer did.
+			 * @param index The index of the layer.
+			 * @pre `index` is a layer.
+			 */
+			void
+			removeLayer (size_t index) noexcept
+			{
+				if ( index > 0 )
+				{
+					m_layers[index - 1].followsAbove = m_layers[index - 1].followsAbove && m_layers[index].followsAbove;
+				}
+
+				m_layers.erase(std::next(m_layers.begin(), static_cast< std::ptrdiff_t >(index)));
+			}
+
+			StaticVector< Layer, MaxLayers > m_layers;
+			precision_t m_speed{1};
+	};
+
+	using ClipCrossFaderF = ClipCrossFader< float >;
+	using ClipCrossFaderD = ClipCrossFader< double >;
+}
