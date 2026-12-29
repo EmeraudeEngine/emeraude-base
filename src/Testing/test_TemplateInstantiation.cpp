@@ -47,11 +47,14 @@
 /* Local inclusions: every header of the library. */
 // IWYU pragma: begin_keep
 #include "Algorithms/DelaunayTriangulation.hpp"
+#include "Algorithms/DepressionFill.hpp"
 #include "Algorithms/DiamondSquare.hpp"
+#include "Algorithms/FlowAccumulation.hpp"
 #include "Algorithms/GradientNoise.hpp"
 #include "Algorithms/KeyOrder.hpp"
 #include "Algorithms/Mandelbrot.hpp"
 #include "Algorithms/PerlinNoise.hpp"
+#include "Algorithms/ReliefView.hpp"
 #include "Algorithms/VoronoiNoise.hpp"
 #include "Algorithms/WorleyNoise.hpp"
 #include "Animation/AnimationChannel.hpp"
