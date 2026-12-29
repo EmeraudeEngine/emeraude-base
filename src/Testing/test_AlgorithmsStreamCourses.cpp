@@ -30,6 +30,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <ranges>
 #include <span>
 #include <string>
 #include <vector>
@@ -66,6 +67,12 @@ namespace
 	constexpr uint32_t RoughColumns{48};
 	constexpr uint32_t RoughRows{40};
 	constexpr double RoughThreshold{6.0};
+
+	/** @brief What a cell of the fan must drain to start a stretch: the axis does above the mouth, not far below it. */
+	constexpr double FanThreshold{60.0};
+
+	/** @brief The first cell of the row of the slope which carries the course of slopeCourse(). */
+	constexpr uint32_t SlopeCourseRow{2 * SlopeColumns};
 
 	/** @brief A slope which goes down along the columns only, by 3 at each one. */
 	std::vector< float >
@@ -131,6 +138,35 @@ namespace
 		return heights;
 	}
 
+	/** @brief The size of the fan, the column of its axis and the row where its valley opens. */
+	constexpr uint32_t FanColumns{21};
+	constexpr uint32_t FanRows{16};
+	constexpr size_t FanAxis{10};
+	constexpr size_t FanMouth{8};
+
+	/**
+	 * @brief A valley which opens on a rounded ridge: above the mouth the water gathers on the axis, below it a shared
+	 * water spreads to both sides, and the axis drains less and less.
+	 */
+	std::vector< float >
+	fanRelief ()
+	{
+		std::vector< float > heights(static_cast< size_t >(FanColumns) * FanRows);
+
+		for ( size_t cell = 0; cell < heights.size(); ++cell )
+		{
+			const auto column = cell % FanColumns;
+			const size_t row = cell / FanColumns;
+			const auto fromAxis = column > FanAxis ? column - FanAxis : FanAxis - column;
+			const auto fall = (FanRows - 1 - row) * 10;
+
+			/* Whole numbers: 100 keeps the lowest corner at 0. */
+			heights[cell] = static_cast< float >(row < FanMouth ? 100 + fall + (fromAxis * 10) : 100 + fall - (fromAxis * fromAxis));
+		}
+
+		return heights;
+	}
+
 	/** @brief A lake in the middle of the rough relief: 8 cells by 6. */
 	std::vector< uint8_t >
 	roughLake ()
@@ -156,9 +192,10 @@ namespace
 		size_t notLower{0}; /**< Stretches which do not end at a strictly lower cell. */
 		size_t fromASink{0}; /**< Stretches which start from a sink. */
 		size_t intoASink{0}; /**< Stretches which end at a sink. */
-		size_t belowTheThreshold{0}; /**< Stretches whose drained value is below the threshold, or is not the cell's. */
+		size_t underfed{0}; /**< Stretches which carry less than the threshold, or less than their own cell drains when it begins a course. */
 		size_t unordered{0}; /**< Stretches which do not start from a cell after the one of the stretch before. */
 		size_t cutShort{0}; /**< Stretches which end at a cell which starts none although a cell around it is lower. */
+		size_t narrowing{0}; /**< Stretches which carry more than the stretch which starts where they end. */
 		bool accepted{false};
 	};
 
@@ -184,6 +221,17 @@ namespace
 		});
 	}
 
+	/** @brief What the stretch which starts from a cell carries; -1 when none starts there. */
+	double
+	carriedFrom (std::span< const StreamCourses::Reach > reaches, uint32_t cell) noexcept
+	{
+		const auto found = std::ranges::find_if(reaches, [cell] (const StreamCourses::Reach & reach) noexcept {
+			return reach.from == cell;
+		});
+
+		return found != reaches.end() ? found->carried : -1.0;
+	}
+
 	/** @brief What is traced, and the step every stretch is expected to make. */
 	struct Traced final
 	{
@@ -205,9 +253,10 @@ namespace
 		census.notLower += relief.heights[reach.to] < relief.heights[reach.from] ? 0U : 1U;
 		census.fromASink += relief.isSink(reach.from) ? 1U : 0U;
 		census.intoASink += relief.isSink(reach.to) ? 1U : 0U;
-		census.belowTheThreshold += reach.drained >= traced.threshold && reach.drained == traced.drained[reach.from] ? 0U : 1U;
+		census.underfed += reach.carried < traced.threshold || ( traced.drained[reach.from] >= traced.threshold && reach.carried < traced.drained[reach.from] ) ? 1U : 0U;
 		census.unordered += index == 0 || reaches[index - 1].from < reach.from ? 0U : 1U;
 		census.cutShort += relief.isSink(reach.to) || startsAt(reaches, reach.to) || !hasLower(relief, reach.to) ? 0U : 1U;
+		census.narrowing += startsAt(reaches, reach.to) && carriedFrom(reaches, reach.to) < reach.carried ? 1U : 0U;
 	}
 
 	/** @brief Traces a relief and counts its stretches. */
@@ -244,6 +293,43 @@ namespace
 		}
 
 		return census({.relief = relief, .drained = flow.drained(), .threshold = threshold, .step = static_cast< int64_t >(ValleyColumns)});
+	}
+
+	/** @brief The fan, its water shared with an exponent, traced from a threshold the axis falls under below the mouth. */
+	Census
+	fanCensus (float exponent)
+	{
+		const auto heights = fanRelief();
+		const ReliefView relief{.heights = heights, .columns = FanColumns, .rows = FanRows, .sinks = {}};
+
+		FlowAccumulation flow;
+
+		if ( !flow.accumulate(relief, exponent) )
+		{
+			return {};
+		}
+
+		return census({.relief = relief, .drained = flow.drained(), .threshold = FanThreshold, .step = 0});
+	}
+
+	/** @brief The stretches of one row of the slope, of which three cells alone drain something. */
+	std::vector< StreamCourses::Reach >
+	slopeCourse ()
+	{
+		const auto heights = slopeRelief();
+		std::vector< double > drained(heights.size(), 0.0);
+		drained[SlopeCourseRow + 1] = 9.0;
+		drained[SlopeCourseRow + 4] = 20.0;
+		drained[SlopeCourseRow + 5] = 7.0;
+
+		StreamCourses courses;
+
+		if ( !courses.trace({.heights = heights, .columns = SlopeColumns, .rows = SlopeRows, .sinks = {}}, drained, 5.0) )
+		{
+			return {};
+		}
+
+		return {courses.reaches().begin(), courses.reaches().end()};
 	}
 
 	/** @brief The rough relief with its lake, filled, its water shared with an exponent, traced from RoughThreshold. */
@@ -325,7 +411,7 @@ TEST(AlgorithmsStreamCourses, DownASlopeEveryCellGoesToTheNextColumn)
 	EXPECT_EQ(result.count, static_cast< size_t >(SlopeRows) * (SlopeColumns - 1));
 	EXPECT_EQ(result.notByTheStep, 0U);
 	EXPECT_EQ(result.notLower, 0U);
-	EXPECT_EQ(result.belowTheThreshold, 0U);
+	EXPECT_EQ(result.underfed, 0U);
 	EXPECT_EQ(result.unordered, 0U);
 	EXPECT_EQ(result.cutShort, 0U);
 }
@@ -362,10 +448,10 @@ TEST(AlgorithmsStreamCourses, OfTwoEqualSlopesTheFirstCellAroundIsKept)
 	ASSERT_EQ(courses.reaches().size(), 1U);
 	EXPECT_EQ(courses.reaches().front().from, 4U);
 	EXPECT_EQ(courses.reaches().front().to, 1U);
-	EXPECT_EQ(courses.reaches().front().drained, 1.0);
+	EXPECT_EQ(courses.reaches().front().carried, 1.0);
 }
 
-TEST(AlgorithmsStreamCourses, OnlyTheCellsWhichDrainEnoughStartAStretch)
+TEST(AlgorithmsStreamCourses, ACourseBeginsWhereACellDrainsEnough)
 {
 	/* The talweg alone drains 9 cells or more: one stretch per row but the last, each to the row below. */
 	const auto talweg = valleyCensus(5.0);
@@ -373,7 +459,7 @@ TEST(AlgorithmsStreamCourses, OnlyTheCellsWhichDrainEnoughStartAStretch)
 	ASSERT_TRUE(talweg.accepted);
 	EXPECT_EQ(talweg.count, static_cast< size_t >(ValleyRows) - 1);
 	EXPECT_EQ(talweg.notByTheStep, 0U);
-	EXPECT_EQ(talweg.belowTheThreshold, 0U);
+	EXPECT_EQ(talweg.underfed, 0U);
 	EXPECT_EQ(talweg.cutShort, 0U);
 
 	/* From 3 cells: two cells of each side join the talweg in every row, and no course stops before the last row. */
@@ -382,7 +468,7 @@ TEST(AlgorithmsStreamCourses, OnlyTheCellsWhichDrainEnoughStartAStretch)
 	ASSERT_TRUE(withSides.accepted);
 	EXPECT_EQ(withSides.count, (static_cast< size_t >(ValleyRows) * 4) + ValleyRows - 1);
 	EXPECT_EQ(withSides.notLower, 0U);
-	EXPECT_EQ(withSides.belowTheThreshold, 0U);
+	EXPECT_EQ(withSides.underfed, 0U);
 	EXPECT_EQ(withSides.unordered, 0U);
 	EXPECT_EQ(withSides.cutShort, 0U);
 
@@ -418,16 +504,20 @@ TEST(AlgorithmsStreamCourses, AValueWhichIsNotANumberIsBelowEveryThreshold)
 {
 	const auto heights = slopeRelief();
 	std::vector< double > drained(heights.size(), 1.0);
-	drained[3] = std::numeric_limits< double >::quiet_NaN();
-	drained[12] = std::numeric_limits< double >::quiet_NaN();
+	/* The first cell of two rows, which nothing feeds, and a cell further down a third row. */
+	drained[0] = std::numeric_limits< double >::quiet_NaN();
+	drained[SlopeColumns] = std::numeric_limits< double >::quiet_NaN();
+	drained[SlopeCourseRow + 4] = std::numeric_limits< double >::quiet_NaN();
 
 	StreamCourses courses;
 
 	ASSERT_TRUE(courses.trace({.heights = heights, .columns = SlopeColumns, .rows = SlopeRows, .sinks = {}}, drained, 0.0));
 	EXPECT_EQ(courses.reaches().size(), (static_cast< size_t >(SlopeRows) * (SlopeColumns - 1)) - 2);
-	EXPECT_FALSE(startsAt(courses.reaches(), 3));
-	EXPECT_FALSE(startsAt(courses.reaches(), 12));
-	EXPECT_TRUE(startsAt(courses.reaches(), 4));
+	EXPECT_FALSE(startsAt(courses.reaches(), 0));
+	EXPECT_FALSE(startsAt(courses.reaches(), SlopeColumns));
+	EXPECT_TRUE(startsAt(courses.reaches(), 1));
+	/* It begins no course, and carries the one which reaches it: a number. */
+	EXPECT_EQ(carriedFrom(courses.reaches(), SlopeCourseRow + 4), 1.0);
 }
 
 TEST(AlgorithmsStreamCourses, OnAFilledReliefEveryStretchGoesStrictlyDown)
@@ -439,8 +529,9 @@ TEST(AlgorithmsStreamCourses, OnAFilledReliefEveryStretchGoesStrictlyDown)
 	EXPECT_GT(shared.count, 0U);
 	EXPECT_EQ(shared.notLower, 0U);
 	EXPECT_EQ(shared.fromASink, 0U);
-	EXPECT_EQ(shared.belowTheThreshold, 0U);
+	EXPECT_EQ(shared.underfed, 0U);
 	EXPECT_EQ(shared.unordered, 0U);
+	EXPECT_EQ(shared.cutShort, 0U);
 
 	const auto steepest = roughCensus(SteepestOnly);
 
@@ -448,6 +539,39 @@ TEST(AlgorithmsStreamCourses, OnAFilledReliefEveryStretchGoesStrictlyDown)
 	EXPECT_GT(steepest.count, 0U);
 	EXPECT_EQ(steepest.notLower, 0U);
 	EXPECT_EQ(steepest.fromASink, 0U);
-	EXPECT_EQ(steepest.belowTheThreshold, 0U);
+	EXPECT_EQ(steepest.underfed, 0U);
 	EXPECT_EQ(steepest.unordered, 0U);
+}
+
+TEST(AlgorithmsStreamCourses, ACourseBegunGoesDownToTheEnd)
+{
+	/* One row of the slope: 9 at its second cell, 20 at its fifth, 7 at its sixth, nothing elsewhere; from 5. */
+	const auto reaches = slopeCourse();
+
+	/* From the second cell to the last but one: the last has no lower cell around. */
+	ASSERT_EQ(reaches.size(), static_cast< size_t >(SlopeColumns) - 2);
+	EXPECT_EQ(reaches.front().from, SlopeCourseRow + 1);
+	EXPECT_EQ(reaches.back().to, SlopeCourseRow + SlopeColumns - 1);
+
+	/* The cells which drain nothing carry what came from above; a cell which drains less than came carries what came. */
+	EXPECT_EQ(carriedFrom(reaches, SlopeCourseRow), -1.0);
+	EXPECT_EQ(carriedFrom(reaches, SlopeCourseRow + 1), 9.0);
+	EXPECT_EQ(carriedFrom(reaches, SlopeCourseRow + 2), 9.0);
+	EXPECT_EQ(carriedFrom(reaches, SlopeCourseRow + 3), 9.0);
+	EXPECT_EQ(carriedFrom(reaches, SlopeCourseRow + 4), 20.0);
+	EXPECT_EQ(carriedFrom(reaches, SlopeCourseRow + 5), 20.0);
+	EXPECT_EQ(carriedFrom(reaches, SlopeCourseRow + 6), 20.0);
+}
+
+TEST(AlgorithmsStreamCourses, AWaterWhichSpreadsDoesNotCutItsCourse)
+{
+	/* Below the mouth of the valley the shared water leaves the axis, which soon drains less than the threshold. */
+	const auto fan = fanCensus(4.0F);
+
+	ASSERT_TRUE(fan.accepted);
+	EXPECT_GT(fan.count, static_cast< size_t >(FanRows) - 2);
+	EXPECT_EQ(fan.notLower, 0U);
+	EXPECT_EQ(fan.unordered, 0U);
+	EXPECT_EQ(fan.cutShort, 0U);
+	EXPECT_EQ(fan.narrowing, 0U);
 }

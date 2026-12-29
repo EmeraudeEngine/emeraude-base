@@ -11,7 +11,7 @@ about a grid of heights: how much ground drains through each cell, and along whi
 | `DepressionFill.hpp` | `DepressionFill::fill(relief)`: the surface on which the water of every cell reaches an outlet by going down. `surface()`, `filledRelief(sinks)` (the view to hand to the flow), `raisedCount()` |
 | `FlowAccumulation.hpp` | `FlowAccumulation::accumulate(relief, exponent)`: one unit of water on every cell, followed down. `drained()`: per cell, the number of cells whose water passes through it, itself included (a `double`) |
 
-| `StreamCourses.hpp` | `StreamCourses::trace(relief, drained, threshold)`: for every cell which drains the threshold at least, the stretch from it to the lower cell around with the steepest slope. `reaches()`: `Reach{from, to, drained}`, by increasing `from`, one per cell at most |
+| `StreamCourses.hpp` | `StreamCourses::trace(relief, drained, threshold)`: from every cell which drains the threshold at least, the course down to an outlet along the steepest slope, one stretch per cell. `reaches()`: `Reach{from, to, carried}`, by increasing `from`, one per cell at most |
 
 ### The contracts
 
@@ -44,7 +44,7 @@ about a grid of heights: how much ground drains through each cell, and along whi
 `FlowAccumulation::drained()` is a field: a value per cell. A stream is a LINE, and a consumer which needs one (a bed painted on a ground, a
 river, a path of erosion) must not threshold the field cell by cell: a course one cell wide which runs diagonally is a chain of cells touching
 by their corners, and anything which reads between the cells (a texture filter, a blend) finds a gap at every step. `StreamCourses` gives the
-stretches to draw, each with what its upper cell drains, so that the consumer draws segments of the width it wants.
+stretches to draw, each with what its course carries there, so that the consumer draws segments of the width it wants.
 
 - The cell a stretch ends at is the lower cell around with the steepest slope (the drop over the length of the step: the single direction
   "D8", J. F. O'Callaghan and D. M. Mark, *Computer Vision, Graphics, and Image Processing* 28(3), 1984). Of two equal slopes the first in the
@@ -52,15 +52,26 @@ stretches to draw, each with what its upper cell drains, so that the consumer dr
 - A sink starts no stretch and may end one; a cell without a lower cell around starts none. A drained value which is not a number is below
   every threshold. Refused, with a message and an empty result: a view which is not valid, a height which is not finite, a number of drained
   values which is not the number of cells, a threshold below 0 or which is not a number.
-- ⚠️ **Continuity depends on how the water was shared.** With the steepest neighbour alone (an infinite exponent) and no two equal steepest
-  slopes around a cell, the cell a stretch ends at drains more than the one it starts from: a course goes on down to an outlet. With the water
-  shared between several cells, the main receiver may drain less than the threshold: the course ends one stretch past the last cell which
-  drains enough, and several neighbouring cells above the threshold give parallel courses (drawn wide enough, they merge into one bed).
+- ⚠️ **A course begun goes down to the end** (owner decision, 2026-12-29: "Un lit commencé descend jusqu'au bout"). A cell which drains the
+  threshold BEGINS a course; every cell below it along the steepest slope is on the course, whatever it drains itself, down to a sink or to a
+  cell without a lower cell around. `Reach::carried` is the most drained by a cell which begins a course among the cell of the stretch and
+  those above it on the course: never below the threshold, never less than a stretch which ends where this one starts, so a width drawn from
+  it does not narrow on the way down. The network of a terrain tool: all that lies below a source is a stream.
+  - Why: the first version (pushed at `64df62f`) gave a stretch to the cells which drain the threshold and to them alone. With the water
+    shared between several cells, the steepest neighbour may drain less than the threshold where the water spreads (the foot of a valley
+    opening on a rounded slope): the course stopped there and began again lower, where the water gathered. Seen on the first user's
+    pictures as a bed ending in the grass, found by the macOS peer. Only an accumulation towards the steepest neighbour alone was continuous
+    by itself, and that header said so without closing the other case.
+  - Several neighbouring cells above the threshold still give parallel courses: drawn wide enough they merge into one bed, or braid.
+  - Cost: one byte per cell during the call and a sort of the stretches by height (the first user's relief, 4.2 million cells, 220 735
+    stretches: the whole drainage went from about 830 to about 870 ms at load, log values, not a measurement).
 - The first user's pictures (an application's terrain, 8 m cells, beds from 1 hectare): an exponent of 4 gives bands 20 to 30 m wide, the
   steepest neighbour alone gives thin courses in straight parallel segments along the eight directions of the grid, 10 was kept by the owner
-  (winding beds between the two). 202 822 stretches, 1 809 km, traced in a few tens of milliseconds.
-- Tests: `src/Testing/test_AlgorithmsStreamCourses.cpp`, 8 tests (the refusals, a slope, a diagonal slope, the tie, a valley with the
-  thresholds, a sink, a value which is not a number, a filled rough relief). No random relief: whole numbers only.
+  (winding beds between the two). 220 735 stretches, 1 972 km (202 822 and 1 809 km before the courses went down to the end).
+- Tests: `src/Testing/test_AlgorithmsStreamCourses.cpp`, 10 tests (the refusals, a slope, a diagonal slope, the tie, a valley with the
+  thresholds, a sink, a value which is not a number, a filled rough relief, a course across cells which drain nothing with what each stretch
+  carries, a valley opening on a rounded ridge where a shared water spreads). The last two failed on the first version (3 stretches for 6;
+  11 for more than 14 and one course cut short). No random relief: whole numbers only.
 
 ### Known gaps
 
