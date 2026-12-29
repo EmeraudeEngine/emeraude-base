@@ -55,6 +55,7 @@
 #include "Algorithms/Mandelbrot.hpp"
 #include "Algorithms/PerlinNoise.hpp"
 #include "Algorithms/ReliefView.hpp"
+#include "Algorithms/StreamCourses.hpp"
 #include "Algorithms/VoronoiNoise.hpp"
 #include "Algorithms/WorleyNoise.hpp"
 #include "Animation/AnimationChannel.hpp"

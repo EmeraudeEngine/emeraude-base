@@ -1,8 +1,8 @@
-## Algorithms: where the water of a relief goes — `ReliefView`, `DepressionFill`, `FlowAccumulation` (2026-12-29)
+## Algorithms: where the water of a relief goes — `ReliefView`, `DepressionFill`, `FlowAccumulation`, `StreamCourses` (2026-12-29)
 
-Three headers of `src/Algorithms/` (header-only, `EmEn::Base::Algorithms`), owner decisions of 2026-12-29 ("Deux classes : DepressionFill +
-FlowAccumulation", "Flux multiple, exposant réglable"). They answer one question about a grid of heights: how much ground drains through each
-cell. First user: an application's terrain, which paints dry stream beds where much water passes (engine graphics doc
+Four headers of `src/Algorithms/` (header-only, `EmEn::Base::Algorithms`), owner decisions of 2026-12-29 ("Deux classes : DepressionFill +
+FlowAccumulation", "Flux multiple, exposant réglable", then "Troisième classe dans emeraude-base" for the courses). They answer two questions
+about a grid of heights: how much ground drains through each cell, and along which lines. First user: an application's terrain, which paints dry stream beds where much water passes (engine graphics doc
 `64-heightfield-masks.md` § Who writes them).
 
 | Header | What it is |
@@ -10,6 +10,8 @@ cell. First user: an application's terrain, which paints dry stream beds where m
 | `ReliefView.hpp` | `ReliefView`: what the two algorithms read. Two spans it does not own (`heights`, row by row; `sinks`, empty or one value per cell, not 0 where the water leaves the relief: a sea, a lake), `columns`, `rows`. `isValid()`, `isFinite()`, `isSink()`, `isOnBorder()`, `forEachNeighbour(cell, function)` (the 4 straight then the 4 diagonal cells which exist) |
 | `DepressionFill.hpp` | `DepressionFill::fill(relief)`: the surface on which the water of every cell reaches an outlet by going down. `surface()`, `filledRelief(sinks)` (the view to hand to the flow), `raisedCount()` |
 | `FlowAccumulation.hpp` | `FlowAccumulation::accumulate(relief, exponent)`: one unit of water on every cell, followed down. `drained()`: per cell, the number of cells whose water passes through it, itself included (a `double`) |
+
+| `StreamCourses.hpp` | `StreamCourses::trace(relief, drained, threshold)`: for every cell which drains the threshold at least, the stretch from it to the lower cell around with the steepest slope. `reaches()`: `Reach{from, to, drained}`, by increasing `from`, one per cell at most |
 
 ### The contracts
 
@@ -37,6 +39,29 @@ cell. First user: an application's terrain, which paints dry stream beds where m
 - One thread at a time per object. Memory, for N cells: the fill keeps N floats (the surface) and, during the call, N bytes and a shore of 12
   bytes per cell waiting on it; the flow keeps N doubles (the result) and, during the call, N keys of 8 bytes.
 
+### The courses of the streams: a line is traced, never read off the drained area
+
+`FlowAccumulation::drained()` is a field: a value per cell. A stream is a LINE, and a consumer which needs one (a bed painted on a ground, a
+river, a path of erosion) must not threshold the field cell by cell: a course one cell wide which runs diagonally is a chain of cells touching
+by their corners, and anything which reads between the cells (a texture filter, a blend) finds a gap at every step. `StreamCourses` gives the
+stretches to draw, each with what its upper cell drains, so that the consumer draws segments of the width it wants.
+
+- The cell a stretch ends at is the lower cell around with the steepest slope (the drop over the length of the step: the single direction
+  "D8", J. F. O'Callaghan and D. M. Mark, *Computer Vision, Graphics, and Image Processing* 28(3), 1984). Of two equal slopes the first in the
+  order of `ReliefView::forEachNeighbour()` is kept: the same courses on every compiler and OS.
+- A sink starts no stretch and may end one; a cell without a lower cell around starts none. A drained value which is not a number is below
+  every threshold. Refused, with a message and an empty result: a view which is not valid, a height which is not finite, a number of drained
+  values which is not the number of cells, a threshold below 0 or which is not a number.
+- ⚠️ **Continuity depends on how the water was shared.** With the steepest neighbour alone (an infinite exponent) and no two equal steepest
+  slopes around a cell, the cell a stretch ends at drains more than the one it starts from: a course goes on down to an outlet. With the water
+  shared between several cells, the main receiver may drain less than the threshold: the course ends one stretch past the last cell which
+  drains enough, and several neighbouring cells above the threshold give parallel courses (drawn wide enough, they merge into one bed).
+- The first user's pictures (an application's terrain, 8 m cells, beds from 1 hectare): an exponent of 4 gives bands 20 to 30 m wide, the
+  steepest neighbour alone gives thin courses in straight parallel segments along the eight directions of the grid, 10 was kept by the owner
+  (winding beds between the two). 202 822 stretches, 1 809 km, traced in a few tens of milliseconds.
+- Tests: `src/Testing/test_AlgorithmsStreamCourses.cpp`, 8 tests (the refusals, a slope, a diagonal slope, the tie, a valley with the
+  thresholds, a sink, a value which is not a number, a filled rough relief). No random relief: whole numbers only.
+
 ### Known gaps
 
 - ⚠️ **Across a filled depression or a level stretch the flow draws straight lines.** The surface climbs there by one step of a float per cell
@@ -62,6 +87,6 @@ columns above it whatever the exponent, the shares at exponent 1 against their c
 very small slope beside a cliff, and on the filled random relief all the water at the border or in the lake with no cell inside keeping any.
 The bodies hold assertions only (the ledger's § How clang-tidy counts a GoogleTest assertion).
 
-Verified: Linux x86-64 (GCC and clang, Release and ASan / UBSan) and macOS arm64 (AppleClang, Release and ASan / UBSan), 2026-12-29. On the
-first user's relief of 4.2 million cells the two give the same counts to the unit (cells raised, cells above an area), with and without sinks.
-Not run: Windows.
+Verified: Linux x86-64 (GCC and clang, Release and ASan / UBSan), macOS arm64 (AppleClang, Release and ASan / UBSan) and Windows x86-64
+(MSVC, Release and ASan), 2026-12-29. On the first user's relief of 4.2 million cells the three give the same counts to the unit (cells raised,
+cells above an area), with and without sinks.
