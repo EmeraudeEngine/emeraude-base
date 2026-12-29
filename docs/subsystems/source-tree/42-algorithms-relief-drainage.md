@@ -61,3 +61,7 @@ surface; for the flow, nothing moves on a level relief, straight lines down a sl
 columns above it whatever the exponent, the shares at exponent 1 against their closed form, everything at the bottom of a funnel, a sink, the
 very small slope beside a cliff, and on the filled random relief all the water at the border or in the lake with no cell inside keeping any.
 The bodies hold assertions only (the ledger's § How clang-tidy counts a GoogleTest assertion).
+
+Verified: Linux x86-64 (GCC and clang, Release and ASan / UBSan) and macOS arm64 (AppleClang, Release and ASan / UBSan), 2026-12-29. On the
+first user's relief of 4.2 million cells the two give the same counts to the unit (cells raised, cells above an area), with and without sinks.
+Not run: Windows.
