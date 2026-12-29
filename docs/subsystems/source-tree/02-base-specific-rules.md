@@ -71,6 +71,7 @@
 - **AnimationClip**: Named collection of channels, duration auto-computed, skeleton-independent (joints referenced by index)
 - **Skin**: Mesh-to-skeleton binding (joint index remapping, inverse bind matrices, GLTF JOINTS_0 indirection)
 - **PlaybackWrap**, **JointPose**, **ClipCrossFader** (2026-12-29): the time of a clip, a pose and the mix of two, the clips being cross-faded — see [`43-animation-cross-fade.md`](43-animation-cross-fade.md)
+- **JointMask**, **LayeredClipPlayer** (2026-12-29): the joints an overlay drives, a body and the clips over a part of it — see [`44-animation-overlays.md`](44-animation-overlays.md)
 - No thread, no allocation, no resource: the playback of a named clip and the skinning stay the engine's. Consumed by `src/Animations/` for runtime evaluation and by loaders (GLTF, MD5)
 
 **Math/** - Complete 2D/3D math library

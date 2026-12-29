@@ -51,8 +51,8 @@ namespace EmEn::Base::Animation
 	requires (std::is_floating_point_v< precision_t >)
 	struct JointPose final
 	{
-		Math::Vector< 3, precision_t > translation{};
-		Math::Quaternion< precision_t > rotation{};
+		Math::Vector< 3, precision_t > translation;
+		Math::Quaternion< precision_t > rotation;
 		Math::Vector< 3, precision_t > scale{1, 1, 1};
 	};
 
