@@ -8,7 +8,8 @@
 - `Animation/Skin.hpp` - Mesh-to-skeleton binding, joint remapping, inverse bind matrices, and the root transform above the root joints (`setRootTransform()`, the glTF mesh-node correction, 2026-10-01)
 - `Animation/ClipCrossFader.hpp`, `Animation/JointPose.hpp`, `Animation/PlaybackWrap.hpp` - The clips being mixed, a pose and the mix of two, the time of a clip ([`43-animation-cross-fade.md`](43-animation-cross-fade.md))
 - `Animation/LayeredClipPlayer.hpp`, `Animation/JointMask.hpp` - The clips over a part of the body, the joints they drive ([`44-animation-overlays.md`](44-animation-overlays.md))
-- `Animation/GaitBlend.hpp`, `Animation/GaitAnalysis.hpp` - The gaits of a character mixed by its speed, the landings of its feet read from a clip ([`45-animation-gait-blend.md`](45-animation-gait-blend.md))
+- `Animation/GaitBlend.hpp`, `Animation/GaitAnalysis.hpp` - The gaits of a character mixed by its velocity, the landings of its feet read from a clip ([`45-animation-gait-blend.md`](45-animation-gait-blend.md))
+- `Animation/LimbReach.hpp` - A leg or an arm folded to reach a place ([`46-animation-limb-reach.md`](46-animation-limb-reach.md))
 
 ### Math (critical)
 - `Vector.hpp` - 2D/3D/4D vectors

@@ -45,6 +45,7 @@
 #include "Animation/ClipCrossFader.hpp"
 #include "Animation/Joint.hpp"
 #include "Animation/JointPose.hpp"
+#include "Animation/LimbReach.hpp"
 #include "Animation/PlaybackWrap.hpp"
 #include "Animation/Skeleton.hpp"
 #include "Math/Base.hpp"

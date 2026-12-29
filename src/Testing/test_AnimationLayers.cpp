@@ -49,6 +49,7 @@
 #include "Animation/JointMask.hpp"
 #include "Animation/JointPose.hpp"
 #include "Animation/LayeredClipPlayer.hpp"
+#include "Animation/LimbReach.hpp"
 #include "Animation/PlaybackWrap.hpp"
 #include "Animation/Skeleton.hpp"
 #include "Math/Base.hpp"

@@ -36,6 +36,7 @@
 /* Local inclusions. */
 #include "AnimationChannel.hpp"
 #include "AnimationClip.hpp"
+#include "Joint.hpp"
 #include "Math/Quaternion.hpp"
 #include "Math/Vector.hpp"
 #include "Skeleton.hpp"
@@ -174,6 +175,36 @@ namespace EmEn::Base::Animation
 					break;
 			}
 		}
+	}
+
+	/**
+	 * @brief Returns the transform of a joint in the space of the character, its parents applied.
+	 * @note It walks up to the root: for a few joints, not for a whole pose.
+	 * @param skeleton The skeleton.
+	 * @param pose The pose, one element per joint.
+	 * @param index The joint.
+	 * @pre The skeleton is valid, `index` is one of its joints, and `pose` holds them all.
+	 * @return JointPose< precision_t > Its scale is the product of those of its parents: exact when they are uniform.
+	 */
+	template< typename precision_t >
+	requires (std::is_floating_point_v< precision_t >)
+	[[nodiscard]]
+	JointPose< precision_t >
+	jointInCharacter (const Skeleton< precision_t > & skeleton, std::span< const JointPose< precision_t > > pose, size_t index) noexcept
+	{
+		auto joint = pose[index];
+
+		/* NOTE: A parent comes before its child (isValid()): the walk up ends. */
+		for ( auto parentIndex = skeleton.joint(index).parentIndex; parentIndex != NoParent; parentIndex = skeleton.joint(static_cast< size_t >(parentIndex)).parentIndex )
+		{
+			const auto & parent = pose[static_cast< size_t >(parentIndex)];
+
+			joint.translation = (parent.rotation * (joint.translation * parent.scale)) + parent.translation;
+			joint.rotation = parent.rotation * joint.rotation;
+			joint.scale = joint.scale * parent.scale;
+		}
+
+		return joint;
 	}
 
 	using JointPoseF = JointPose< float >;

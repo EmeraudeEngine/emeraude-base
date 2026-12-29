@@ -67,6 +67,7 @@
 #include "Animation/JointMask.hpp"
 #include "Animation/JointPose.hpp"
 #include "Animation/LayeredClipPlayer.hpp"
+#include "Animation/LimbReach.hpp"
 #include "Animation/MD5AnimParser.hpp"
 #include "Animation/PlaybackWrap.hpp"
 #include "Animation/Skeleton.hpp"
@@ -358,6 +359,10 @@ template struct EmEn::Base::Animation::Gait<>;
 template class EmEn::Base::Animation::GaitBlend<>;
 template class EmEn::Base::Animation::GaitBlend< double >;
 template struct EmEn::Base::Animation::GaitCycle<>;
+template struct EmEn::Base::Animation::GaitLeg<>;
+template struct EmEn::Base::Animation::GaitLeg< double >;
+template struct EmEn::Base::Animation::GaitLegs<>;
+template struct EmEn::Base::Animation::GaitLegs< double >;
 template struct EmEn::Base::Animation::GaitState<>;
 template std::optional< EmEn::Base::Animation::GaitCycle< float > > EmEn::Base::Animation::analyzeGait(const EmEn::Base::Animation::AnimationClip< float > &, const EmEn::Base::Animation::Skeleton< float > &, const EmEn::Base::Animation::FootJoints &) noexcept;
 template std::optional< EmEn::Base::Animation::GaitCycle< double > > EmEn::Base::Animation::analyzeGait(const EmEn::Base::Animation::AnimationClip< double > &, const EmEn::Base::Animation::Skeleton< double > &, const EmEn::Base::Animation::FootJoints &) noexcept;
@@ -367,7 +372,9 @@ template struct EmEn::Base::Animation::JointPose<>;
 template class EmEn::Base::Animation::LayeredClipPlayer<>;
 template class EmEn::Base::Animation::LayeredClipPlayer< double >;
 template struct EmEn::Base::Animation::LayeredPoseBuffers<>;
+template struct EmEn::Base::Animation::LimbTarget<>;
 template class EmEn::Base::Animation::MD5AnimParser<>;
+template struct EmEn::Base::Animation::Pace<>;
 template struct EmEn::Base::Animation::PlaybackPosition<>;
 template struct EmEn::Base::Animation::QuaternionKeyFrame<>;
 template class EmEn::Base::Animation::Skeleton<>;

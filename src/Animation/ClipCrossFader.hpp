@@ -41,7 +41,9 @@
 #include "AnimationClip.hpp"
 #include "GaitBlend.hpp"
 #include "JointPose.hpp"
+#include "LimbReach.hpp" // IWYU pragma: keep (reachWithLimb(), reached through the gait blend: one unit asks for it, another asks to remove it)
 #include "Math/Base.hpp" // IWYU pragma: keep (cubicSplineInterpolation(), reached through the sampling templates: one unit asks for it, another asks to remove it)
+#include "Math/Vector.hpp"
 #include "PlaybackWrap.hpp"
 #include "Skeleton.hpp"
 #include "StaticVector.hpp"
@@ -71,7 +73,7 @@ namespace EmEn::Base::Animation
 	 * from 0 to 1 over its fade: a clip replaced in the middle of its own fade keeps fading while the next one covers it, so
 	 * an interruption never makes the pose jump. A layer fully covered is dropped.
 	 *
-	 * A layer plays a clip, or a GaitBlend: the clips of a character at rest, walking and running, mixed by its speed. A clip
+	 * A layer plays a clip, or a GaitBlend: the clips of a character at rest, walking and running, mixed by its velocity. A clip
 	 * covers a blend, and a blend a clip, as two clips do.
 	 *
 	 * @note The pose is a function of the layers alone (clips, times, weights), with no memory of the frames drawn before: a
@@ -162,8 +164,8 @@ namespace EmEn::Base::Animation
 			}
 
 			/**
-			 * @brief Starts a blend over what is playing. It loops, and follows the speed of the body (setGaitSpeed()).
-			 * @note It starts at the speed of the body, without the delay of a change. When the same blend is still leaving, it
+			 * @brief Starts a blend over what is playing. It loops, and follows the velocity of the body (setGaitVelocity()).
+			 * @note It starts at the velocity of the body, without the delay of a change. When the same blend is still leaving, it
 			 * goes on from where that one is: a blow interrupted by the walk gives the walk back in step.
 			 * @param blend The blend.
 			 * @param fadeSeconds How long it takes to replace what is playing, in seconds. 0 is a cut.
@@ -179,7 +181,7 @@ namespace EmEn::Base::Animation
 				}
 
 				Layer layer{};
-				layer.gait.speed = m_gaitSpeed;
+				layer.gait.velocity = m_gaitVelocity;
 
 				/* NOTE: The newest of them, the one nearest to what is seen. */
 				for ( const auto & playing : m_layers )
@@ -199,34 +201,35 @@ namespace EmEn::Base::Animation
 			}
 
 			/**
-			 * @brief Sets the speed of the body, which the blends follow, the leaving ones included.
+			 * @brief Sets the velocity of the body, which the blends follow, the leaving ones included.
 			 * @note Not the speed of a clock: setSpeed() is.
-			 * @param speed The speed, in the unit the blends were made with.
-			 * @return bool False, and nothing changes, when the speed is negative or not finite.
+			 * @param velocity The velocity, in the frame of the character, in the unit the blends were made with. Its vertical part
+			 * is left out: a gait is horizontal.
+			 * @return bool False, and nothing changes, when it is not finite.
 			 */
 			[[nodiscard]]
 			bool
-			setGaitSpeed (precision_t speed) noexcept
+			setGaitVelocity (const Math::Vector< 3, precision_t > & velocity) noexcept
 			{
-				if ( !std::isfinite(speed) || speed < Zero )
+				if ( !std::isfinite(velocity[Math::X]) || !std::isfinite(velocity[Math::Y]) || !std::isfinite(velocity[Math::Z]) )
 				{
 					return false;
 				}
 
-				m_gaitSpeed = speed;
+				m_gaitVelocity = {velocity[Math::X], Zero, velocity[Math::Z]};
 
 				return true;
 			}
 
 			/**
-			 * @brief Returns the speed of the body, which the blends follow.
-			 * @return precision_t
+			 * @brief Returns the velocity of the body, which the blends follow.
+			 * @return const Math::Vector< 3, precision_t > & Horizontal.
 			 */
 			[[nodiscard]]
-			precision_t
-			gaitSpeed () const noexcept
+			const Math::Vector< 3, precision_t > &
+			gaitVelocity () const noexcept
 			{
-				return m_gaitSpeed;
+				return m_gaitVelocity;
 			}
 
 			/**
@@ -295,7 +298,7 @@ namespace EmEn::Base::Animation
 
 					if ( layer.blend != nullptr )
 					{
-						layer.blend->advance(layer.gait, deltaSeconds * std::max(layer.speed, Zero), m_gaitSpeed);
+						layer.blend->advance(layer.gait, deltaSeconds * std::max(layer.speed, Zero), m_gaitVelocity);
 					}
 					else if ( layer.followsAbove && index + 1 < m_layers.size() )
 					{
@@ -556,7 +559,7 @@ namespace EmEn::Base::Animation
 
 			StaticVector< Layer, MaxLayers > m_layers;
 			precision_t m_speed{1};
-			precision_t m_gaitSpeed{0};
+			Math::Vector< 3, precision_t > m_gaitVelocity;
 	};
 
 	using ClipCrossFaderF = ClipCrossFader< float >;

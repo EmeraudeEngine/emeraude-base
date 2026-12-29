@@ -45,6 +45,7 @@
 #include "Joint.hpp"
 #include "JointMask.hpp"
 #include "JointPose.hpp"
+#include "LimbReach.hpp" // IWYU pragma: keep (reachWithLimb(), reached through the gait blend of the cross-fader it holds: one unit asks for it, another asks to remove it)
 #include "Math/Base.hpp" // IWYU pragma: keep (Math::exponential(), reached through the gait blend of the cross-fader it holds: one unit asks for it, another does not)
 #include "Math/Quaternion.hpp"
 #include "PlaybackWrap.hpp"
