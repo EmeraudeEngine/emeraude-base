@@ -74,6 +74,7 @@
 - **JointMask**, **LayeredClipPlayer**, **JointDifference** (2026-12-29): the joints an overlay drives, a body and the clips over a part of it, what a clip adds — see [`44-animation-overlays.md`](44-animation-overlays.md)
 - **GaitBlend**, **analyzeGait()** (2026-12-29): the rest, the walks and the runs of a character mixed by its velocity; when its feet land and how fast a clip goes — see [`45-animation-gait-blend.md`](45-animation-gait-blend.md)
 - **reachWithLimb()** (2026-12-29): a limb of two bones folded so that its end reaches a place — see [`46-animation-limb-reach.md`](46-animation-limb-reach.md)
+- **SkeletonRig**, **FootPlacer** (2026-12-30): what the joints of a skeleton are, and its feet put on the real ground — see [`48-animation-feet-on-the-ground.md`](48-animation-feet-on-the-ground.md)
 - No thread, no allocation, no resource: the playback of a named clip and the skinning stay the engine's. Consumed by `src/Animations/` for runtime evaluation and by loaders (GLTF, MD5)
 
 **Math/** - Complete 2D/3D math library

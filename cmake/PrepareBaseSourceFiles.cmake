@@ -138,6 +138,7 @@ set(EMERAUDE_BASE_TEST_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationChannelSampling.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationCrossFade.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationCubicSpline.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationFeet.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationGait.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationLayers.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationLimb.cpp

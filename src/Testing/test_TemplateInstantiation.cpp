@@ -61,8 +61,10 @@
 #include "Animation/AnimationChannel.hpp"
 #include "Animation/AnimationClip.hpp"
 #include "Animation/ClipCrossFader.hpp"
+#include "Animation/FootPlacer.hpp"
 #include "Animation/GaitAnalysis.hpp"
 #include "Animation/GaitBlend.hpp"
+#include "Animation/GroundPoint.hpp"
 #include "Animation/Joint.hpp"
 #include "Animation/JointMask.hpp"
 #include "Animation/JointPose.hpp"
@@ -72,6 +74,7 @@
 #include "Animation/PlaybackWrap.hpp"
 #include "Animation/PoseDifference.hpp"
 #include "Animation/Skeleton.hpp"
+#include "Animation/SkeletonRig.hpp"
 #include "Animation/Skin.hpp"
 #include "Any.hpp"
 #include "AnyValue.hpp"
@@ -358,6 +361,10 @@ template class EmEn::Base::Animation::AnimationClip<>;
 template class EmEn::Base::Animation::ClipCrossFader<>;
 template class EmEn::Base::Animation::ClipCrossFader< double >;
 template struct EmEn::Base::Animation::ClipInstant<>;
+template struct EmEn::Base::Animation::FollowStep<>;
+template class EmEn::Base::Animation::FootPlacer<>;
+template class EmEn::Base::Animation::FootPlacer< double >;
+template struct EmEn::Base::Animation::FootPlacementSettings<>;
 template struct EmEn::Base::Animation::Gait<>;
 template class EmEn::Base::Animation::GaitBlend<>;
 template class EmEn::Base::Animation::GaitBlend< double >;
@@ -376,14 +383,24 @@ template struct EmEn::Base::Animation::JointPose<>;
 template class EmEn::Base::Animation::LayeredClipPlayer<>;
 template class EmEn::Base::Animation::LayeredClipPlayer< double >;
 template struct EmEn::Base::Animation::LayeredPoseBuffers<>;
+template struct EmEn::Base::Animation::GroundPoint<>;
+template struct EmEn::Base::Animation::LimbFold<>;
+template struct EmEn::Base::Animation::LimbFold< double >;
 template struct EmEn::Base::Animation::LimbTarget<>;
+template struct EmEn::Base::Animation::RigLeg<>;
 template class EmEn::Base::Animation::MD5AnimParser<>;
 template struct EmEn::Base::Animation::OverlayPlayback<>;
 template struct EmEn::Base::Animation::Pace<>;
 template struct EmEn::Base::Animation::PlaybackPosition<>;
 template struct EmEn::Base::Animation::QuaternionKeyFrame<>;
 template class EmEn::Base::Animation::Skeleton<>;
+template class EmEn::Base::Animation::SkeletonRig<>;
+template class EmEn::Base::Animation::SkeletonRig< double >;
 template class EmEn::Base::Animation::Skin<>;
+template class EmEn::Base::Animation::SpringFollower<>;
+template class EmEn::Base::Animation::SpringFollower< double >;
+template class EmEn::Base::Animation::SteadyFollower<>;
+template struct EmEn::Base::Animation::SteadyTarget<>;
 template struct EmEn::Base::Animation::VectorKeyFrame<>;
 template class EmEn::Base::FlagArrayTrait<>;
 template class EmEn::Base::FlagTrait<>;

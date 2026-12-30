@@ -39,6 +39,7 @@
 /* Local inclusions. */
 #include "Joint.hpp"
 #include "JointPose.hpp"
+#include "Math/Base.hpp"
 #include "Math/Quaternion.hpp"
 #include "Math/Vector.hpp"
 #include "Skeleton.hpp"
@@ -125,6 +126,41 @@ namespace EmEn::Base::Animation
 		Math::Vector< 3, precision_t > bend;
 	};
 
+	/**
+	 * @brief How far the middle joint of a limb may fold: 0 degree is the straight limb.
+	 * @note A limit of what is asked of a limb, never of its pose: one that folds further already is left at that.
+	 * @tparam precision_t Floating point type. Default float.
+	 */
+	template< typename precision_t = float >
+	requires (std::is_floating_point_v< precision_t >)
+	struct LimbFold final
+	{
+		/** @brief The cosine of the least it folds. Default 1, straight. */
+		precision_t leastCosine{1};
+		/** @brief The cosine of the most it folds. Default -1, no limit. */
+		precision_t mostCosine{-1};
+
+		/**
+		 * @brief Makes the limits from two angles.
+		 * @param least The least it folds, in degrees.
+		 * @param most The most it folds, in degrees.
+		 * @return std::optional< LimbFold > Nothing unless 0 <= `least` < `most` <= 180.
+		 */
+		[[nodiscard]]
+		static
+		std::optional< LimbFold >
+		fromDegrees (precision_t least, precision_t most) noexcept
+		{
+			/* NOTE: Written so that a value that is no number is refused. */
+			if ( !(least >= precision_t{0} && least < most && most <= Math::HalfRevolution< precision_t >) )
+			{
+				return std::nullopt;
+			}
+
+			return LimbFold{.leastCosine = Math::cosine(Math::Radian(least)), .mostCosine = Math::cosine(Math::Radian(most))};
+		}
+	};
+
 	namespace LimbReach
 	{
 		/** @brief How straight a limb may get, as a share of its length: beyond, the middle joint snaps from a frame to the next. */
@@ -202,12 +238,13 @@ namespace EmEn::Base::Animation
 	 * @param pose The pose to change: the upper, middle and end joints alone.
 	 * @param limb The limb.
 	 * @param target Where its end goes.
+	 * @param fold How far its middle joint may fold. Default no limit.
 	 * @pre The skeleton is valid, `limb` comes from Limb::find() on it, `pose` holds all its joints, and `target` is finite.
 	 */
 	template< typename precision_t >
 	requires (std::is_floating_point_v< precision_t >)
 	void
-	reachWithLimb (const Skeleton< precision_t > & skeleton, std::span< JointPose< precision_t > > pose, const Limb & limb, const LimbTarget< precision_t > & target) noexcept
+	reachWithLimb (const Skeleton< precision_t > & skeleton, std::span< JointPose< precision_t > > pose, const Limb & limb, const LimbTarget< precision_t > & target, const LimbFold< precision_t > & fold = {}) noexcept
 	{
 		using namespace LimbReach;
 
@@ -233,7 +270,16 @@ namespace EmEn::Base::Animation
 		if ( upperLength > least && lowerLength > least && wholeLimb.length() > least && wanted.length() > least )
 		{
 			const auto way = wanted.normalized();
-			const auto reach = std::min(wanted.length(), length * static_cast< precision_t >(Straightest));
+			/* The law of cosines the other way: how far apart the ends are for a fold. */
+			const auto reachAt = [upperLength, lowerLength] (precision_t cosine) {
+				return std::sqrt(std::max((upperLength * upperLength) + (lowerLength * lowerLength) + (precision_t{2} * upperLength * lowerLength * cosine), precision_t{0}));
+			};
+			const auto now = wholeLimb.length();
+			const auto reach = std::clamp(
+				std::min(wanted.length(), length * static_cast< precision_t >(Straightest)),
+				fold.mostCosine > precision_t{-1} ? std::min(reachAt(fold.mostCosine), now) : precision_t{0},
+				fold.leastCosine < precision_t{1} ? std::max(reachAt(fold.leastCosine), now) : length
+			);
 
 			/* The limb, turned as it is toward its target. */
 			const auto turn = shortestRotation(wholeLimb, wanted);
@@ -267,6 +313,8 @@ namespace EmEn::Base::Animation
 		orient(skeleton, pose, limb.end, target.rotation);
 	}
 
+	using LimbFoldF = LimbFold< float >;
+	using LimbFoldD = LimbFold< double >;
 	using LimbTargetF = LimbTarget< float >;
 	using LimbTargetD = LimbTarget< double >;
 }

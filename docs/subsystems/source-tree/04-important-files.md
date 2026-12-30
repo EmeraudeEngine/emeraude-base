@@ -10,6 +10,7 @@
 - `Animation/LayeredClipPlayer.hpp`, `Animation/JointMask.hpp`, `Animation/PoseDifference.hpp` - The clips over a part of the body, the joints they drive, what a clip adds ([`44-animation-overlays.md`](44-animation-overlays.md))
 - `Animation/GaitBlend.hpp`, `Animation/GaitAnalysis.hpp` - The gaits of a character mixed by its velocity, the landings of its feet read from a clip ([`45-animation-gait-blend.md`](45-animation-gait-blend.md))
 - `Animation/LimbReach.hpp` - A leg or an arm folded to reach a place ([`46-animation-limb-reach.md`](46-animation-limb-reach.md))
+- `Animation/SkeletonRig.hpp`, `Animation/FootPlacer.hpp`, `Animation/GroundPoint.hpp` - What the joints are, the feet on the real ground ([`48-animation-feet-on-the-ground.md`](48-animation-feet-on-the-ground.md))
 
 ### Math (critical)
 - `Vector.hpp` - 2D/3D/4D vectors

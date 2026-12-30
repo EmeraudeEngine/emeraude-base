@@ -29,7 +29,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
-#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -51,7 +50,6 @@
 #include "Animation/LayeredClipPlayer.hpp"
 #include "Animation/LimbReach.hpp" // IWYU pragma: keep (reachWithLimb(), reached through the gait blend: one run asks for it, another asks to remove it)
 #include "Animation/PlaybackWrap.hpp"
-#include "Animation/PoseDifference.hpp"
 #include "Animation/Skeleton.hpp"
 #include "Math/Base.hpp"
 #include "Math/Matrix.hpp"
@@ -128,7 +126,12 @@ namespace
 
 		EXPECT_TRUE(mask.has_value());
 
-		return mask.has_value() ? std::make_shared< const Mask >(*std::move(mask)) : nullptr;
+		if ( !mask.has_value() )
+		{
+			return nullptr;
+		}
+
+		return std::make_shared< const Mask >(*std::move(mask));
 	}
 
 	/** The mask of a branch of the body. */

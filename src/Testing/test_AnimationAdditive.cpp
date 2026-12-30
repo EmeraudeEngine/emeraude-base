@@ -28,7 +28,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
-#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -110,7 +109,12 @@ namespace
 
 		EXPECT_TRUE(mask.has_value());
 
-		return mask.has_value() ? std::make_shared< const Mask >(*std::move(mask)) : nullptr;
+		if ( !mask.has_value() )
+		{
+			return nullptr;
+		}
+
+		return std::make_shared< const Mask >(*std::move(mask));
 	}
 
 	/** A rotation around an axis, which needs no unit length. */

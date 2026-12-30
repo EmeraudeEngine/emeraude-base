@@ -310,7 +310,12 @@ namespace
 
 		EXPECT_TRUE(blend.has_value());
 
-		return blend.has_value() ? std::make_shared< const Blend >(*std::move(blend)) : nullptr;
+		if ( !blend.has_value() )
+		{
+			return nullptr;
+		}
+
+		return std::make_shared< const Blend >(*std::move(blend));
 	}
 
 	Pose
@@ -505,7 +510,12 @@ namespace
 
 		EXPECT_TRUE(blend.has_value());
 
-		return blend.has_value() ? std::make_shared< const Blend >(*std::move(blend)) : nullptr;
+		if ( !blend.has_value() )
+		{
+			return nullptr;
+		}
+
+		return std::make_shared< const Blend >(*std::move(blend));
 	}
 
 	/**
@@ -684,7 +694,12 @@ namespace
 
 		EXPECT_TRUE(blend.has_value());
 
-		return blend.has_value() ? std::make_shared< const Blend >(*std::move(blend)) : nullptr;
+		if ( !blend.has_value() )
+		{
+			return nullptr;
+		}
+
+		return std::make_shared< const Blend >(*std::move(blend));
 	}
 
 	/** Where 1.7 s in a hundred steps lead, at a settled speed. */
