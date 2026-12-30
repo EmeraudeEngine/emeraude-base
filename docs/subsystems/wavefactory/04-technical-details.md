@@ -4,7 +4,7 @@
 - **White**: Flat spectrum, equal energy per frequency
 - **Pink**: -3 dB/octave (Voss-McCartney algorithm), natural sounds
 - **Brown**: -6 dB/octave (random walk), deep rumbles
-- **Blue**: +3 dB/octave (high-pass filtered white), dithering
+- **Blue**: +3 dB/octave (pink noise differentiated), dithering
 
 ### Mono-Only Synthesizer Design
 
@@ -91,15 +91,30 @@ with them: 186 songs of 397 change program after their first note. The other def
 - **Stereo output** with per-channel pan positioning
 - Constant-power panning for natural sound
 
-**Instrument families (waveform mapping):**
-| Family | Programs | Waveform | ADSR |
-|--------|----------|----------|------|
-| Piano, Strings, Ensemble, Pads, Pipe | 0-7, 40-55, 72-79, 88-95 | Sine | Varied |
-| Organ, Synth Lead, Chromatic | 8-23, 80-87 | Square | Sustained |
-| Guitar, Bass | 24-39 | Sawtooth | Plucked |
-| Brass, Reed | 56-71 | Triangle | Wind |
-| Percussive, SFX | 112-127 | Noise burst | Short |
-| **Channel 10** | Any | Noise burst | Percussion |
+**Instrument families (additive renderer):** each family is a sum of sines, `Synthesizer::generateWaveformSample()`: a list
+of partials (multiple of the note, amplitude). Percussive (112-119) and SoundFX (120-127) are one sine; the channel 10 is a
+noise burst.
+- ⚠️ It takes the count of CYCLES since the start of the note, never a phase wrapped to [0, 1): a partial that is not a
+  multiple of the note (the sub-octave of the organ, the second oscillator of the pad, the metallic partials of the effects)
+  restarted at each cycle and was not heard; the organ had a constant offset of 0.111 instead (2026-12-30).
+- A partial fades out on the last tenth below the Nyquist frequency and is silent above it: on the A7 of a reed, the folded
+  partials used to reach -9 dB; now the residue is under -50 dB.
+- `sineOfCycles()` reads the sine table with a fixed-point position: with `fastSin()`, whose two `std::floor()` are function
+  calls on a baseline x86-64, these partials cost 45 % more render time than the former ones; with it, 25 % less.
+- Tests `WaveFactorySynthesizer.everyPartialOfAnInstrumentIsHeard`, `noPartialFoldsBelowNyquist`.
+
+**Synthesizer effects corrected on 2026-12-30** (owner decision: the former sound is not to be kept). Each one has a test of
+`WaveFactorySynthesizer.*` that fails on the former code:
+
+| Effect | Before | Now |
+|---|---|---|
+| `blueNoise()` | +0.16 dB per octave: white noise | +3 dB per octave: Kellett's pink filter, differentiated |
+| `applyVibrato()` | the depth was a time in seconds: -1710 / +844 cents by default | the depth is the fraction of the frequency it swings by, each way: 0.02 is 34 cents |
+| `applyPhaser()` | notches at 16-20 kHz (the sign of the all-pass coefficient) | in its sweep, 200-4 000 Hz |
+| `applyPitchShift()` | the sound read faster or slower: silent from the middle on at +12, its second half lost at -12 | WSOLA stretch (`stretch()`), then a band-limited read: same duration, nothing folded |
+| `applyReverb()` | the two all-pass stages stored their input: a third of the energy lost, no diffusion | Schroeder's all-pass, energy kept |
+
+`applyPitchShift()` costs about 20 ms per second of sound at +12 (Linux Release, 48 kHz, loaded machine), against 0.2 before.
 
 **SoundFont (SF2) Support:**
 - Optional SF2 sample-based rendering via TinySoundFont: `ReadOptions::soundfont` (a `tsf *`, not owned)

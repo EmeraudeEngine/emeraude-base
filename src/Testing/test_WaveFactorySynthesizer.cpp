@@ -34,7 +34,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <initializer_list>
+#include <iterator>
 #include <limits>
+#include <numbers>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -45,6 +48,7 @@
 #include "DiagnosticsCapture.hpp"
 #include "IO/MemoryStream.hpp"
 #include "Logging/Severity.hpp"
+#include "Math/Base.hpp"
 #include "WaveFactory/FileFormatJSON.hpp"
 #include "WaveFactory/Synthesizer.hpp"
 #include "WaveFactory/Types.hpp"
@@ -298,6 +302,227 @@ TEST(WaveFactorySynthesizer, everyEffectAtItsDefaultsKeepsTheSignalInRange)
 	EXPECT_EQ(captured.count(EmEn::Base::Severity::Error, "WaveFactory::Synthesizer"), 1U);
 	EXPECT_EQ(captured.countWithoutDebug(), 1U);
 	EXPECT_TRUE(captured.standardError.empty()) << captured.standardError;
+}
+
+/* What each effect is named after (2026-12-30): a slope, a notch, a swing, a pitch, an energy. Every one of these tests
+ * failed before. */
+namespace
+{
+	/* The power of a signal at a frequency (Goertzel), 1 for a sine of amplitude 1 over a whole number of cycles. */
+	double
+	powerAt (const std::vector< float > & data, double frequency)
+	{
+		const double coefficient = 2.0 * Math::cosine(2.0 * std::numbers::pi * frequency / 48000.0);
+		double last = 0.0;
+		double beforeLast = 0.0;
+
+		for ( const auto sample : data )
+		{
+			const double current = static_cast< double >(sample) + (coefficient * last) - beforeLast;
+
+			beforeLast = last;
+			last = current;
+		}
+
+		const double power = (last * last) + (beforeLast * beforeLast) - (coefficient * last * beforeLast);
+		const double half = static_cast< double >(data.size()) * 0.5;
+
+		return power / (half * half);
+	}
+
+	/* The mean square of a signal. */
+	double
+	meanSquare (const std::vector< float > & data)
+	{
+		double sum = 0.0;
+
+		for ( const auto sample : data )
+		{
+			sum += static_cast< double >(sample) * static_cast< double >(sample);
+		}
+
+		return sum / static_cast< double >(data.size());
+	}
+
+	/* The frequencies a sine goes through at 48 kHz: one for each cycle, the crossings interpolated. */
+	std::vector< double >
+	cycleFrequencies (const std::vector< float > & data)
+	{
+		std::vector< double > frequencies;
+		double lastCrossing = -1.0;
+
+		for ( size_t index = 1; index < data.size(); ++index )
+		{
+			if ( data[index - 1] < 0.0F && data[index] >= 0.0F )
+			{
+				const double crossing = static_cast< double >(index) - (static_cast< double >(data[index]) / static_cast< double >(data[index] - data[index - 1]));
+
+				if ( lastCrossing >= 0.0 )
+				{
+					frequencies.push_back(48000.0 / (crossing - lastCrossing));
+				}
+
+				lastCrossing = crossing;
+			}
+		}
+
+		return frequencies;
+	}
+
+	/* One second at 48 kHz of a note of the additive synthesizer. */
+	std::vector< float >
+	renderNote (FloatSynth::InstrumentFamily family, float frequency)
+	{
+		std::vector< float > data(48000);
+		double cycles = 0.0;
+
+		for ( auto & sample : data )
+		{
+			sample = FloatSynth::generateWaveformSample(family, cycles, frequency / 24000.0F);
+			cycles += static_cast< double >(frequency) / 48000.0;
+		}
+
+		return data;
+	}
+}
+
+TEST(WaveFactorySynthesizer, blueNoiseRisesByThreeDecibelsPerOctave)
+{
+	Wave< float > wave;
+	FloatSynth synth{wave, 96000, Frequency::PCM48000Hz};
+
+	ASSERT_TRUE(synth.blueNoise());
+
+	const auto bandPower = [&wave] (double frequency) {
+		double sum = 0.0;
+
+		for ( int step = 0; step < 200; ++step )
+		{
+			sum += powerAt(wave.data(), frequency + static_cast< double >(step));
+		}
+
+		return sum;
+	};
+
+	/* From 500 Hz to 8 kHz: four octaves, 12 dB. */
+	EXPECT_NEAR(10.0 * Math::logarithm10(bandPower(7900.0) / bandPower(400.0)), 12.0, 1.5);
+	EXPECT_GT(meanSquare(wave.data()), 0.01);
+}
+
+TEST(WaveFactorySynthesizer, thePhaserCutsItsNotches)
+{
+	/* The sweep held at 200 Hz (no depth): four stages turn the phase by half a cycle at 200 x tan(67.5 degrees). */
+	Wave< float > wave;
+	FloatSynth synth{wave, 48000, Frequency::PCM48000Hz};
+
+	const auto gainAt = [&] (float frequency) {
+		EXPECT_TRUE(synth.sineWave(frequency, 0.5F));
+		const auto before = powerAt(wave.data(), static_cast< double >(frequency));
+		EXPECT_TRUE(synth.applyPhaser(0.5F, 0.0F, 4, 0.0F, 0.5F));
+
+		return powerAt(wave.data(), static_cast< double >(frequency)) / before;
+	};
+
+	EXPECT_LT(gainAt(483.0F), 0.001);
+	EXPECT_GT(gainAt(8000.0F), 0.9);
+}
+
+TEST(WaveFactorySynthesizer, theVibratoSwingsByItsDepth)
+{
+	Wave< float > wave;
+	FloatSynth synth{wave, 48000, Frequency::PCM48000Hz};
+
+	ASSERT_TRUE(synth.sineWave(1000.0F, 0.5F));
+	ASSERT_TRUE(synth.applyVibrato(5.0F, 0.02F));
+
+	const auto frequencies = cycleFrequencies(wave.data());
+	const auto [lowest, highest] = std::ranges::minmax(frequencies);
+
+	EXPECT_NEAR(lowest, 980.0, 1.0);
+	EXPECT_NEAR(highest, 1020.0, 1.0);
+}
+
+namespace
+{
+	/* A sine of amplitude 0.5 fills each tenth of a second, the first and the last included, at a frequency. */
+	void
+	expectSineEverywhere (const std::vector< float > & data, double frequency)
+	{
+		for ( ptrdiff_t start = 0; start < std::ssize(data); start += 4800 )
+		{
+			const std::vector< float > part(data.begin() + start, data.begin() + start + 4800);
+
+			EXPECT_NEAR(static_cast< double >(risingCrossings(part)), frequency * 0.1, 2.0) << "at " << start;
+			EXPECT_NEAR(std::sqrt(meanSquare(part)), 0.3536, 0.05) << "at " << start;
+		}
+	}
+}
+
+TEST(WaveFactorySynthesizer, thePitchShiftKeepsTheDurationAndTheLevel)
+{
+	for ( const auto semitones : {-12.0F, -5.0F, 7.0F, 12.0F} )
+	{
+		SCOPED_TRACE(semitones);
+
+		Wave< float > wave;
+		FloatSynth synth{wave, 48000, Frequency::PCM48000Hz};
+
+		ASSERT_TRUE(synth.sineWave(440.0F, 0.5F));
+		ASSERT_TRUE(synth.applyPitchShift(semitones));
+		expectSineEverywhere(wave.data(), 440.0 * static_cast< double >(Math::exponential2(semitones / 12.0F)));
+	}
+}
+
+TEST(WaveFactorySynthesizer, thePitchShiftFoldsNothingBelowNyquist)
+{
+	/* An octave above 15 kHz does not exist at 48 kHz: silence, never an alias at 18 kHz. */
+	Wave< float > wave;
+	FloatSynth synth{wave, 48000, Frequency::PCM48000Hz};
+
+	ASSERT_TRUE(synth.sineWave(15000.0F, 0.5F));
+	ASSERT_TRUE(synth.applyPitchShift(12.0F));
+	EXPECT_LT(std::sqrt(meanSquare(wave.data())), 0.005);
+}
+
+TEST(WaveFactorySynthesizer, theReverbKeepsTheEnergyOfItsCombs)
+{
+	/* An impulse, no damping, the smallest room (a feedback of 0.7): the four combs, a quarter each, answer with
+	 * 4 x 0.25^2 / (1 - 0.7^2) = 0.49. The all-pass filters after them spread it in time and keep it. */
+	Wave< float > wave;
+	FloatSynth synth{wave, 96000, Frequency::PCM48000Hz};
+
+	std::ranges::fill(wave.data(), 0.0F);
+	wave.data().front() = 1.0F;
+
+	ASSERT_TRUE(synth.applyReverb(0.0F, 0.0F, 1.0F));
+	EXPECT_NEAR(meanSquare(wave.data()) * 96000.0, 0.49, 0.03);
+}
+
+TEST(WaveFactorySynthesizer, everyPartialOfAnInstrumentIsHeard)
+{
+	const auto organ = renderNote(FloatSynth::InstrumentFamily::Organ, 440.0F);
+	const auto fundamental = powerAt(organ, 440.0);
+
+	/* The sub-octave (0.8) and the fifth (0.7) of the drawbars, and no constant offset. */
+	EXPECT_NEAR(std::sqrt(powerAt(organ, 220.0) / fundamental), 0.8, 0.01);
+	EXPECT_NEAR(std::sqrt(powerAt(organ, 660.0) / fundamental), 0.7, 0.01);
+	EXPECT_LT(std::sqrt(powerAt(organ, 0.0)), 0.001);
+
+	/* The second oscillator of the pad, 0.5 % higher: 1005 Hz for a note at 1000 Hz. */
+	const auto pad = renderNote(FloatSynth::InstrumentFamily::SynthPad, 1000.0F);
+
+	EXPECT_NEAR(std::sqrt(powerAt(pad, 1005.0) / powerAt(pad, 1000.0)), 0.8, 0.01);
+}
+
+TEST(WaveFactorySynthesizer, noPartialFoldsBelowNyquist)
+{
+	/* An A7 of a reed: the partials 1, 3 and 5 hold under 24 kHz, the five others would fold. */
+	const auto reed = renderNote(FloatSynth::InstrumentFamily::Reed, 3520.0F);
+	const auto partials = powerAt(reed, 3520.0) + powerAt(reed, 10560.0) + powerAt(reed, 17600.0);
+	const auto total = meanSquare(reed) * 2.0;
+
+	EXPECT_GT(partials, 0.0);
+	EXPECT_LT((total - partials) / total, 1e-5);
 }
 
 TEST(WaveFactorySynthesizer, anSFXScriptWithAnOutOfDomainParameterIsRefused)

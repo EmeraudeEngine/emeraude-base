@@ -35,6 +35,7 @@
 #include <limits>
 #include <numbers>
 #include <random>
+#include <span>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -100,16 +101,6 @@ namespace EmEn::Base::WaveFactory
 			{
 				float buf0{0.0F};  /* First filter buffer. */
 				float buf1{0.0F};  /* Second filter buffer. */
-			};
-
-			/**
-			 * @brief Normalized harmonic for pre-computed wavetable synthesis.
-			 * @note Amplitudes are pre-divided by total amplitude sum for efficiency.
-			 */
-			struct NormalizedHarmonic
-			{
-				float multiplier{1.0F};		  /* Frequency multiplier. */
-				float normalizedAmplitude{1.0F}; /* Pre-normalized amplitude. */
 			};
 
 			/* ======================================================================================== */
@@ -237,16 +228,18 @@ namespace EmEn::Base::WaveFactory
 
 			/**
 			 * @brief Generates a rich waveform sample using additive synthesis with harmonics.
+			 * @note The partials that are not a multiple of the note (a sub-octave, a detuned oscillator) need the whole count
+			 * of cycles: a phase wrapped at each cycle of the note restarted them, and they were not heard (2026-12-30).
 			 * @param family The instrument family.
-			 * @param phase The current phase (0.0 to 1.0).
+			 * @param cycles The cycles of the note elapsed since its start, never wrapped, 0 or more.
+			 * @param relativeFrequency The frequency of the note over the Nyquist frequency. A partial fades out on the last
+			 * tenth below the Nyquist frequency, and is silent above it.
 			 * @return float The sample value (normalized -1.0 to 1.0).
 			 */
 			[[nodiscard]]
 			static float
-			generateWaveformSample (InstrumentFamily family, float phase) noexcept
+			generateWaveformSample (InstrumentFamily family, double cycles, float relativeFrequency) noexcept
 			{
-				constexpr float TwoPi = 2.0F * std::numbers::pi_v< float >;
-
 				/* Define harmonic profiles for each instrument family.
 				 * These are inspired by real instrument spectra and classic DOS game sounds. */
 				switch ( family )
@@ -258,7 +251,7 @@ namespace EmEn::Base::WaveFactory
 							{1.0F, 1.00F}, {2.0F, 0.50F}, {3.0F, 0.33F}, {4.0F, 0.25F},
 							{5.0F, 0.15F}, {6.0F, 0.10F}, {7.0F, 0.07F}, {8.0F, 0.05F}
 						}};
-						return computeHarmonics(harmonics, phase, TwoPi);
+						return computeHarmonics(cycles, harmonics, relativeFrequency);
 					}
 
 					case InstrumentFamily::Chromatic:
@@ -268,7 +261,7 @@ namespace EmEn::Base::WaveFactory
 							{1.0F, 1.00F}, {2.0F, 0.60F}, {3.0F, 0.40F},
 							{4.0F, 0.80F}, {5.0F, 0.20F}, {6.0F, 0.30F}
 						}};
-						return computeHarmonics(harmonics, phase, TwoPi);
+						return computeHarmonics(cycles, harmonics, relativeFrequency);
 					}
 
 					case InstrumentFamily::Organ:
@@ -278,7 +271,7 @@ namespace EmEn::Base::WaveFactory
 							{0.5F, 0.80F}, {1.0F, 1.00F}, {1.5F, 0.70F}, {2.0F, 0.90F}, {3.0F, 0.60F},
 							{4.0F, 0.70F}, {5.0F, 0.40F}, {6.0F, 0.50F}, {8.0F, 0.30F}
 						}};
-						return computeHarmonics(harmonics, phase, TwoPi);
+						return computeHarmonics(cycles, harmonics, relativeFrequency);
 					}
 
 					case InstrumentFamily::Guitar:
@@ -288,7 +281,7 @@ namespace EmEn::Base::WaveFactory
 							{1.0F, 1.00F}, {2.0F, 0.70F}, {3.0F, 0.45F}, {4.0F, 0.35F}, {5.0F, 0.25F},
 							{6.0F, 0.18F}, {7.0F, 0.12F}, {8.0F, 0.08F}, {9.0F, 0.05F}, {10.0F, 0.03F}
 						}};
-						return computeHarmonics(harmonics, phase, TwoPi);
+						return computeHarmonics(cycles, harmonics, relativeFrequency);
 					}
 
 					case InstrumentFamily::Bass:
@@ -298,7 +291,7 @@ namespace EmEn::Base::WaveFactory
 							{1.0F, 1.00F}, {2.0F, 0.55F}, {3.0F, 0.30F},
 							{4.0F, 0.15F}, {5.0F, 0.08F}, {6.0F, 0.04F}
 						}};
-						return computeHarmonics(harmonics, phase, TwoPi);
+						return computeHarmonics(cycles, harmonics, relativeFrequency);
 					}
 
 					case InstrumentFamily::Strings:
@@ -310,7 +303,7 @@ namespace EmEn::Base::WaveFactory
 							{4.998F, 0.20F}, {6.001F, 0.17F}, {6.999F, 0.14F}, {8.003F, 0.12F},
 							{8.997F, 0.11F}, {10.002F, 0.10F}, {10.998F, 0.09F}, {12.001F, 0.08F}
 						}};
-						return computeHarmonics(harmonics, phase, TwoPi);
+						return computeHarmonics(cycles, harmonics, relativeFrequency);
 					}
 
 					case InstrumentFamily::Brass:
@@ -320,7 +313,7 @@ namespace EmEn::Base::WaveFactory
 							{1.0F, 1.00F}, {2.0F, 0.85F}, {3.0F, 0.70F}, {4.0F, 0.55F}, {5.0F, 0.45F},
 							{6.0F, 0.35F}, {7.0F, 0.28F}, {8.0F, 0.22F}, {9.0F, 0.18F}, {10.0F, 0.15F}
 						}};
-						return computeHarmonics(harmonics, phase, TwoPi);
+						return computeHarmonics(cycles, harmonics, relativeFrequency);
 					}
 
 					case InstrumentFamily::Reed:
@@ -330,7 +323,7 @@ namespace EmEn::Base::WaveFactory
 							{1.0F, 1.00F}, {3.0F, 0.75F}, {5.0F, 0.50F}, {7.0F, 0.35F},
 							{9.0F, 0.25F}, {11.0F, 0.18F}, {13.0F, 0.12F}, {15.0F, 0.08F}
 						}};
-						return computeHarmonics(harmonics, phase, TwoPi);
+						return computeHarmonics(cycles, harmonics, relativeFrequency);
 					}
 
 					case InstrumentFamily::Pipe:
@@ -339,7 +332,7 @@ namespace EmEn::Base::WaveFactory
 						constexpr std::array< Harmonic, 4 > harmonics{{
 							{1.0F, 1.00F}, {2.0F, 0.15F}, {3.0F, 0.08F}, {4.0F, 0.03F}
 						}};
-						return computeHarmonics(harmonics, phase, TwoPi);
+						return computeHarmonics(cycles, harmonics, relativeFrequency);
 					}
 
 					case InstrumentFamily::SynthLead:
@@ -350,7 +343,7 @@ namespace EmEn::Base::WaveFactory
 							{5.0F, 0.20F}, {6.0F, 0.17F}, {7.0F, 0.14F}, {8.0F, 0.12F},
 							{9.0F, 0.11F}, {10.0F, 0.10F}, {11.0F, 0.09F}, {12.0F, 0.08F}
 						}};
-						return computeHarmonics(harmonics, phase, TwoPi);
+						return computeHarmonics(cycles, harmonics, relativeFrequency);
 					}
 
 					case InstrumentFamily::SynthPad:
@@ -360,7 +353,7 @@ namespace EmEn::Base::WaveFactory
 							{1.000F, 1.00F}, {1.005F, 0.80F}, {2.000F, 0.40F},
 							{2.007F, 0.35F}, {3.000F, 0.20F}, {4.000F, 0.10F}
 						}};
-						return computeHarmonics(harmonics, phase, TwoPi);
+						return computeHarmonics(cycles, harmonics, relativeFrequency);
 					}
 
 					case InstrumentFamily::SynthFX:
@@ -370,7 +363,7 @@ namespace EmEn::Base::WaveFactory
 							{1.0F, 1.00F}, {1.414F, 0.70F}, {2.0F, 0.50F},
 							{2.828F, 0.40F}, {3.5F, 0.30F}, {5.0F, 0.20F}
 						}};
-						return computeHarmonics(harmonics, phase, TwoPi);
+						return computeHarmonics(cycles, harmonics, relativeFrequency);
 					}
 
 					case InstrumentFamily::Ethnic:
@@ -380,7 +373,7 @@ namespace EmEn::Base::WaveFactory
 							{1.0F, 1.00F}, {2.0F, 0.60F}, {3.0F, 0.45F}, {4.0F, 0.35F},
 							{5.0F, 0.50F}, {6.0F, 0.25F}, {7.0F, 0.40F}, {8.0F, 0.15F}
 						}};
-						return computeHarmonics(harmonics, phase, TwoPi);
+						return computeHarmonics(cycles, harmonics, relativeFrequency);
 					}
 
 					case InstrumentFamily::Percussive:
@@ -389,7 +382,7 @@ namespace EmEn::Base::WaveFactory
 				}
 
 				/* NOTE: Percussive, SoundFX, or an out-of-range value (a cast integer): simple sine using fast LUT. */
-				return fastSin(phase);
+				return computeHarmonics(cycles, std::array< Harmonic, 1 >{}, relativeFrequency);
 			}
 
 			/**
@@ -735,7 +728,10 @@ namespace EmEn::Base::WaveFactory
 
 			/**
 			 * @brief Generates blue noise (+3 dB/octave, high frequency emphasis).
-			 * @note Useful for audio dithering. Uses a first-order high-pass filter on white noise.
+			 * @note Useful for audio dithering. Pink noise (-3 dB/octave) differentiated (+6 dB/octave). The pink filter is
+			 * Paul Kellett's "refined" one, musicdsp.org Filters #76
+			 * (https://www.musicdsp.org/en/latest/Filters/76-pink-noise-filter.html). The first-order high-pass filter
+			 * used until 2026-12-30 cut below 150 Hz only: white noise.
 			 * @return bool
 			 */
 			bool
@@ -752,28 +748,48 @@ namespace EmEn::Base::WaveFactory
 				std::mt19937 generator{randomDevice()};
 				std::uniform_real_distribution< float > distribution(-1.0F, 1.0F);
 
-				/* Blue noise uses a high-pass filter on white noise.
-				 * First-order high-pass: y[n] = alpha * (y[n-1] + x[n] - x[n-1])
-				 * With alpha close to 1 for strong high-pass effect. */
-				constexpr float Alpha = 0.98F;
-				float lastInput = 0.0F;
-				float lastOutput = 0.0F;
+				/** @brief A one-pole low-pass filter, one of the seven terms whose sum falls by 3 dB per octave. */
+				struct Pole
+				{
+					float feedback{0.0F};
+					float gain{0.0F};
+					float state{0.0F};
+				};
+
+				std::array< Pole, 6 > poles{{
+					{.feedback = 0.99886F, .gain = 0.0555179F},
+					{.feedback = 0.99332F, .gain = 0.0750759F},
+					{.feedback = 0.96900F, .gain = 0.1538520F},
+					{.feedback = 0.86650F, .gain = 0.3104856F},
+					{.feedback = 0.55000F, .gain = 0.5329522F},
+					{.feedback = -0.7616F, .gain = -0.0168980F}
+				}};
+				constexpr float DirectGain = 0.5362F;
+				constexpr float DelayedGain = 0.115926F;
+				/* The level: 0.31 RMS, the peaks under 0.9 over 20 s. */
+				constexpr float OutputGain = 0.3F;
+
+				float lastWhite = 0.0F;
+				float lastPink = 0.0F;
 
 				const auto [startSample, endSample] = this->getEffectiveRange();
 				auto & data = m_wave.data();
 
 				for ( size_t sampleIndex = startSample; sampleIndex < endSample; ++sampleIndex )
 				{
-					const float currentInput = distribution(generator);
+					const float white = distribution(generator);
+					float pink = (white * DirectGain) + (lastWhite * DelayedGain);
 
-					/* High-pass filter. */
-					const float currentOutput = Alpha * (lastOutput + currentInput - lastInput);
+					for ( auto & pole : poles )
+					{
+						pole.state = (pole.feedback * pole.state) + (white * pole.gain);
+						pink += pole.state;
+					}
 
-					lastInput = currentInput;
-					lastOutput = currentOutput;
+					data[sampleIndex] = toSampleFormat((pink - lastPink) * OutputGain);
 
-					/* Clamp output. */
-					data[sampleIndex] = toSampleFormat(std::clamp(currentOutput, -1.0F, 1.0F));
+					lastWhite = white;
+					lastPink = pink;
 				}
 
 				return true;
@@ -1166,7 +1182,8 @@ namespace EmEn::Base::WaveFactory
 			/**
 			 * @brief Applies vibrato effect (frequency modulation) to the existing wave.
 			 * @param vibratoRate Rate of vibrato oscillation in Hz. Default 5.
-			 * @param vibratoDepth Depth of pitch variation (0.0 to 1.0). Default 0.02.
+			 * @param vibratoDepth How far the frequency swings each way, as a fraction of it (0.0 to 1.0): 0.02 is 2 %, a third
+			 * of a semitone. Default 0.02. NOTE: It was a time in seconds until 2026-12-30: the default swung by more than an octave.
 			 * @return bool
 			 */
 			bool
@@ -1190,33 +1207,32 @@ namespace EmEn::Base::WaveFactory
 				const auto sampleRateFloat = static_cast< float >(m_wave.frequency().hz());
 				auto & data = m_wave.data();
 
+				if ( vibratoRate <= 0.0F )
+				{
+					return true; /* Nothing swings. */
+				}
+
 				/* Create a copy of original data for the region. */
-				std::vector< precision_t > originalData(data.begin() + static_cast< ptrdiff_t >(startSample),
+				const std::vector< precision_t > originalData(data.begin() + static_cast< ptrdiff_t >(startSample),
 														data.begin() + static_cast< ptrdiff_t >(endSample));
 
-				for ( size_t sampleIndex = startSample; sampleIndex < endSample; ++sampleIndex )
+				/* The sound is read through a delay of A x (1 - cos(2 pi r t)): the read position moves at a speed of
+				 * 1 - 2 pi r A sin(2 pi r t), which is the ratio of the frequencies. The delay starts from 0 and the position never
+				 * goes backwards nor past the present, so nothing is read outside the region. */
+				const double delayAmplitude = static_cast< double >(vibratoDepth) * static_cast< double >(sampleRateFloat) / (2.0 * std::numbers::pi * static_cast< double >(vibratoRate));
+
+				for ( size_t localIndex = 0; localIndex < originalData.size(); ++localIndex )
 				{
-					const auto localIndex = sampleIndex - startSample;
-					const auto dTime = static_cast< float >(localIndex) / sampleRateFloat;
+					const double cycles = static_cast< double >(localIndex) * static_cast< double >(vibratoRate) / static_cast< double >(sampleRateFloat);
+					/* A quarter of a cycle ahead: the cosine. */
+					const double swing = 1.0 - static_cast< double >(fastSin(fractionOf(cycles + 0.25)));
+					const double position = std::max(0.0, static_cast< double >(localIndex) - (delayAmplitude * swing));
+					const auto index = static_cast< size_t >(position);
+					const auto next = std::min(index + 1, originalData.size() - 1);
+					const auto sample1 = static_cast< float >(originalData[index]);
+					const auto sample2 = static_cast< float >(originalData[next]);
 
-					/* Calculate the modulated read position within the region. */
-					/* Use fastSin() instead of std::sin() for ~10-20x speedup. */
-					const auto modulation = vibratoDepth * sampleRateFloat * fastSin(vibratoRate * dTime);
-					const auto readPos = static_cast< float >(localIndex) + modulation;
-
-					/* Interpolate between samples. NOTE: The fraction comes from the CLAMPED position: a position before the
-					 * start gave a fraction of -1e8 and the "interpolation" extrapolated far outside the signal. */
-					const auto clampedPos = std::max(0.0F, readPos);
-					const auto readPosInt = static_cast< size_t >(clampedPos);
-					const auto readPosFrac = clampedPos - static_cast< float >(readPosInt);
-
-					if ( readPosInt + 1 < originalData.size() )
-					{
-						/* Linear interpolation. */
-						const auto sample1 = static_cast< float >(originalData[readPosInt]);
-						const auto sample2 = static_cast< float >(originalData[readPosInt + 1]);
-						data[sampleIndex] = static_cast< precision_t >(sample1 + (readPosFrac * (sample2 - sample1)));
-					}
+					data[startSample + localIndex] = static_cast< precision_t >(sample1 + (fractionOf(position) * (sample2 - sample1)));
 				}
 
 				return true;
@@ -1972,11 +1988,12 @@ namespace EmEn::Base::WaveFactory
 					/* LFO modulates the all-pass frequencies. */
 					/* Use fastSin() instead of std::sin() for ~10-20x speedup. */
 					const auto lfo = (1.0F + fastSin(rate * dTime)) * 0.5F;
-					const auto sweepFreq = MinFreq + lfo * depth * (MaxFreq - MinFreq);
+					const auto sweepFreq = std::min(MinFreq + (lfo * depth * (MaxFreq - MinFreq)), 0.45F * sampleRateFloat);
 
-					/* Calculate all-pass coefficient. */
+					/* Calculate all-pass coefficient: a stage turns the phase by a quarter of a cycle at sweepFreq. NOTE: Its sign
+					 * was reversed until 2026-12-30, which put the notches near the Nyquist frequency. */
 					const auto w0 = 2.0F * std::numbers::pi_v< float > * sweepFreq / sampleRateFloat;
-					const auto allpassCoeff = (1.0F - Math::tangent(w0 / 2.0F)) / (1.0F + Math::tangent(w0 / 2.0F));
+					const auto allpassCoeff = (Math::tangent(w0 / 2.0F) - 1.0F) / (Math::tangent(w0 / 2.0F) + 1.0F);
 
 					auto inputSample = Synthesizer::fromSampleFormat(data[sampleIndex]);
 
@@ -2109,32 +2126,31 @@ namespace EmEn::Base::WaveFactory
 					static_cast< size_t >(1356 * scaleFactor * (0.7F + 0.3F * roomSize))
 				};
 
-				/* All-pass filter delay times. */
-				const std::array< size_t, 2 > allpassDelays = {
-					static_cast< size_t >(225 * scaleFactor),
-					static_cast< size_t >(556 * scaleFactor)
-				};
-
 				/* Feedback amount based on room size. */
 				const auto combFeedback = 0.7F + 0.28F * roomSize;
 				const auto dampingCoeff = damping * 0.4F;
 
 				/* Reverb state buffers. */
-				std::array< std::vector< float >, 4 > combBuffers;
+				std::array< std::vector< float >, 4 > combBuffers{
+					std::vector< float >(combDelays[0], 0.0F),
+					std::vector< float >(combDelays[1], 0.0F),
+					std::vector< float >(combDelays[2], 0.0F),
+					std::vector< float >(combDelays[3], 0.0F)
+				};
 				std::array< size_t, 4 > combIndices{};
 				std::array< float, 4 > combFilters{};
-				std::array< std::vector< float >, 2 > allpassBuffers;
-				std::array< size_t, 2 > allpassIndices{};
 
-				for ( size_t i = 0; i < 4; ++i )
+				/** @brief An all-pass filter: the energy kept, spread in time. */
+				struct AllPass
 				{
-					combBuffers[i].resize(combDelays[i], 0.0F);
-				}
+					std::vector< float > buffer;
+					size_t index{0};
+				};
 
-				for ( size_t i = 0; i < 2; ++i )
-				{
-					allpassBuffers[i].resize(allpassDelays[i], 0.0F);
-				}
+				std::array< AllPass, 2 > allpasses{{
+					{.buffer = std::vector< float >(static_cast< size_t >(225 * scaleFactor), 0.0F)},
+					{.buffer = std::vector< float >(static_cast< size_t >(556 * scaleFactor), 0.0F)}
+				}};
 
 				for ( size_t sampleIndex = startSample; sampleIndex < endSample; ++sampleIndex )
 				{
@@ -2160,13 +2176,15 @@ namespace EmEn::Base::WaveFactory
 					/* Series all-pass filters. */
 					float allpassOut = combOut;
 
-					for ( size_t i = 0; i < 2; ++i )
+					for ( auto & [buffer, index] : allpasses )
 					{
-						const auto delayed = allpassBuffers[i][allpassIndices[i]];
-						const auto temp = allpassOut + delayed * 0.5F;
-						allpassBuffers[i][allpassIndices[i]] = allpassOut;
-						allpassOut = delayed - temp * 0.5F;
-						allpassIndices[i] = (allpassIndices[i] + 1) % allpassDelays[i];
+						const auto delayed = buffer[index];
+						const auto stored = allpassOut + (delayed * 0.5F);
+
+						/* NOTE: The input was stored until 2026-12-30: neither all-pass nor diffuse. */
+						buffer[index] = stored;
+						allpassOut = delayed - (stored * 0.5F);
+						index = (index + 1) % buffer.size();
 					}
 
 					/* Mix dry and wet. */
@@ -2526,8 +2544,9 @@ namespace EmEn::Base::WaveFactory
 			}
 
 			/**
-			 * @brief Applies pitch shifter effect (simple time-domain pitch shift).
-			 * @note Shifts the pitch up or down by a given number of semitones.
+			 * @brief Applies pitch shifter effect. The duration does not change.
+			 * @note The sound is stretched by the pitch ratio (stretch()), then read that much faster. NOTE: It was only read
+			 * faster until 2026-12-30: an octave up was silent from its middle on, an octave down lost its second half.
 			 * @param semitones Pitch shift in semitones (-12 to +12). Default 0.
 			 * @param mix Dry/wet mix (0.0 to 1.0). Default 1.0.
 			 * @return bool
@@ -2558,40 +2577,29 @@ namespace EmEn::Base::WaveFactory
 				}
 
 				const auto [startSample, endSample] = this->getEffectiveRange();
-				const auto regionSampleCount = endSample - startSample;
 				auto & data = m_wave.data();
+
+				if ( startSample == endSample )
+				{
+					return true;
+				}
 
 				/* Calculate pitch ratio. */
 				const auto pitchRatio = std::pow(2.0F, semitones / 12.0F);
 
-				/* Create a copy of original data. */
-				std::vector< precision_t > originalData(data.begin() + static_cast< ptrdiff_t >(startSample),
-														data.begin() + static_cast< ptrdiff_t >(endSample));
+				std::vector< float > original(endSample - startSample);
+				std::transform(data.cbegin() + static_cast< ptrdiff_t >(startSample), data.cbegin() + static_cast< ptrdiff_t >(endSample), original.begin(), Synthesizer::fromSampleFormat);
 
-				for ( size_t sampleIndex = startSample; sampleIndex < endSample; ++sampleIndex )
+				const auto stretched = this->stretch(original, static_cast< double >(pitchRatio));
+
+				/* Read faster, what would pass the Nyquist frequency is removed. */
+				const float cutoff = std::min(1.0F, 1.0F / pitchRatio);
+
+				for ( size_t localIndex = 0; localIndex < original.size(); ++localIndex )
 				{
-					const auto localIndex = sampleIndex - startSample;
-					const auto drySample = Synthesizer::fromSampleFormat(data[sampleIndex]);
+					const auto wetSample = bandLimitedSample(static_cast< double >(localIndex) * static_cast< double >(pitchRatio), stretched, cutoff);
 
-					/* Calculate read position with pitch shift. */
-					const auto readPos = static_cast< float >(localIndex) * pitchRatio;
-					const auto readPosInt = static_cast< size_t >(readPos);
-					const auto readPosFrac = readPos - static_cast< float >(readPosInt);
-
-					float wetSample = 0.0F;
-
-					if ( readPosInt < regionSampleCount - 1 )
-					{
-						if ( readPosInt < originalData.size() && readPosInt + 1 < originalData.size() )
-						{
-							const auto sample1 = Synthesizer::fromSampleFormat(originalData[readPosInt]);
-							const auto sample2 = Synthesizer::fromSampleFormat(originalData[readPosInt + 1]);
-							wetSample = sample1 + readPosFrac * (sample2 - sample1);
-						}
-					}
-
-					const auto outputSample = drySample * (1.0F - mix) + wetSample * mix;
-					data[sampleIndex] = toSampleFormat(std::clamp(outputSample, -1.0F, 1.0F));
+					data[startSample + localIndex] = toSampleFormat((original[localIndex] * (1.0F - mix)) + (wetSample * mix));
 				}
 
 				return true;
@@ -2770,29 +2778,207 @@ namespace EmEn::Base::WaveFactory
 		private:
 
 			/**
+			 * @brief Returns the fractional part of a value.
+			 * @param value The value, 0 or more, below 2^63.
+			 * @return float From 0.0 to 1.0.
+			 */
+			[[nodiscard]]
+			static float
+			fractionOf (double value) noexcept
+			{
+				return static_cast< float >(value - static_cast< double >(static_cast< int64_t >(value)));
+			}
+
+			/**
+			 * @brief Returns the sine of a count of cycles, from the lookup table.
+			 * @note fastSin() without its two std::floor(), which are function calls on a baseline x86-64: the position in the
+			 * table is a fixed-point integer, whose low bits wrap by themselves. Its error is the one of the table.
+			 * @param cycles The count of cycles, from 0 to 2^34.
+			 * @return float Sine value in range [-1.0, 1.0].
+			 */
+			[[nodiscard]]
+			static float
+			sineOfCycles (double cycles) noexcept
+			{
+				constexpr unsigned int FractionBits{16};
+				constexpr auto One = uint64_t{1} << FractionBits;
+
+				const auto position = static_cast< uint64_t >(static_cast< int64_t >(cycles * static_cast< double >(SinTableSize * One)));
+				const auto index = static_cast< size_t >(position >> FractionBits);
+				const auto fraction = static_cast< float >(static_cast< int32_t >(position & (One - 1))) / static_cast< float >(One);
+				const std::span< const float, SinTableSize > table{SinTable};
+				const float value = table[index & (SinTableSize - 1)];
+
+				return value + (fraction * (table[(index + 1) & (SinTableSize - 1)] - value));
+			}
+
+			/**
 			 * @brief Computes the sum of harmonics for additive synthesis.
 			 * @tparam N The number of harmonics.
+			 * @param cycles The cycles of the note elapsed since its start.
 			 * @param harmonics The array of harmonic definitions.
-			 * @param phase The current phase (0.0 to 1.0).
-			 * @param twoPi Pre-computed 2*PI constant.
+			 * @param relativeFrequency The frequency of the note over the Nyquist frequency.
 			 * @return float The normalized sample value.
 			 */
 			template< size_t N >
 			[[nodiscard]]
 			static float
-			computeHarmonics (const std::array< Harmonic, N > & harmonics, float phase, [[maybe_unused]] float twoPi) noexcept
+			computeHarmonics (double cycles, const std::array< Harmonic, N > & harmonics, float relativeFrequency) noexcept
 			{
 				float sample = 0.0F;
 				float totalAmp = 0.0F;
 
 				for ( const auto & h : harmonics )
 				{
-					/* Use fastSin() with phase in [0,1) range - ~10-20x faster than std::sin(). */
-					sample += h.amplitude * fastSin(phase * h.multiplier);
+					/* 1 up to 90 % of the Nyquist frequency, 0 from it on. */
+					const float audible = std::clamp((1.0F - (h.multiplier * relativeFrequency)) * 10.0F, 0.0F, 1.0F);
+
+					sample += audible * h.amplitude * sineOfCycles(cycles * static_cast< double >(h.multiplier));
 					totalAmp += h.amplitude;
 				}
 
 				return sample / totalAmp;
+			}
+
+			/**
+			 * @brief Reads a signal between two samples, without the frequencies above a cutoff.
+			 * @note A windowed sinc, 16 zero crossings each side.
+			 * @param position The position, in samples, 0 or more.
+			 * @param signal The signal, silent outside.
+			 * @param cutoff The highest frequency kept, over the Nyquist frequency, from 0.5 to 1.0.
+			 * @return float
+			 */
+			[[nodiscard]]
+			static float
+			bandLimitedSample (double position, const std::vector< float > & signal, float cutoff) noexcept
+			{
+				const float halfWidth = 16.0F / cutoff;
+				const auto reach = static_cast< size_t >(halfWidth);
+				const auto center = static_cast< size_t >(position);
+				const auto first = center > reach ? center - reach : size_t{0};
+				const auto last = std::min(center + reach + 1, signal.size());
+				float sum = 0.0F;
+
+				for ( size_t index = first; index < last; ++index )
+				{
+					const auto distance = static_cast< float >(static_cast< double >(index) - position);
+					const float scaled = distance / halfWidth;
+					const float window = std::max(0.0F, 1.0F - (scaled * scaled));
+					const float angle = std::numbers::pi_v< float > * distance;
+					const float sinc = std::abs(distance) < 1e-4F ? cutoff : fastSin(distance * cutoff * 0.5F) / angle;
+
+					sum += signal[index] * sinc * window * window;
+				}
+
+				return sum;
+			}
+
+			/**
+			 * @brief Changes the duration of a sound, not its pitch.
+			 * @note Waveform similarity overlap-add: the output is a chain of 20 ms blocks, each one taken around its place in
+			 * the source where it continues the previous one best, and cross-faded with it. W. Verhelst, S. Roucos,
+			 * "Waveform similarity based overlap-add (WSOLA) for time-scale modification of speech", ICASSP 1993.
+			 * @param source The sound, not empty.
+			 * @param ratio The new duration over the present one, from 0.5 to 2.
+			 * @return std::vector< float >
+			 */
+			[[nodiscard]]
+			std::vector< float >
+			stretch (const std::vector< float > & source, double ratio) const noexcept
+			{
+				const auto blockSize = std::clamp< size_t >(m_wave.frequency().hz() / 50, 1, std::max< size_t >(1, source.size() / 4));
+				const auto lastStart = source.size() - blockSize;
+
+				std::vector< float > output(static_cast< size_t >(static_cast< double >(source.size()) * ratio) + 1, 0.0F);
+
+				/* Where the source goes on after the previous block. */
+				size_t continuation = 0;
+
+				for ( size_t outputStart = 0; outputStart < output.size(); outputStart += blockSize )
+				{
+					const auto place = std::min(static_cast< size_t >(static_cast< double >(outputStart) / ratio), lastStart);
+					const auto start = outputStart == 0 ? size_t{0} : mostSimilarBlock(source, place, std::span{source}.subspan(std::min(continuation, source.size())), blockSize);
+					const auto count = std::min(blockSize, output.size() - outputStart);
+
+					for ( size_t index = 0; index < count; ++index )
+					{
+						/* Past the end of the source, nothing to fade from: the new block alone. */
+						const auto fresh = source[start + index];
+						const auto previous = continuation + index < source.size() ? source[continuation + index] : fresh;
+						const float fade = static_cast< float >(index) / static_cast< float >(blockSize);
+
+						output[outputStart + index] = previous + (fade * (fresh - previous));
+					}
+
+					continuation = start + blockSize;
+				}
+
+				return output;
+			}
+
+			/**
+			 * @brief Tells how alike two sounds are: their normalized correlation, squared, its sign kept.
+			 * @param block The first sound.
+			 * @param reference The second one. The samples both hold are compared.
+			 * @param stride 1 to compare every sample, more to skip some.
+			 * @return float
+			 */
+			[[nodiscard]]
+			static float
+			likeness (std::span< const float > block, std::span< const float > reference, size_t stride) noexcept
+			{
+				const auto count = std::min(block.size(), reference.size());
+				float product = 0.0F;
+				float energy = 1e-9F;
+
+				for ( size_t index = 0; index < count; index += stride )
+				{
+					product += block[index] * reference[index];
+					energy += block[index] * block[index];
+				}
+
+				return product * std::abs(product) / energy;
+			}
+
+			/**
+			 * @brief Finds the block of a sound that looks the most like another one, half a block around a place.
+			 * @note Every fourth place on every fourth sample first, then the places around the best one, on every sample.
+			 * @param source The sound.
+			 * @param place The start of the block to search around.
+			 * @param reference The sound the block must look like.
+			 * @param blockSize The size of a block, not above the one of the source.
+			 * @return size_t The start of the block found, the place itself when nothing is more alike (silence).
+			 */
+			[[nodiscard]]
+			static size_t
+			mostSimilarBlock (std::span< const float > source, size_t place, std::span< const float > reference, size_t blockSize) noexcept
+			{
+				/** @brief A pass of the search: how far, and how fine. */
+				struct Pass
+				{
+					size_t reach{0};
+					size_t stride{1};
+				};
+
+				auto best = place;
+
+				for ( const auto pass : {Pass{.reach = blockSize / 2, .stride = 4}, Pass{.reach = 4, .stride = 1}} )
+				{
+					const auto first = best > pass.reach ? best - pass.reach : size_t{0};
+					const auto last = std::min(best + pass.reach, source.size() - blockSize);
+					auto bestLikeness = likeness(source.subspan(best, blockSize), reference, pass.stride);
+
+					for ( size_t start = first; start <= last; start += pass.stride )
+					{
+						if ( const auto current = likeness(source.subspan(start, blockSize), reference, pass.stride); current > bestLikeness )
+						{
+							best = start;
+							bestLikeness = current;
+						}
+					}
+				}
+
+				return best;
 			}
 
 			/**

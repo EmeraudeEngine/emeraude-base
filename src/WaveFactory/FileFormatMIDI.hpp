@@ -1978,8 +1978,8 @@ namespace EmEn::Base::WaveFactory
 				AdditiveControls current{state, sampleRateF};
 				FilterState filterState{};
 
-				/* Track phase accumulation for continuous waveform. */
-				float phase = 0.0F;
+				/* The cycles of the note elapsed, never wrapped: a partial below the note, or beside it, spans several of them. */
+				double cycles = 0.0;
 
 				for ( uint32_t localSample = 0; localSample < voice.sampleCount; ++localSample )
 				{
@@ -2015,18 +2015,12 @@ namespace EmEn::Base::WaveFactory
 					}
 					else
 					{
-						sample = amplitude * Synth::generateWaveformSample(voice.family, phase);
-
-						/* Accumulate phase for next sample: the glide, the bend and the vibrato (CC#1, channel pressure). */
+						/* The frequency: the glide, the bend and the vibrato (CC#1, channel pressure). */
 						const float vibratoMultiplier = 1.0F + (MaxVibratoDepth * current.vibratoDepth * Math::sine(2.0F * std::numbers::pi_v< float > * VibratoRate * time));
+						const float frequency = voice.frequencyAt(localSample) * current.bendMultiplier * vibratoMultiplier;
 
-						phase += voice.frequencyAt(localSample) * current.bendMultiplier * vibratoMultiplier / sampleRateF;
-
-						/* Wrap phase to [0, 1) range. Using fmod for safety with high frequencies. */
-						if ( phase >= 1.0F ) [[unlikely]]
-						{
-							phase = std::fmod(phase, 1.0F);
-						}
+						sample = amplitude * Synth::generateWaveformSample(voice.family, cycles, frequency / (sampleRateF * 0.5F));
+						cycles += static_cast< double >(frequency / sampleRateF);
 
 						/* The resonant low-pass filter applies to melodic instruments only, not percussion. */
 						sample = Synth::applyResonantFilterSample(sample, current.filterCutoff, current.filterResonance, filterState);

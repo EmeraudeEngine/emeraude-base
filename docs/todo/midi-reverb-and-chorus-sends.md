@@ -22,4 +22,4 @@ channel, or the send applied per voice. Options and cost to put to the owner bef
 
 ## ⚠️ Traps
 
-`Synthesizer::applyReverb()` is not usable as it is (`synthesizer-effects-differ-from-their-names`).
+`Synthesizer::applyReverb()` is mono, and simple (four combs, two all-pass filters): the bus needs a stereo one.
