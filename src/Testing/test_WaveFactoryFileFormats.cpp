@@ -267,19 +267,24 @@ namespace EmEn::Base::WaveFactory
 
 	TEST(WaveFactoryMIDI, truncatedTrackPayloadDoesNotCrash)
 	{
+		EmEn::Base::Testing::DiagnosticsCapture diagnosticsCapture;
+
 		/* A NoteOn with no velocity, no NoteOff and no EndOfTrack: the EOF guards in
 		 * readVariableLength()/parseTrack() must terminate the loop without spinning or
-		 * reading out of bounds. Either rejection or graceful degradation is acceptable —
-		 * the contract verified under ASan/UBSan is "no crash, no hang, returns". */
+		 * reading out of bounds. A truncated event is not stored (2026-12-30), so the file holds no note. */
 		const auto buffer = makeMidi(0, 1, 480, std::string_view{"\x00\x90\x3C", 3});
 
 		MemoryStream stream{buffer};
 		FileFormatMIDI< int16_t > format;
 		Wave< int16_t > wave;
 
-		const auto decoded = format.readStream(stream, wave, {});
-		(void)decoded;
-		SUCCEED();
+		EXPECT_FALSE(format.readStream(stream, wave, {}));
+
+		/* What the body logs (the suite's guard fails a test on any uncaptured diagnostic, 2026-11-09). */
+		const auto captured = diagnosticsCapture.snapshot();
+		EXPECT_EQ(captured.count(EmEn::Base::Severity::Error, "WaveFactory::FileFormatMIDI"), 1U);
+		EXPECT_EQ(captured.countWithoutDebug(), 1U);
+		EXPECT_TRUE(captured.standardError.empty()) << captured.standardError;
 	}
 
 	TEST(WaveFactoryMIDI, emptyStreamIsRejected)
@@ -620,10 +625,10 @@ namespace EmEn::Base::WaveFactory
 		/* SMPTE time division (bit 15). */
 		EXPECT_FALSE(decodeMidi(makeMidi(0, 1, 0xE728, minimalTrackPayload()), wave));
 
-		/* A header length other than 6. */
+		/* A header length below 6. */
 		{
 			auto file = makeMidi(0, 1, 480, minimalTrackPayload());
-			file[7] = std::byte{7};
+			file[7] = std::byte{5};
 
 			EXPECT_FALSE(decodeMidi(std::as_const(file), wave));
 		}
@@ -636,7 +641,7 @@ namespace EmEn::Base::WaveFactory
 			EXPECT_FALSE(decodeMidi(std::as_const(file), wave));
 		}
 
-		/* A track chunk that is not "MTrk". */
+		/* No "MTrk" chunk at all: the only one is of another type. */
 		{
 			auto file = makeMidi(0, 1, 480, minimalTrackPayload());
 			file[14] = std::byte{'X'};
@@ -773,6 +778,369 @@ namespace EmEn::Base::WaveFactory
 
 		EXPECT_TRUE(leftAudible);
 		EXPECT_FALSE(rightAudible);
+	}
+
+	/* The song as it is written (2026-12-30): each channel followed over time, no note lost, the exact time of each event,
+	 * a damaged file played for what it holds. Every one of these tests failed before, on one renderer or on both. */
+	namespace
+	{
+		/* One second in ticks, at 480 per quarter and 120 beats per minute. */
+		constexpr uint32_t OneSecond{960};
+
+		/* A track written event by event. */
+		class TrackWriter final
+		{
+			public:
+
+				/* Adds an event `delta` ticks after the previous one. */
+				TrackWriter &
+				add (uint32_t delta, std::initializer_list< int > event) noexcept
+				{
+					m_bytes += midiDelta(delta) + midiBytes(event);
+
+					return *this;
+				}
+
+				/* The bytes, the End of Track added. */
+				[[nodiscard]]
+				std::string
+				bytes () const noexcept
+				{
+					return m_bytes + midiBytes({0x00, 0xFF, 0x2F, 0x00});
+				}
+
+				/* The file holding this track alone. */
+				[[nodiscard]]
+				std::vector< std::byte >
+				file () const noexcept
+				{
+					return makeMidi(0, 1, 480, this->bytes());
+				}
+
+			private:
+
+				std::string m_bytes;
+		};
+
+		/* A stretch of a rendering, in seconds. */
+		struct Interval
+		{
+			double from{0.0};
+			double to{0.0};
+		};
+
+		/* The level (RMS) of a rendering at 4 kHz over an interval, on one side (0 left, 1 right). */
+		double
+		levelBetween (const Wave< int16_t > & wave, Interval interval, size_t side = 0) noexcept
+		{
+			const auto & samples = wave.data();
+			const auto last = std::min(static_cast< size_t >(interval.to * 4000.0), samples.size() / 2);
+			double sum = 0.0;
+			size_t count = 0;
+
+			for ( auto frame = static_cast< size_t >(interval.from * 4000.0); frame < last; ++frame )
+			{
+				const auto sample = static_cast< double >(samples[(frame * 2) + side]);
+
+				sum += sample * sample;
+				++count;
+			}
+
+			return count > 0 ? std::sqrt(sum / static_cast< double >(count)) : 0.0;
+		}
+
+		/* How alike two renderings are over an interval, their levels set aside: 1 for the same shape. */
+		double
+		likeness (const Wave< int16_t > & a, const Wave< int16_t > & b, Interval interval) noexcept
+		{
+			const auto last = std::min({static_cast< size_t >(interval.to * 4000.0) * 2, a.data().size(), b.data().size()});
+			double product = 0.0;
+			double energyA = 0.0;
+			double energyB = 0.0;
+
+			for ( auto index = static_cast< size_t >(interval.from * 4000.0) * 2; index < last; ++index )
+			{
+				const auto sampleA = static_cast< double >(a.data()[index]);
+				const auto sampleB = static_cast< double >(b.data()[index]);
+
+				product += sampleA * sampleB;
+				energyA += sampleA * sampleA;
+				energyB += sampleB * sampleB;
+			}
+
+			return energyA > 0.0 && energyB > 0.0 ? product / std::sqrt(energyA * energyB) : 0.0;
+		}
+
+		/* Both renderers: the additive one (no SoundFont), then TinySoundFont. */
+		class WaveFactoryMIDISong : public ::testing::TestWithParam< bool >
+		{
+			protected:
+
+				void
+				SetUp () override
+				{
+					if ( GetParam() )
+					{
+						m_soundfont.reset(tsf_load_filename(TestSoundFont.string().c_str()));
+
+						ASSERT_NE(m_soundfont, nullptr) << TestSoundFont;
+					}
+				}
+
+				[[nodiscard]]
+				Wave< int16_t >
+				render (const std::vector< std::byte > & file) const noexcept
+				{
+					Wave< int16_t > wave;
+
+					EXPECT_TRUE(decodeMidi(file, wave, m_soundfont.get()));
+
+					return wave;
+				}
+
+			private:
+
+				std::unique_ptr< tsf, decltype(&tsf_close) > m_soundfont{nullptr, &tsf_close};
+		};
+	}
+
+	INSTANTIATE_TEST_SUITE_P(Renderers, WaveFactoryMIDISong, ::testing::Bool(), [] (const ::testing::TestParamInfo< bool > & renderer) {
+		return std::string{renderer.param ? "SoundFont" : "Additive"};
+	});
+
+	TEST_P(WaveFactoryMIDISong, aNoteStruckAgainBeforeItsReleaseIsNotLost)
+	{
+		const auto wave = this->render(TrackWriter{}
+			.add(0, {0x90, 60, 100}).add(OneSecond, {0x90, 60, 100})
+			.add(OneSecond, {0x80, 60, 0}).add(0, {0x80, 60, 0}).file());
+
+		EXPECT_GT(levelBetween(wave, {0.1, 0.9}), 0.5 * levelBetween(wave, {1.1, 1.9}));
+	}
+
+	TEST_P(WaveFactoryMIDISong, eachNotePlaysWithThePanOfItsTime)
+	{
+		/* Hard left, then hard right for the second note. */
+		const auto wave = this->render(TrackWriter{}
+			.add(0, {0xB0, 10, 0}).add(0, {0x90, 60, 100}).add(OneSecond / 2, {0x80, 60, 0})
+			.add(OneSecond * 2, {0xB0, 10, 127}).add(0, {0x90, 60, 100}).add(OneSecond / 2, {0x80, 60, 0}).file());
+
+		EXPECT_GT(levelBetween(wave, {0.05, 0.45}, 0), 10.0 * levelBetween(wave, {0.05, 0.45}, 1));
+		EXPECT_GT(levelBetween(wave, {2.55, 2.95}, 1), 10.0 * levelBetween(wave, {2.55, 2.95}, 0));
+	}
+
+	TEST_P(WaveFactoryMIDISong, theVolumeOutlivesTheExpressionThePressureAndTheReset)
+	{
+		/* The same note on four channels at volume 32: plain, after an expression, a channel pressure, a CC#121. */
+		TrackWriter track;
+
+		for ( int channel = 0; channel < 4; ++channel )
+		{
+			track.add(0, {0xB0 | channel, 7, 32});
+		}
+
+		track.add(0, {0xB1, 11, 127}).add(0, {0xD2, 0}).add(0, {0xB3, 121, 0});
+
+		for ( int channel = 0; channel < 4; ++channel )
+		{
+			track.add(channel == 0 ? 0 : OneSecond, {0x90 | channel, 60, 100}).add(OneSecond, {0x80 | channel, 60, 0});
+		}
+
+		const auto wave = this->render(track.file());
+		const auto plain = levelBetween(wave, {.from = 0.1, .to = 0.9});
+
+		EXPECT_GT(plain, 0.0);
+		EXPECT_NEAR(levelBetween(wave, {2.1, 2.9}) / plain, 1.0, 0.05);
+		EXPECT_NEAR(levelBetween(wave, {4.1, 4.9}) / plain, 1.0, 0.05);
+		EXPECT_NEAR(levelBetween(wave, {6.1, 6.9}) / plain, 1.0, 0.05);
+	}
+
+	TEST_P(WaveFactoryMIDISong, theBendRangeOfTheSongIsUsed)
+	{
+		/* The range set to 12 semitones (RPN 0), a full bend up: the C4 sounds as the C5. */
+		const auto bent = this->render(TrackWriter{}
+			.add(0, {0xB0, 101, 0}).add(0, {0xB0, 100, 0}).add(0, {0xB0, 6, 12}).add(0, {0xE0, 127, 127})
+			.add(0, {0x90, 60, 100}).add(OneSecond, {0x80, 60, 0}).file());
+		const auto crossings = [] (const Wave< int16_t > & wave) {
+			size_t count = 0;
+
+			for ( size_t frame = 401; frame < 3600; ++frame )
+			{
+				count += wave.data()[(frame - 1) * 2] < 0 && wave.data()[frame * 2] >= 0 ? 1U : 0U;
+			}
+
+			return static_cast< double >(count);
+		};
+		const auto written = this->render(TrackWriter{}.add(0, {0x90, 60, 100}).add(OneSecond, {0x80, 60, 0}).file());
+
+		/* NOTE: The harmonics of a sampled instrument move a few crossings: 1.9 there; without the range, 1.12. */
+		EXPECT_NEAR(crossings(bent) / crossings(written), 2.0, 0.2);
+	}
+
+	TEST_P(WaveFactoryMIDISong, theWheelAndThePressureSwingThePitch)
+	{
+		const auto note = [this] (std::initializer_list< int > control) {
+			return this->render(TrackWriter{}.add(0, control).add(0, {0x90, 60, 100}).add(OneSecond * 2, {0x80, 60, 0}).file());
+		};
+		const auto still = note({0xB0, 1, 0});
+		const auto wheel = note({0xB0, 1, 127});
+		const auto pressure = note({0xD0, 127});
+
+		EXPECT_LT(std::abs(likeness(still, wheel, {0.5, 1.5})), 0.5);
+		EXPECT_GT(likeness(wheel, pressure, {0.5, 1.5}), 0.99);
+	}
+
+	TEST_P(WaveFactoryMIDISong, thePedalHoldsANoteUntilItGoesUp)
+	{
+		/* Released after a quarter of a second, the pedal up at 2 s. A last note, far away, makes the song last. */
+		const auto wave = this->render(TrackWriter{}
+			.add(0, {0xB0, 64, 127}).add(0, {0x90, 60, 100}).add(OneSecond / 4, {0x80, 60, 0})
+			.add(OneSecond * 7 / 4, {0xB0, 64, 0}).add(OneSecond * 3, {0x91, 60, 100}).add(OneSecond, {0x81, 60, 0}).file());
+
+		EXPECT_GT(levelBetween(wave, {1.0, 1.4}), 0.1 * levelBetween(wave, {0.05, 0.25}));
+		EXPECT_LT(levelBetween(wave, {4.0, 4.9}), 0.01 * levelBetween(wave, {0.05, 0.25}));
+	}
+
+	TEST_P(WaveFactoryMIDISong, everyEventFallsAtItsExactTime)
+	{
+		/* 4800 events one tick apart, 4.17 samples each at 4 kHz: the note after them starts at 5 s, not at 4.8 s. */
+		TrackWriter track;
+
+		track.add(0, {0x90, 60, 100}).add(1, {0x80, 60, 0});
+
+		for ( int index = 1; index < 4800; ++index )
+		{
+			track.add(1, {0xB0, 10, 64});
+		}
+
+		const auto wave = this->render(track.add(0, {0x91, 72, 100}).add(OneSecond, {0x81, 72, 0}).file());
+
+		EXPECT_EQ(levelBetween(wave, {4.7, 4.99}), 0.0);
+		EXPECT_GT(levelBetween(wave, {5.0, 5.1}), 0.0);
+	}
+
+	TEST_P(WaveFactoryMIDISong, aControlAfterATempoChangeFallsAtItsTime)
+	{
+		/* Half a second at 120 beats per minute, then twice as slow: 960 ticks last 2 s. The volume goes to 0 at 2.5 s. */
+		const auto wave = this->render(TrackWriter{}
+			.add(0, {0xC0, 19}).add(0, {0x90, 60, 100}).add(OneSecond / 2, {0xFF, 0x51, 0x03, 0x0F, 0x42, 0x40})
+			.add(OneSecond, {0xB0, 7, 0}).add(OneSecond, {0x80, 60, 0}).file());
+
+		EXPECT_GT(levelBetween(wave, {2.0, 2.4}), 0.05 * levelBetween(wave, {0.1, 0.4}));
+		EXPECT_LT(levelBetween(wave, {2.6, 3.4}), 0.001 * levelBetween(wave, {0.1, 0.4}));
+	}
+
+	TEST_P(WaveFactoryMIDISong, aNoteWithoutLengthDoesNotHang)
+	{
+		const auto wave = this->render(TrackWriter{}
+			.add(0, {0x90, 60, 100}).add(0, {0x80, 60, 0}).add(OneSecond * 3, {0x91, 60, 100}).add(OneSecond, {0x81, 60, 0}).file());
+
+		EXPECT_LT(levelBetween(wave, {1.5, 2.9}), 0.001 * levelBetween(wave, {3.1, 3.9}));
+	}
+
+	TEST_P(WaveFactoryMIDISong, runningStatusOutlivesAMetaEvent)
+	{
+		/* The second note has no status byte, after a text event. */
+		const auto wave = this->render(TrackWriter{}
+			.add(0, {0x90, 60, 100}).add(OneSecond, {60, 0}).add(0, {0xFF, 0x01, 0x01, 'A'})
+			.add(OneSecond, {60, 100}).add(OneSecond, {60, 0}).file());
+
+		EXPECT_GT(levelBetween(wave, {2.1, 2.9}), 0.5 * levelBetween(wave, {0.1, 0.9}));
+	}
+
+	namespace
+	{
+		/* A file of two tracks, a note at 0 s then a note at 2 s, damaged as its members say. */
+		struct DamagedFile
+		{
+			std::string_view beforeTracks;
+			std::string_view afterFirstTrack;
+			uint32_t headerLength{6};
+			uint16_t declaredTracks{2};
+
+			[[nodiscard]]
+			std::vector< std::byte >
+			bytes () const noexcept
+			{
+				const auto first = TrackWriter{}.add(0, {0x90, 60, 100}).add(OneSecond, {0x80, 60, 0}).bytes();
+				const auto second = TrackWriter{}.add(OneSecond * 2, {0x91, 64, 100}).add(OneSecond, {0x81, 64, 0}).bytes();
+				std::vector< std::byte > file;
+
+				appendBytes(file, "MThd");
+				appendU32BE(file, headerLength);
+				appendU16BE(file, 1);
+				appendU16BE(file, declaredTracks);
+				appendU16BE(file, 480);
+				appendBytes(file, beforeTracks);
+
+				for ( const auto & track : {first + std::string{afterFirstTrack}, second} )
+				{
+					appendBytes(file, "MTrk");
+					appendU32BE(file, static_cast< uint32_t >(track.size()));
+					appendBytes(file, track);
+				}
+
+				return file;
+			}
+		};
+
+		/* Both notes of a DamagedFile are heard. */
+		bool
+		hasBothNotes (const Wave< int16_t > & wave) noexcept
+		{
+			return levelBetween(wave, {.from = 0.1, .to = 0.9}) > 0.0 && levelBetween(wave, {.from = 2.1, .to = 2.9}) > 0.0;
+		}
+	}
+
+	TEST_P(WaveFactoryMIDISong, whatTheFormatAllowsIsSkippedInSilence)
+	{
+		/* Bytes after the End of Track, a chunk of another type, a longer header. */
+		EXPECT_TRUE(hasBothNotes(this->render(DamagedFile{.beforeTracks = {}, .afterFirstTrack = {"\0\0\0", 3}}.bytes())));
+		EXPECT_TRUE(hasBothNotes(this->render(DamagedFile{.beforeTracks = {"XFIH\0\0\0\2ab", 10}, .afterFirstTrack = {}}.bytes())));
+		EXPECT_TRUE(hasBothNotes(this->render(DamagedFile{.beforeTracks = {"\0\0", 2}, .afterFirstTrack = {}, .headerLength = 8}.bytes())));
+	}
+
+	TEST_P(WaveFactoryMIDISong, aFileMissingTracksPlaysTheOnesItHolds)
+	{
+		EmEn::Base::Testing::DiagnosticsCapture diagnosticsCapture;
+
+		EXPECT_TRUE(hasBothNotes(this->render(DamagedFile{.beforeTracks = {}, .afterFirstTrack = {}, .declaredTracks = 5}.bytes())));
+
+		/* What the body logs (the suite's guard fails a test on any uncaptured diagnostic, 2026-11-09). */
+		const auto captured = diagnosticsCapture.snapshot();
+		EXPECT_EQ(captured.count(EmEn::Base::Severity::Warning, "WaveFactory::FileFormatMIDI"), 1U);
+		EXPECT_EQ(captured.countWithoutDebug(), 1U);
+		EXPECT_TRUE(captured.standardError.empty()) << captured.standardError;
+	}
+
+	TEST_P(WaveFactoryMIDISong, aSongDoesNotHearThePreviousOne)
+	{
+		/* The first song ends in full sound: its voices still ring in the SoundFont. */
+		const auto song = TrackWriter{}.add(OneSecond, {0x90, 60, 100}).add(OneSecond, {0x80, 60, 0}).file();
+		const auto loud = TrackWriter{}.add(0, {0xB0, 64, 127}).add(0, {0x90, 48, 127}).add(OneSecond / 8, {0x80, 48, 0}).file();
+		const auto alone = this->render(song);
+
+		static_cast< void >(this->render(loud));
+
+		EXPECT_EQ(this->render(song).data(), alone.data());
+	}
+
+	TEST(WaveFactoryMIDI, theAdditiveRendererPlaysEachNoteWithTheProgramOfItsTime)
+	{
+		/* A flute alone, then a flute followed by a trumpet: the first second is the same. */
+		const auto render = [] (int secondProgram) {
+			Wave< int16_t > wave;
+
+			EXPECT_TRUE(decodeMidi(TrackWriter{}
+				.add(0, {0xC0, 73}).add(0, {0x90, 60, 100}).add(OneSecond, {0x80, 60, 0})
+				.add(0, {0xC0, secondProgram}).add(0, {0x90, 60, 100}).add(OneSecond, {0x80, 60, 0}).file(), wave));
+
+			return wave;
+		};
+		const auto flute = render(73);
+		const auto trumpet = render(56);
+
+		EXPECT_GT(likeness(flute, trumpet, {0.0, 1.0}), 0.9999);
+		EXPECT_LT(likeness(flute, trumpet, {1.0, 2.0}), 0.99);
 	}
 
 	/* ============================ libsndfile (WAV) ============================ */

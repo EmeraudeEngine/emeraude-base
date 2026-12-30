@@ -52,6 +52,13 @@ in Release **and** under ASan/UBSan via `ctest`.
   CC#71 / CC#74 kept ABSOLUTE (GS/XG read them relative to 64 — not adopted). The renderer calls
   `Synthesizer::applyResonantFilterSample()` (its inline copy removed), drops a non-finite sample and clips each
   contribution before its integer conversion. Test `WaveFactoryMIDI.resonantFilterStaysBoundedOverTheWholeControllerRange`.
+- **MIDI — a damaged file plays the tracks it holds (2026-12-30, owner decision: keep the readable tracks, with a
+  warning)**: bytes after the End of Track event, a chunk of another type, a header longer than 6 bytes (the Standard MIDI
+  File specification asks a reader to accept all three) or fewer tracks than declared refused the WHOLE file. Now the
+  length of each chunk leads to the next one, an unknown chunk is skipped, and missing tracks are a warning. Still refused:
+  a header under 6 bytes, a time division of zero or in SMPTE, no track, no note. A truncated event is not stored, a data
+  byte is masked to 7 bits, a tick saturates. Tests: `WaveFactoryMIDISong.whatTheFormatAllowsIsSkippedInSilence`,
+  `aFileMissingTracksPlaysTheOnesItHolds`, `WaveFactoryMIDI.truncatedTrackPayloadDoesNotCrash`, `headerRefusals`.
 - **MIDI — speculative reserve clamp** (`processIStream`): the per-track `reserve()` hints derive
   from the untrusted 16-bit `trackCount`. They are clamped (`min(trackCount, 256)`) so a forged
   header cannot trigger a large transient allocation before the per-track parse fails fast.

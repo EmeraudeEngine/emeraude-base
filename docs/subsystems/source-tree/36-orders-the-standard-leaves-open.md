@@ -31,7 +31,7 @@ Fixed:
 | `ShapeDecimator::CollapseCandidate` (the collapse queue) | cost, then a 64-bit hash: two candidates with one hash (a collision) were the only order left to the library | then (v0, v1, generations): the collision case the earlier note left to the library is closed |
 | `FileFormatMDx`, a vertex's weights by bias, the four strongest kept (`std::partial_sort`) | equal biases: which joints survive | ties on the joint index, ascending (owner decision, `vertexfactory/07`) |
 | `FileFormatMIDI`, the tempo and control events by tick | same tick: the final tempo, the controller value | file order (a parse sequence number) (owner decision, `wavefactory/07`) |
-| `FileFormatMIDI`, the rendering timeline by tick | same tick: a retrigger, a controller and its note | explicit priority, then channel, note, sequence (owner decision, `wavefactory/07`) |
+| `FileFormatMIDI`, the rendering timeline by tick | same tick: a retrigger, a controller and its note | explicit priority; the controls in file order, the notes by channel, note, position (owner decision, amended 2026-12-30, `wavefactory/07`) |
 | `FileFormatMIDI`, the notes still active at the end of a track (a hash map walked) | their order in the note list, kept by the stable sort after it | an ordered map (`std::map`): closed by channel, then note |
 | `HTTPRequest::toString()` / `HTTPResponse::toString()`, the fields (a hash map walked) | the bytes on the wire | sorted by lowercase name (owner decision, `source-tree/24`) |
 

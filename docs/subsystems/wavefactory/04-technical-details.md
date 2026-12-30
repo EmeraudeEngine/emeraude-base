@@ -57,28 +57,35 @@ broken bank falls back to sound).
 - Tempo changes (meta event 0x51)
 - End of Track (meta event 0x2F) - proper parsing termination
 - Variable-length delta times
-- Running status compression
-- **Pitch Bend (0xE0)**: Real-time pitch modification per channel
-- **CC#1 (Modulation)**: Vibrato effect (LFO-based in TSF mode)
-- **CC#7 (Volume)**: Channel volume control
-- **CC#10 (Pan)**: Stereo positioning per MIDI channel (0=left, 64=center, 127=right)
-- **CC#11 (Expression)**: Dynamic volume control
-- **CC#64 (Sustain)**: Sustain pedal
-- **CC#74 (Filter Cutoff)**: Brightness control
-- **CC#92 (Tremolo)**: Amplitude modulation
-- **Program Change (0xC0)**: Dynamic instrument selection per channel
-- **Channel Pressure (0xD0)**: Aftertouch affecting whole channel
-- **Polyphonic Key Pressure (0xA0)**: Per-note aftertouch (captured, limited TSF support)
+- Running status compression, kept across a meta event or a SysEx (2 songs of a 439-file corpus need it)
+- **Pitch Bend (0xE0)** within the range the song sets (RPN 0, 2 semitones by default)
+- **RPN 0 / 1 / 2** (CC#101, CC#100, then CC#6, CC#38): bend range, fine and coarse tuning; an NRPN (CC#98, CC#99) deselects
+- **CC#1 (Modulation) and Channel Pressure (0xD0)**: vibrato, their depths added (the default modulators of a SoundFont)
+- **CC#7 (Volume) × CC#11 (Expression)**: the gain of the channel, linear in both renderers (General MIDI recommends a square curve)
+- **CC#10 (Pan)**, **CC#64 (Sustain)**, **Program Change (0xC0)**
+- **CC#120 (All Sound Off)**, **CC#123 (All Notes Off)**, **CC#121 (Reset All Controllers)** as RP-015: the volume, the pan,
+  the program and the bank stay
+- Additive renderer only: **CC#5, CC#65 (Portamento)**, **CC#71, CC#74 (Filter)**, **CC#92 (Tremolo)**
+- SoundFont renderer only: **CC#0, CC#32 (Bank Select)**
+- **Polyphonic Key Pressure (0xA0)**: read, not used
 
-**Advanced controllers (SF2 mode):**
-- **CC#0, CC#32**: Bank Select MSB/LSB
-- **CC#6, CC#38**: Data Entry MSB/LSB (for RPN)
-- **CC#39, CC#42, CC#43**: Fine LSB controllers (Volume, Pan, Expression)
-- **CC#98, CC#99**: NRPN LSB/MSB
-- **CC#100, CC#101**: RPN LSB/MSB (Pitch Bend Range)
-- **CC#120**: All Sound Off
-- **CC#121**: Reset All Controllers
-- **CC#123**: All Notes Off
+**The state of a channel is followed over time, never read at the end of the file (owner decision, 2026-12-30: "the real
+channel state", no patch controller by controller).** `ChannelState::apply()` is the one place a control event has a meaning;
+both renderers walk it. Before, the parser stored the LAST program, pan and portamento of each channel and every note played
+with them: 186 songs of 397 change program after their first note. The other defects closed that day, each with its test
+(`WaveFactoryMIDISong.*`, run on both renderers, and two `WaveFactoryMIDI` tests; 21 fail on the former code):
+
+| Defect | Now |
+|---|---|
+| A note struck again before its release overwrote the one sounding: 2 572 notes of 617 373 never played (104 songs) | the earlier note ends where the new one starts |
+| SoundFont: an expression, a channel pressure or CC#121 erased the volume of the channel (TinySoundFont keeps the volume set by its API and the one of its own CC#7 / CC#11 apart) | one gain, computed by `ChannelState::gain()`, through `tsf_channel_set_volume()` only |
+| SoundFont: each gap between two events truncated to whole samples, the song ran ahead (142 ms at worst, 22 songs above 50 ms) | `TempoMap::samplesAt()`: the absolute position of each event |
+| SoundFont: the wheel moved the pitch by about 1 cent instead of 50 | the vibrato goes through `tsf_channel_set_tuning()`, around the tuning of the song |
+| SoundFont: the end of a song sounded at the start of the next one (`tsf_reset()` fades, it does not silence) | each rendering has its own `tsf_copy()` |
+| Additive: the bend range was always 2 semitones, the sustain pedal was ignored | RPN 0; `applyPedalAndChannelOffs()` |
+| Additive: a control after a tempo change fell at the time of the first tempo | the sample of each event, from the tempo map |
+| SoundFont: a note of no length was never released | one tick at least (`closeNote()`) |
+| A bank select after its program change on one tick | the file order of the controls (`07-critical-attention-points.md`) |
 
 **Output:**
 - **Stereo output** with per-channel pan positioning
@@ -95,26 +102,24 @@ broken bank falls back to sound).
 | **Channel 10** | Any | Noise burst | Percussion |
 
 **SoundFont (SF2) Support:**
-- Optional SF2 sample-based rendering via TinySoundFont
-- `setSoundfont(tsf*)` to enable high-quality rendering
+- Optional SF2 sample-based rendering via TinySoundFont: `ReadOptions::soundfont` (a `tsf *`, not owned)
 - Falls back to additive synthesis if no SF2 provided
+- ⚠️ `tsf_copy()` and `tsf_close()` count the owners of the samples without a lock: two threads never render with one `tsf`
+  at the same time, the caller sees to it
 - See: `Audio/SoundfontResource` for SF2 loading
 
 **Dynamic Control Events (TSF mode):**
-- Pitch Bend, Volume, Expression, Sustain, Pan update in real-time during playback
-- Events processed via unified timeline (`TimelineEvent` struct)
-- **Modulation/Vibrato**: LFO at 5.5Hz, ±50 cents max depth, scaled by CC#1 value
+- Notes and control events in one timeline (`buildTimeline()`), each at its absolute sample
+- **Vibrato**: LFO at 5.5 Hz, ±50 cents at most
 - **Adaptive chunked rendering**: 4096-sample chunks normally, 64-sample when vibrato active
-- **Program Change**: Dynamic instrument switching during playback
-- **Bank Select + RPN**: Full MIDI bank/preset selection support
 - Pre-allocated 256 TSF voices for complex MIDI files
 - See: `FileFormatMIDI.hpp:renderWithSoundfont()`
 
 **Tempo Map:**
 - Multiple tempo changes during playback properly handled
 - Tempo events (`TempoEvent`) stored and sorted by tick
-- Time-to-sample conversion via `ticksToSamplesWithTempoMap()`
-- See: `FileFormatMIDI.hpp:TempoEvent`, `FileFormatMIDI.hpp:ticksToSamplesWithTempoMap()`
+- `TempoMap`, built once, gives the sample of any tick by a binary search; both renderers use it for the notes AND the controls
+- See: `FileFormatMIDI.hpp`, `TempoMap`
 
 **Rendering Pipeline (SF2 mode):**
 - Float accumulator buffer for lossless rendering before normalization
@@ -134,9 +139,10 @@ broken bank falls back to sound).
 **Limitations:**
 - No SMPTE time division
 - No Reverb/Chorus effects (CC#91/93 - TSF limitation)
-- Polyphonic Key Pressure captured but not applied (TSF limitation)
+- Polyphonic Key Pressure read but not applied
 - No streaming mode (full pre-rendering to buffer)
-- Truncated MIDI files may produce incomplete audio (graceful degradation)
+- A damaged file plays the tracks it holds, with a warning (`06-input-robustness.md`)
+- The last quarter note of release is all a SoundFont rendering keeps: long releases are cut at about -45 to -55 dBFS
 
 **Note rendering:**
 - Waveform selected by instrument family

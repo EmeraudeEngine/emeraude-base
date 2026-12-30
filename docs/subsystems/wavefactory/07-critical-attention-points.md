@@ -5,8 +5,9 @@
 - **Region system**: Use `setRegion()`/`resetRegion()` for sub-buffer operations
 - **Type conversion**: Use `dataConversion<>()` for int16_t <-> float conversion
 - **Performance**: Synthesizer methods are optimized for single-channel processing
-- **MIDI End of Track**: Always handle meta event 0x2F to properly terminate parsing. See: `FileFormatMIDI.hpp:parseTrack()`
-- **MIDI Tempo Map**: Use `ticksToSamplesWithTempoMap()` for accurate timing with tempo changes. See: `FileFormatMIDI.hpp:ticksToSamplesWithTempoMap()`
+- **MIDI End of Track**: Always handle meta event 0x2F to properly terminate parsing. The next chunk starts where the LENGTH of this one says, not after that event. See: `FileFormatMIDI.hpp`, `parseNextTrack()`, `parseTrack()`
+- **MIDI Tempo Map**: Use `TempoMap::samplesAt()` for every position, notes and controls; never add up truncated gaps. See: `FileFormatMIDI.hpp`, `TempoMap`
+- **MIDI channel state**: a control event has its meaning in `ChannelState::apply()` only, and a renderer reads the state at ITS time, never the state at the end of the file (2026-12-30). See: `04-technical-details.md`
 - **MIDI EOF Safety**: `readVariableLength()` must check for EOF to prevent infinite loops on truncated files. See: `FileFormatMIDI.hpp:readVariableLength()`
 - **A stopped read is not a failure: it logs an information, never an error (2026-11-27).** The caller gets
   `false`; the format says "stopped" at the Info level (`FileFormatSNDFile`, `Processor::resample()`, both MIDI
@@ -43,11 +44,12 @@
   note-off and the note-on of one pitch on one tick) could start the new voice before releasing the old one. Now:
   - the tempo and control lists keep the FILE order on one tick, through a parse sequence number (track, then position
     in it), as FluidSynth and the Standard MIDI File readers process simultaneous events;
-  - the timeline (notes, controls, tempo merged) is ordered on one tick by an explicit priority: tempo changes, then
-    controls (a tempo or a controller applies to the note it shapes), then note-offs, then note-ons (a retrigger releases
-    first), then channel, then note number (control type for a control), then the position added (the file order of two
-    controls of one type). Set aside: the file order everywhere, the timeline included, and a pure key order (two tempo
-    changes on one tick would no longer end on the file's last);
+  - the timeline (notes and controls merged) is ordered on one tick by an explicit priority: controls (a controller applies
+    to the note it shapes), then note-offs, then note-ons (a retrigger releases first); the notes then go by channel, note
+    number and position. Set aside: the file order everywhere, the timeline included.
+    **Amended 2026-12-30**: the controls keep the FILE order between themselves. They went by channel then control TYPE,
+    which put a bank select after the program change it precedes in the file, so the program was taken from the former
+    bank. The tempo changes left the timeline: every position comes from the tempo map;
   - the notes still active at the end of a track are closed by channel then note (`std::map`), never in a hash table's
     order, so the stable sort of the notes by start is the same on every OS, as its `@pre` says.
   The library-wide sweep: `docs/subsystems/source-tree/36-orders-the-standard-leaves-open.md`. ⚠️ The rendering is still
