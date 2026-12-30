@@ -49,8 +49,9 @@
 #include "Animation/JointMask.hpp"
 #include "Animation/JointPose.hpp"
 #include "Animation/LayeredClipPlayer.hpp"
-#include "Animation/LimbReach.hpp"
+#include "Animation/LimbReach.hpp" // IWYU pragma: keep (reachWithLimb(), reached through the gait blend: one run asks for it, another asks to remove it)
 #include "Animation/PlaybackWrap.hpp"
+#include "Animation/PoseDifference.hpp"
 #include "Animation/Skeleton.hpp"
 #include "Math/Base.hpp"
 #include "Math/Matrix.hpp"
@@ -294,6 +295,20 @@ namespace
 		}
 	}
 
+	/** To the bit: the comparisons of a quaternion and of a vector have a tolerance. */
+	void
+	expectSameBits (const JointPose< float > & obtained, const JointPose< float > & expected, size_t index)
+	{
+		EXPECT_EQ(obtained.rotation.real(), expected.rotation.real()) << "joint " << index;
+
+		for ( const auto axis : {Math::X, Math::Y, Math::Z} )
+		{
+			EXPECT_EQ(obtained.rotation.complex()[axis], expected.rotation.complex()[axis]) << "joint " << index;
+			EXPECT_EQ(obtained.translation[axis], expected.translation[axis]) << "joint " << index;
+			EXPECT_EQ(obtained.scale[axis], expected.scale[axis]) << "joint " << index;
+		}
+	}
+
 	/** Expects joints the overlay does not drive to be exactly, to the bit, where the body puts them. */
 	void
 	expectUntouched (const Pose & pose, const Player & player, size_t index)
@@ -304,8 +319,7 @@ namespace
 
 		player.body().evaluate(body(), alone, scratch, blend);
 
-		EXPECT_EQ(pose[index].rotation, alone[index].rotation) << "joint " << index;
-		EXPECT_EQ(pose[index].translation, alone[index].translation) << "joint " << index;
+		expectSameBits(pose[index], alone[index], index);
 	}
 
 	/** A player whose body loops a clip. */
@@ -715,7 +729,7 @@ TEST(AnimationLayers, theStateIsACopy)
 
 	for ( size_t index = 0; index < JointCount; ++index )
 	{
-		EXPECT_EQ(replayed[index].rotation, expected[index].rotation) << "joint " << index;
+		expectSameBits(replayed[index], expected[index], index);
 	}
 }
 

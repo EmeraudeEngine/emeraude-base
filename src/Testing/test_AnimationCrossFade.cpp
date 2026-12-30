@@ -45,7 +45,7 @@
 #include "Animation/ClipCrossFader.hpp"
 #include "Animation/Joint.hpp"
 #include "Animation/JointPose.hpp"
-#include "Animation/LimbReach.hpp"
+#include "Animation/LimbReach.hpp" // IWYU pragma: keep (reachWithLimb(), reached through the gait blend: one run asks for it, another asks to remove it)
 #include "Animation/PlaybackWrap.hpp"
 #include "Animation/Skeleton.hpp"
 #include "Math/Base.hpp"
@@ -603,6 +603,23 @@ TEST(AnimationCrossFade, aCopyIsACompleteSavedState)
 		fader.advance(Cycle);
 		EXPECT_EQ(place(fader), first[static_cast< size_t >(cycle)]);
 	}
+}
+
+TEST(AnimationCrossFade, theCoverageIsWhatAClipHidesOfTheOlderOnes)
+{
+	Fader fader;
+
+	EXPECT_EQ(fader.coverage(0), 0.0F);
+
+	start(fader, hold("Idle", 0.0F), PlaybackWrap::Loop);
+	start(fader, hold("Walk", 1.0F), PlaybackWrap::Loop, 0.2F);
+	fader.advance(0.05F);
+
+	/* The oldest one has nothing under it to show; the other is at a quarter of its fade, eased. */
+	EXPECT_EQ(fader.coverage(0), 1.0F);
+	EXPECT_NEAR(fader.coverage(1), 0.15625F, 1e-6F);
+	EXPECT_FLOAT_EQ(fader.weight(0), 1.0F - fader.coverage(1));
+	EXPECT_EQ(fader.coverage(2), 0.0F);
 }
 
 TEST(AnimationCrossFade, badOrdersAreRefusedAndChangeNothing)

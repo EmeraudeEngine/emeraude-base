@@ -49,10 +49,25 @@
 #include "Math/Base.hpp" // IWYU pragma: keep (Math::exponential(), reached through the gait blend of the cross-fader it holds: one unit asks for it, another does not)
 #include "Math/Quaternion.hpp"
 #include "PlaybackWrap.hpp"
+#include "PoseDifference.hpp"
 #include "Skeleton.hpp"
 
 namespace EmEn::Base::Animation
 {
+	/**
+	 * @brief What an overlay does of the joints it drives.
+	 */
+	enum class OverlayMode : uint8_t
+	{
+		/** @brief Its clip replaces what the joints were doing: a torso that strikes no longer swings its arms with the walk. */
+		Replace,
+		/**
+		 * @brief Its clip is ADDED to what the joints are doing: what the clip did since a reference pose, its first frame unless
+		 * told otherwise. A blow shakes a torso that goes on walking; a breath lifts one that holds a guard.
+		 */
+		Add
+	};
+
 	/**
 	 * @brief What the rotations of an overlay are relative to.
 	 */
@@ -61,19 +76,24 @@ namespace EmEn::Base::Animation
 		/**
 		 * @brief To the character: the joints keep the orientation the clip was made with, whatever the hips under them do.
 		 * A blow lands where it was animated. A clip that turns its own hips far away twists the torso as much over the legs.
+		 * @note Added (OverlayMode::Add), each joint turns in the character by as much as in the clip: an aim goes up by thirty
+		 * degrees whatever the lean of the body.
 		 */
 		Model,
-		/** @brief To the parent joint: the overlay leans and turns with the body that carries it. */
+		/**
+		 * @brief To the parent joint: the overlay leans and turns with the body that carries it.
+		 * @note Added, each joint turns on its parent by as much as in the clip: what the hips of the clip did is left out.
+		 */
 		Parent
 	};
 
 	/**
-	 * @brief How long a clip takes to come onto an overlay, and to leave it.
+	 * @brief How a clip is played on an overlay: how long it takes to come and to leave, how much of it is seen.
 	 * @tparam precision_t Floating point type. Default float.
 	 */
 	template< typename precision_t = float >
 	requires (std::is_floating_point_v< precision_t >)
-	struct OverlayTiming final
+	struct OverlayPlayback final
 	{
 		/** @brief How long the clip takes to replace what the joints were doing, in seconds. 0 is a cut. */
 		precision_t fadeSeconds{0};
@@ -82,6 +102,13 @@ namespace EmEn::Base::Animation
 		 * than that starts at once. Ignored for the other wrap modes.
 		 */
 		precision_t returnSeconds{0};
+		/**
+		 * @brief How much of the clip the overlay takes once it came, over 0 and up to 1: a blow half absorbed shakes half as
+		 * much.
+		 */
+		precision_t amount{1};
+		/** @brief The pose the clip is a difference from. Default its first frame. Ignored by an overlay that replaces. */
+		ClipInstant< precision_t > reference{.clip = nullptr, .time = precision_t{0}};
 	};
 
 	/**
@@ -95,9 +122,10 @@ namespace EmEn::Base::Animation
 		std::vector< JointPose< precision_t > > overlay;
 		std::vector< JointPose< precision_t > > scratch;
 		std::vector< JointPose< precision_t > > blend;
-		/** @brief The rotations relative to the character: under the overlay, in the overlay, and mixed. */
+		/** @brief What an overlay adds to each joint. */
+		std::vector< JointDifference< precision_t > > differences;
+		/** @brief The rotations relative to the character: under the overlay, and with it. */
 		std::vector< Math::Quaternion< precision_t > > underRotations;
-		std::vector< Math::Quaternion< precision_t > > overlayRotations;
 		std::vector< Math::Quaternion< precision_t > > mixedRotations;
 
 		/**
@@ -110,8 +138,8 @@ namespace EmEn::Base::Animation
 			overlay.resize(jointCount);
 			scratch.resize(jointCount);
 			blend.resize(jointCount);
+			differences.resize(jointCount);
 			underRotations.resize(jointCount);
-			overlayRotations.resize(jointCount);
 			mixedRotations.resize(jointCount);
 		}
 	};
@@ -122,7 +150,7 @@ namespace EmEn::Base::Animation
 	 *
 	 * The body is a ClipCrossFader. Each OVERLAY is another one, seen through a JointMask and a weight of its own, which
 	 * rises when a clip starts on it and falls when it gives the joints back. An overlay covers the body and the overlays
-	 * before it.
+	 * before it, or adds to them (OverlayMode).
 	 *
 	 * A PlaybackWrap::Once clip gives the joints back by itself, and its return ENDS WITH THE CLIP: no pose is ever held. Any
 	 * other clip stays until releaseOverlay().
@@ -170,11 +198,12 @@ namespace EmEn::Base::Animation
 			 * @param index The overlay, under MaxOverlays.
 			 * @param mask The joints it drives.
 			 * @param rotation What its rotations are relative to. Default the character.
+			 * @param mode Whether its clips replace what the joints were doing, or are added to it. Default they replace it.
 			 * @return bool False, and nothing changes, when there is no such overlay or no mask.
 			 */
 			[[nodiscard]]
 			bool
-			setOverlay (size_t index, std::shared_ptr< const JointMask< precision_t > > mask, OverlayRotation rotation = OverlayRotation::Model) noexcept
+			setOverlay (size_t index, std::shared_ptr< const JointMask< precision_t > > mask, OverlayRotation rotation = OverlayRotation::Model, OverlayMode mode = OverlayMode::Replace) noexcept
 			{
 				auto * overlay = this->overlayAt(index);
 
@@ -186,6 +215,7 @@ namespace EmEn::Base::Animation
 				*overlay = Overlay{};
 				overlay->mask = std::move(mask);
 				overlay->rotation = rotation;
+				overlay->mode = mode;
 
 				return true;
 			}
@@ -196,29 +226,29 @@ namespace EmEn::Base::Animation
 			 * @param index The overlay, given its joints by setOverlay().
 			 * @param clip The clip.
 			 * @param wrap The wrap mode.
-			 * @param timing How long it takes to come, and to leave.
-			 * @return bool False, and nothing changes, when the overlay has no joints, the clip is null, or a duration is
-			 * negative or not finite.
+			 * @param playback How long it takes to come and to leave, and how much of it is seen.
+			 * @return bool False, and nothing changes, when the overlay has no joints, the clip is null, a duration is negative or
+			 * not finite, the amount is not over 0 and up to 1, or the time of the reference is not finite.
 			 */
 			[[nodiscard]]
 			bool
-			playOverlay (size_t index, std::shared_ptr< const AnimationClip< precision_t > > clip, PlaybackWrap wrap, const OverlayTiming< precision_t > & timing) noexcept
+			playOverlay (size_t index, std::shared_ptr< const AnimationClip< precision_t > > clip, PlaybackWrap wrap, const OverlayPlayback< precision_t > & playback) noexcept
 			{
 				auto * overlay = this->overlayAt(index);
 
-				if ( overlay == nullptr || overlay->mask == nullptr || !isDuration(timing.returnSeconds) )
+				if ( overlay == nullptr || overlay->mask == nullptr || !isDuration(playback.returnSeconds) || !(playback.amount > Zero && playback.amount <= One) )
 				{
 					return false;
 				}
 
-				/* NOTE: play() checks the clip and the fade. The first clip of an overlay fades by the overlay's own weight. */
-				if ( !overlay->clips.play(std::move(clip), wrap, timing.fadeSeconds) )
+				/* NOTE: play() checks the clip, the fade and the reference. The first clip of an overlay fades by the overlay's own
+				 * weight. */
+				if ( !overlay->clips.play(std::move(clip), wrap, playback.fadeSeconds, ClipStart::FromBeginning, playback.reference) )
 				{
 					return false;
 				}
 
-				overlay->comeIn(timing.fadeSeconds);
-				overlay->returnDuration = timing.returnSeconds;
+				overlay->comeIn(playback);
 
 				return true;
 			}
@@ -322,18 +352,19 @@ namespace EmEn::Base::Animation
 						continue;
 					}
 
-					overlay.clips.evaluate(skeleton, buffers.overlay, buffers.scratch, buffers.blend);
-
-					if ( overlay.rotation == OverlayRotation::Model )
+					if ( overlay.mode == OverlayMode::Add )
 					{
-						coverInModelSpace(skeleton, *overlay.mask, weight, pose, buffers);
+						overlay.sampleDifferences(skeleton, buffers);
+						overlay.apply(skeleton, weight, pose, buffers, [&buffers] (const JointPose< precision_t > & under, size_t index, precision_t share) {
+							return addDifference(under, buffers.differences[index], share);
+						});
 					}
 					else
 					{
-						for ( size_t index = 0; index < jointCount; ++index )
-						{
-							pose[index] = mixJointPose(pose[index], buffers.overlay[index], weight * overlay.mask->weight(index));
-						}
+						overlay.samplePose(skeleton, buffers);
+						overlay.apply(skeleton, weight, pose, buffers, [&buffers] (const JointPose< precision_t > & under, size_t index, precision_t share) {
+							return mixJointPose(under, buffers.overlay[index], share);
+						});
 					}
 				}
 			}
@@ -367,9 +398,9 @@ namespace EmEn::Base::Animation
 			}
 
 			/**
-			 * @brief Returns how much an overlay covers what is under it, before its mask.
+			 * @brief Returns how much an overlay covers what is under it, or adds to it, before its mask.
 			 * @param index The overlay.
-			 * @return precision_t In [0, 1]; 0 when there is no such overlay.
+			 * @return precision_t In [0, 1], up to the amount its clip was started with; 0 when there is no such overlay.
 			 */
 			[[nodiscard]]
 			precision_t
@@ -378,6 +409,20 @@ namespace EmEn::Base::Animation
 				const auto * overlay = this->overlayAt(index);
 
 				return overlay != nullptr ? overlay->weight() : Zero;
+			}
+
+			/**
+			 * @brief Returns whether an overlay replaces what its joints were doing, or adds to it.
+			 * @param index The overlay.
+			 * @return OverlayMode OverlayMode::Replace when there is no such overlay, or it was given no joints.
+			 */
+			[[nodiscard]]
+			OverlayMode
+			overlayMode (size_t index) const noexcept
+			{
+				const auto * overlay = this->overlayAt(index);
+
+				return overlay != nullptr ? overlay->mode : OverlayMode::Replace;
 			}
 
 			/**
@@ -413,6 +458,7 @@ namespace EmEn::Base::Animation
 				/** @brief How long before its end a PlaybackWrap::Once clip starts to give the joints back. */
 				precision_t returnDuration{0};
 				OverlayRotation rotation{OverlayRotation::Model};
+				OverlayMode mode{OverlayMode::Replace};
 
 				/**
 				 * @brief Returns the weight now, eased at both ends of the fade (Hermite cubic, 3x² - 2x³).
@@ -433,15 +479,16 @@ namespace EmEn::Base::Animation
 				}
 
 				/**
-				 * @brief Sends the weight from where it is to 1: the overlay covers what is under it.
-				 * @param seconds How long it takes.
+				 * @brief Sends the weight from where it is to the one of a clip: the overlay covers what is under it.
+				 * @param playback How the clip is played.
 				 */
 				void
-				comeIn (precision_t seconds) noexcept
+				comeIn (const OverlayPlayback< precision_t > & playback) noexcept
 				{
-					this->startFade(seconds);
+					this->startFade(playback.fadeSeconds);
 
-					toWeight = One;
+					toWeight = playback.amount;
+					returnDuration = playback.returnSeconds;
 				}
 
 				/**
@@ -520,6 +567,121 @@ namespace EmEn::Base::Animation
 
 					this->dropWhenGone();
 				}
+
+				/**
+				 * @brief Writes the pose of the clips in LayeredPoseBuffers::overlay, its rotations as the overlay mixes them.
+				 * @param skeleton The skeleton.
+				 * @param buffers The working memory.
+				 */
+				void
+				samplePose (const Skeleton< precision_t > & skeleton, LayeredPoseBuffers< precision_t > & buffers) const noexcept
+				{
+					clips.evaluate(skeleton, buffers.overlay, buffers.scratch, buffers.blend);
+
+					if ( rotation == OverlayRotation::Model )
+					{
+						turnRotationsToCharacter(skeleton, std::span{buffers.overlay});
+					}
+				}
+
+				/**
+				 * @brief Writes what the clips did since their references in LayeredPoseBuffers::differences, for the joints of the
+				 * mask.
+				 * @param skeleton The skeleton.
+				 * @param buffers The working memory.
+				 */
+				void
+				sampleDifferences (const Skeleton< precision_t > & skeleton, LayeredPoseBuffers< precision_t > & buffers) const noexcept
+				{
+					const auto layers = clips.layers();
+
+					/* From the oldest to the newest, each one covering the others as their poses would (ClipCrossFader::evaluate()). */
+					for ( size_t layerIndex = 0; layerIndex < layers.size(); ++layerIndex )
+					{
+						const auto & layer = layers[layerIndex];
+						const auto coverage = clips.coverage(layerIndex);
+
+						/* NOTE: The oldest one covers all: the differences are always written. */
+						if ( coverage <= Zero )
+						{
+							continue;
+						}
+
+						/* NOTE: An overlay plays clips alone, never a blend (playOverlay()). */
+						const auto & reference = layer.reference.clip != nullptr ? *layer.reference.clip : *layer.clip;
+
+						sampleClipPose(*layer.clip, skeleton, layer.time, std::span{buffers.overlay});
+						sampleClipPose(reference, skeleton, layer.reference.time, std::span{buffers.scratch});
+
+						if ( rotation == OverlayRotation::Model )
+						{
+							turnRotationsToCharacter(skeleton, std::span{buffers.overlay});
+							turnRotationsToCharacter(skeleton, std::span{buffers.scratch});
+						}
+
+						for ( size_t index = 0; index < skeleton.jointCount(); ++index )
+						{
+							if ( mask->weight(index) > Zero )
+							{
+								buffers.differences[index] = mixDifferences(buffers.differences[index], differenceOf(buffers.overlay[index], buffers.scratch[index]), coverage);
+							}
+						}
+					}
+				}
+
+				/**
+				 * @brief Applies the overlay to a pose, joint by joint. With OverlayRotation::Model the rotations are combined
+				 * relative to the character, then written back relative to the parent as combined.
+				 * @tparam combine_t JointPose (const JointPose & under, size_t index, precision_t share).
+				 * @param skeleton The skeleton.
+				 * @param weight The weight of the overlay.
+				 * @param pose The pose under the overlay, which receives the result.
+				 * @param buffers The working memory.
+				 * @param combine Gives the joint with its share of the overlay.
+				 */
+				template< typename combine_t >
+				void
+				apply (const Skeleton< precision_t > & skeleton, precision_t weight, std::span< JointPose< precision_t > > pose, LayeredPoseBuffers< precision_t > & buffers, const combine_t & combine) const noexcept
+				{
+					const auto inCharacter = rotation == OverlayRotation::Model;
+
+					for ( size_t index = 0; index < skeleton.jointCount(); ++index )
+					{
+						const auto share = weight * mask->weight(index);
+
+						if ( !inCharacter )
+						{
+							pose[index] = combine(pose[index], index, share);
+
+							continue;
+						}
+
+						const auto parentIndex = skeleton.joint(index).parentIndex;
+						const auto isRoot = parentIndex == NoParent;
+						const auto parent = isRoot ? size_t{0} : static_cast< size_t >(parentIndex);
+
+						buffers.underRotations[index] = isRoot ? pose[index].rotation : buffers.underRotations[parent] * pose[index].rotation;
+
+						/* A joint outside the mask has no ancestor inside it (JointMask): it is left exactly as it was. */
+						if ( share <= Zero )
+						{
+							buffers.mixedRotations[index] = buffers.underRotations[index];
+
+							continue;
+						}
+
+						auto mixed = combine(JointPose< precision_t >{pose[index].translation, buffers.underRotations[index], pose[index].scale}, index, share);
+
+						buffers.mixedRotations[index] = mixed.rotation;
+
+						if ( !isRoot )
+						{
+							mixed.rotation = (buffers.mixedRotations[parent].conjugated() * mixed.rotation).normalized();
+						}
+
+						pose[index] = mixed;
+					}
+				}
 			};
 
 			/**
@@ -553,54 +715,6 @@ namespace EmEn::Base::Animation
 			isDuration (precision_t seconds) noexcept
 			{
 				return std::isfinite(seconds) && seconds >= Zero;
-			}
-
-			/**
-			 * @brief Covers a pose with the overlay's one, the rotations being mixed relative to the character, then written
-			 * back relative to the parent as mixed.
-			 * @note The scales are not taken into the rotations: a mirrored joint (a negative scale) is not supported here.
-			 * @param skeleton The skeleton.
-			 * @param mask The joints of the overlay.
-			 * @param weight The weight of the overlay.
-			 * @param pose The pose under the overlay, which receives the result.
-			 * @param buffers The working memory, the pose of the overlay in it.
-			 */
-			static
-			void
-			coverInModelSpace (const Skeleton< precision_t > & skeleton, const JointMask< precision_t > & mask, precision_t weight, std::span< JointPose< precision_t > > pose, LayeredPoseBuffers< precision_t > & buffers) noexcept
-			{
-				for ( size_t index = 0; index < skeleton.jointCount(); ++index )
-				{
-					const auto parentIndex = skeleton.joint(index).parentIndex;
-					const auto isRoot = parentIndex == NoParent;
-					const auto parent = isRoot ? size_t{0} : static_cast< size_t >(parentIndex);
-					const auto & over = buffers.overlay[index];
-
-					buffers.underRotations[index] = isRoot ? pose[index].rotation : buffers.underRotations[parent] * pose[index].rotation;
-					buffers.overlayRotations[index] = isRoot ? over.rotation : buffers.overlayRotations[parent] * over.rotation;
-
-					const auto share = weight * mask.weight(index);
-
-					/* A joint outside the mask has no ancestor inside it (JointMask): it is left exactly as it was. */
-					if ( share <= Zero )
-					{
-						buffers.mixedRotations[index] = buffers.underRotations[index];
-
-						continue;
-					}
-
-					const JointPose< precision_t > under{pose[index].translation, buffers.underRotations[index], pose[index].scale};
-					auto mixed = mixJointPose(under, JointPose< precision_t >{over.translation, buffers.overlayRotations[index], over.scale}, share);
-
-					buffers.mixedRotations[index] = mixed.rotation;
-
-					if ( !isRoot )
-					{
-						mixed.rotation = (buffers.mixedRotations[parent].conjugated() * mixed.rotation).normalized();
-					}
-
-					pose[index] = mixed;
-				}
 			}
 
 			ClipCrossFader< precision_t > m_body;

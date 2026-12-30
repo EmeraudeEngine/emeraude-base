@@ -66,6 +66,20 @@ namespace EmEn::Base::Animation
 	};
 
 	/**
+	 * @brief An instant of a clip: the pose it gives there.
+	 * @tparam precision_t Floating point type. Default float.
+	 */
+	template< typename precision_t = float >
+	requires (std::is_floating_point_v< precision_t >)
+	struct ClipInstant final
+	{
+		/** @brief The clip. Null: the clip the instant is given with. */
+		std::shared_ptr< const AnimationClip< precision_t > > clip;
+		/** @brief The time inside the clip, in seconds. Each track clamps it to its own range. */
+		precision_t time{0};
+	};
+
+	/**
 	 * @brief Plays one clip at a time and cross-fades from one to the next: the clips that leave keep playing while the new
 	 * one takes over, and their poses are mixed.
 	 *
@@ -102,6 +116,8 @@ namespace EmEn::Base::Animation
 				std::shared_ptr< const GaitBlend< precision_t > > blend;
 				/** @brief Where the character is in the blend. */
 				GaitState< precision_t > gait;
+				/** @brief The pose the clip is a difference from, for a player that adds it (LayeredClipPlayer). Not used here. */
+				ClipInstant< precision_t > reference;
 				/** @brief The time inside the clip, in seconds. */
 				precision_t time{0};
 				/** @brief The speed multiplier of its clock. */
@@ -130,13 +146,15 @@ namespace EmEn::Base::Animation
 			 * @param wrap The wrap mode.
 			 * @param fadeSeconds How long the clip takes to replace what is playing, in seconds. 0 is a cut.
 			 * @param start Where the clip starts. Default the first frame.
-			 * @return bool False, and nothing changes, when the clip is null or the fade is negative or not finite.
+			 * @param reference The pose the clip is a difference from, kept with it (Layer::reference). Default its first frame.
+			 * @return bool False, and nothing changes, when the clip is null, the fade is negative or not finite, or the time of the
+			 * reference is not finite.
 			 */
 			[[nodiscard]]
 			bool
-			play (std::shared_ptr< const AnimationClip< precision_t > > clip, PlaybackWrap wrap, precision_t fadeSeconds = 0, ClipStart start = ClipStart::FromBeginning) noexcept
+			play (std::shared_ptr< const AnimationClip< precision_t > > clip, PlaybackWrap wrap, precision_t fadeSeconds = 0, ClipStart start = ClipStart::FromBeginning, ClipInstant< precision_t > reference = {}) noexcept
 			{
-				if ( clip == nullptr || !std::isfinite(fadeSeconds) || fadeSeconds < Zero )
+				if ( clip == nullptr || !std::isfinite(fadeSeconds) || fadeSeconds < Zero || !std::isfinite(reference.time) )
 				{
 					return false;
 				}
@@ -145,6 +163,7 @@ namespace EmEn::Base::Animation
 
 				Layer layer{};
 				layer.clip = std::move(clip);
+				layer.reference = std::move(reference);
 				layer.wrap = wrap;
 
 				if ( start == ClipStart::InPhase && !m_layers.empty() )
@@ -317,7 +336,7 @@ namespace EmEn::Base::Animation
 
 				for ( size_t index = m_layers.size() - 1; index > 0; --index )
 				{
-					if ( this->ownWeight(index) >= One )
+					if ( this->coverage(index) >= One )
 					{
 						m_layers.erase(m_layers.begin(), std::next(m_layers.begin(), static_cast< std::ptrdiff_t >(index)));
 
@@ -347,7 +366,7 @@ namespace EmEn::Base::Animation
 
 				for ( size_t index = 1; index < m_layers.size(); ++index )
 				{
-					const auto weight = this->ownWeight(index);
+					const auto weight = this->coverage(index);
 
 					if ( weight <= Zero )
 					{
@@ -407,31 +426,31 @@ namespace EmEn::Base::Animation
 					return Zero;
 				}
 
-				auto share = this->ownWeight(index);
+				auto share = this->coverage(index);
 
 				for ( size_t above = index + 1; above < m_layers.size(); ++above )
 				{
-					share *= One - this->ownWeight(above);
+					share *= One - this->coverage(above);
 				}
 
 				return share;
 			}
 
-		private:
-
-			static constexpr precision_t Zero{0};
-			static constexpr precision_t One{1};
-
 			/**
-			 * @brief Returns how much a layer covers the ones under it, eased at both ends (Hermite cubic, 3x² - 2x³).
-			 * @param index The index of the layer.
-			 * @pre `index` is a layer.
-			 * @return precision_t In [0, 1]; 1 for the oldest layer, which has nothing under it.
+			 * @brief Returns how much a clip covers the older ones, eased at both ends of its fade (Hermite cubic, 3x² - 2x³). To mix
+			 * something else than their poses in the same proportions, from the oldest to the newest.
+			 * @param index The index in layers().
+			 * @return precision_t In [0, 1]; 1 for the oldest clip, which has nothing under it, 0 when there is no such clip.
 			 */
 			[[nodiscard]]
 			precision_t
-			ownWeight (size_t index) const noexcept
+			coverage (size_t index) const noexcept
 			{
+				if ( index >= m_layers.size() )
+				{
+					return Zero;
+				}
+
 				const auto & layer = m_layers[index];
 
 				if ( index == 0 || layer.fadeElapsed >= layer.fadeDuration )
@@ -443,6 +462,11 @@ namespace EmEn::Base::Animation
 
 				return progress * progress * (precision_t{3} - (precision_t{2} * progress));
 			}
+
+		private:
+
+			static constexpr precision_t Zero{0};
+			static constexpr precision_t One{1};
 
 			/**
 			 * @brief Writes the pose of one layer alone.
@@ -472,7 +496,7 @@ namespace EmEn::Base::Animation
 			void
 			dropUnseenLayers () noexcept
 			{
-				while ( m_layers.size() > 1 && this->ownWeight(m_layers.size() - 1) <= Zero )
+				while ( m_layers.size() > 1 && this->coverage(m_layers.size() - 1) <= Zero )
 				{
 					this->removeLayer(m_layers.size() - 1);
 				}

@@ -134,6 +134,7 @@ set(EMERAUDE_BASE_TEST_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/TinySoundFontImpl.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/main.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/ProcessTestChild.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationAdditive.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationChannelSampling.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationCrossFade.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationCubicSpline.cpp
