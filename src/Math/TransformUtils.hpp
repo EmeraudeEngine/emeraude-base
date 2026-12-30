@@ -150,6 +150,8 @@ namespace EmEn::Base::Math
 	 * The axis keeps its direction: the sails of a windmill go on facing the wind, whatever their angle, and any number of turns
 	 * can be asked. Nothing is remembered from a call to the next: the same axis and the same angle give the same orientation.
 	 *
+	 * @warning Never feed it with its own result cycle after cycle: the axis is read on the orientation, and the rounding of every step adds up
+	 * (1.6 degrees in an hour at 60 cycles per second). HeldAxis keeps the first orientation, for that.
 	 * @note The angle 0 is the orientation nearest to upright: +Y goes as near +Y as the axis allows (+Z near +Z when the axis is
 	 * Y). As with Euler angles, an axis that points along that direction has no upright: +/-Z (+/-X, +/-Y) stands for it then.
 	 * @param orientation The orientation, unit length.

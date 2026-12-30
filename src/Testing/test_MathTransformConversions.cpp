@@ -28,6 +28,7 @@
 #include <gtest/gtest.h>
 
 /* STL inclusions. */
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -35,12 +36,16 @@
 #include <string>
 
 /* Local inclusions. */
+#include "Math/Base.hpp"
 #include "Math/CartesianFrame.hpp"
+#include "Math/HeldAxis.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/Quaternion.hpp"
 #include "Math/TransformUtils.hpp"
 #include "Math/Vector.hpp"
+#include "Randomizer.hpp"
 
+using namespace EmEn::Base;
 using namespace EmEn::Base::Math;
 
 using MathTypeList = testing::Types< float, double >;
@@ -595,6 +600,18 @@ namespace
 
 		return quaternion;
 	}
+
+	/**
+	 * @brief Returns an own axis of a thing.
+	 * @param axis X, Y or Z.
+	 * @return Vector< 3, float >
+	 */
+	[[nodiscard]]
+	Vector< 3, float >
+	ownAxis (size_t axis) noexcept
+	{
+		return {axis == X ? 1.0F : 0.0F, axis == Y ? 1.0F : 0.0F, axis == Z ? 1.0F : 0.0F};
+	}
 }
 
 TYPED_TEST(MathTransformConversions, AnUprightObjectTakesTheAngleAboutItsAxis)
@@ -653,15 +670,76 @@ TYPED_TEST(MathTransformConversions, AnAxisThatPointsUpwardStillTurns)
 
 TEST(MathTransformAngle, TheAxisDoesNotWanderInTheLongRun)
 {
-	/* An hour of a windmill at 60 cycles per second, each orientation read back from the last one. */
-	const auto facing = turnOf< float >(2.0F, {0.3F, 1.0F, 0.1F});
-	const auto direction = facing.rotatedVector(Vector< 3, float >{0.0F, 0.0F, 1.0F});
-	auto orientation = facing;
+	/* Ten minutes of windmills at 60 cycles per second, each orientation read back from the last one, through the frame of an entity.
+	 * One facing alone proves nothing: it can miss the angles where a conversion is worst. */
+	constexpr auto Facings{64};
+	constexpr auto Cycles{36000};
 
-	for ( auto cycle = 0; cycle < 216000; ++cycle )
+	Randomizer< float > randomizer{20261230U};
+	auto worst = 0.0F;
+
+	for ( auto index = 0; index < Facings; ++index )
 	{
-		orientation = withAngleAbout(orientation, Z, static_cast< float >(cycle % 600) * 2.0F * std::numbers::pi_v< float > / 600.0F);
+		/* X, Y, Z, in turn. */
+		const auto axis = static_cast< size_t >(index % 3);
+		const auto own = ownAxis(axis);
+		const auto facing = turnOf< float >(randomizer.value(0.0F, 2.0F * std::numbers::pi_v< float >), {randomizer.value(-1.0F, 1.0F), randomizer.value(-1.0F, 1.0F), randomizer.value(-1.0F, 1.0F)});
+		const auto direction = facing.rotatedVector(own);
+
+		HeldAxis< float > held;
+		auto frame = CartesianFrame< float >::fromQuaternion({}, facing);
+
+		for ( auto cycle = 0; cycle < Cycles; ++cycle )
+		{
+			const auto radians = static_cast< float >(cycle % 600) * 2.0F * std::numbers::pi_v< float > / 600.0F;
+
+			frame = CartesianFrame< float >::fromQuaternion({}, held.turnedTo(frame.toQuaternion(), axis, radians));
+			held.leftAs(frame.toQuaternion());
+
+			worst = std::max(worst, (frame.toQuaternion().rotatedVector(own) - direction).length());
+		}
 	}
 
-	EXPECT_LT((orientation.rotatedVector(Vector< 3, float >{0.0F, 0.0F, 1.0F}) - direction).length(), 1e-3F);
+	RecordProperty("worst", std::to_string(worst));
+
+	/* 0.0001 degree, at every cycle. */
+	EXPECT_LT(worst, 2e-6F);
+}
+
+TEST(MathTransformAngle, WhoTurnsTheThingMeanwhileIsFollowed)
+{
+	const auto own = ownAxis(Z);
+	/* Slower than what a tolerance would let through: a hundredth of a degree in a second. */
+	const auto nudge = turnOf< float >(3e-6F, {0.0F, 1.0F, 0.0F});
+
+	HeldAxis< float > held;
+	auto orientation = turnOf< float >(0.5F, {0.0F, 1.0F, 0.0F});
+
+	for ( auto cycle = 0; cycle < 6000; ++cycle )
+	{
+		orientation = held.turnedTo(orientation, Z, static_cast< float >(cycle) * 0.01F);
+		held.leftAs(orientation);
+
+		orientation = nudge * orientation;
+	}
+
+	const auto direction = orientation.rotatedVector(own);
+
+	/* Its axis went round with it: 0.5 and 6000 nudges about +Y. */
+	EXPECT_NEAR(arcTangent2(direction[X], direction[Z]), 0.5F + (6000.0F * 3e-6F), 2e-3F);
+
+	/* Turned at once to the side: the axis is the new one at the next cycle. */
+	orientation = turnOf< float >(2.0F, {0.0F, 1.0F, 0.0F});
+	orientation = held.turnedTo(orientation, Z, 1.0F);
+	EXPECT_LT((orientation.rotatedVector(own) - turnOf< float >(2.0F, {0.0F, 1.0F, 0.0F}).rotatedVector(own)).length(), 1e-6F);
+}
+
+TEST(MathTransformAngle, AnotherAxisStartsFromThePresentOrientation)
+{
+	HeldAxis< double > held;
+
+	const auto first = held.turnedTo(Quaternion< double >{}, Z, 0.7);
+	held.leftAs(first);
+
+	assertQuaternionEquivalent(held.turnedTo(first, X, 0.3), withAngleAbout(first, X, 0.3));
 }

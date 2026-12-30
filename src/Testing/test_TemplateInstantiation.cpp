@@ -131,6 +131,7 @@
 #include "Math/CurveTessellation.hpp"
 #include "Math/DeterminantAverage.hpp"
 #include "Math/LineFormula.hpp"
+#include "Math/HeldAxis.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/OctahedralMapping.hpp"
 #include "Math/OrientedCuboid.hpp"
@@ -434,6 +435,8 @@ template class EmEn::Base::Math::Plane<>;
 template class EmEn::Base::Math::Plane< double >;
 template class EmEn::Base::Math::Quaternion<>;
 template class EmEn::Base::Math::Quaternion< double >;
+template class EmEn::Base::Math::HeldAxis<>;
+template class EmEn::Base::Math::HeldAxis< double >;
 template struct EmEn::Base::Math::RigidMotion<>;
 template struct EmEn::Base::Math::RigidMotion< double >;
 template struct EmEn::Base::Math::RigidTravel<>;

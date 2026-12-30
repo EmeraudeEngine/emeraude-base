@@ -2485,3 +2485,18 @@ seen failing before. In an engine that casts its rays through this function, 20 
 origin and 665 at 3100 m, none after. macOS (Apple M6, AppleClang): the suite passes, 3104 of 3109 and 5 skipped, the 21 cast tests under ASan /
 UBSan too. Windows: the tests did not build at first (C4459, § *A template's local constant shadows a name of the INCLUDING file*); corrected the same day, the suite passes there too, 3100 of
 3106 and 6 skipped, the 21 cast tests under MSVC ASan, 0 report.
+
+## Math — the axis of a rotation near half a turn was lost by the conversion of a matrix to a quaternion (2026-12-30, FIXED)
+
+- **Symptom**: an object turned about its own axis tips over by 1.95° in ONE cycle, the one at exactly 180°, then goes on with the wrong axis. Seen as a slow drift: macOS
+  failed `TheAxisDoesNotWanderInTheLongRun` (0.00113 for 0.001), Linux passed it by luck.
+- **Mechanism**: `Quaternion::operator=(Matrix)`, there since 1.0.0, divided by the real part as long as `trace + 1 > 0`. Near half a turn that part is next to nothing and
+  `trace + 1` is rounding noise, over zero as often as not: a component was wrong by up to 0.58 in single precision and 0.95 in double. The branches written for that case were
+  almost never taken.
+- **Fix**: the real part divides only when the trace is positive (it is over one half then), else the largest of the three others, at least one half as well (S. W. Shepperd,
+  1978). Nothing but `+ - * /` and `std::sqrt`: the same bits on the three OS. The result has its real part positive or zero, as before.
+- **What changed for the rest**: nothing to the bit while the trace is positive, less than 120° (`FromMatrixIsUnchangedUnderAThirdOfATurn`, 133 000 orientations per
+  precision). Everything that goes through `CartesianFrame::toQuaternion()` or `decomposeTRS()` was exposed beyond: `RigidMotion`, the Euler angles of a frame, a matrix of an
+  imported file, a skeleton's root.
+- **What to remember**: a test of a rotation on one orientation proves nothing. Take many, and go THROUGH half a turn by ever smaller steps
+  (`FromMatrixKeepsTheAxisNearHalfATurn`).

@@ -18,6 +18,7 @@
 - `Quaternion.hpp` - 3D rotations (`toRotationMatrix4()` for standard column-major 4x4)
 - `CartesianFrame.hpp` - Coordinate system with orthonormal basis (`fromQuaternion()`, `toQuaternion()`)
 - `TransformUtils.hpp` - TRS decomposition/composition (`decomposeTRS()`, `composeTRS()`), an angle set about an axis (`withAngleAbout()`, [`47-math-rigid-motion.md`](47-math-rigid-motion.md))
+- `HeldAxis.hpp` - An angle set again at every cycle, the axis it began with kept ([`47-math-rigid-motion.md`](47-math-rigid-motion.md))
 - `RigidMotion.hpp` - The velocities between two places of a rigid thing (`motionBetween()`, `afterMotion()`, [`47-math-rigid-motion.md`](47-math-rigid-motion.md))
 - `Bezier.hpp` - Bezier curves
 

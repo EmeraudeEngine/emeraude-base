@@ -25,8 +25,10 @@
  */
 
 /* STL inclusions. */
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <initializer_list>
 #include <limits>
 #include <numbers>
 #include <string>
@@ -38,6 +40,7 @@
 #include "Math/Matrix.hpp"
 #include "Math/Quaternion.hpp"
 #include "Math/Vector.hpp"
+#include "Randomizer.hpp"
 
 using namespace EmEn::Base::Math;
 
@@ -829,6 +832,115 @@ TYPED_TEST(MathQuaternion, FromMatrix3)
 	ASSERT_NEAR(quat[Y], TypeParam{0}, static_cast< TypeParam >(0.01));
 	ASSERT_NEAR(quat[Z], static_cast< TypeParam >(0.707), static_cast< TypeParam >(0.01));
 	ASSERT_NEAR(quat[W], static_cast< TypeParam >(0.707), static_cast< TypeParam >(0.01));
+}
+
+namespace
+{
+	/**
+	 * @brief Returns the largest gap between the components of two quaternions, taken as rotations: q and -q are one.
+	 * @tparam T Floating point type.
+	 * @param first A quaternion.
+	 * @param second Another one.
+	 * @return T
+	 */
+	template< typename T >
+	[[nodiscard]]
+	T
+	gapBetween (const Quaternion< T > & first, const Quaternion< T > & second) noexcept
+	{
+		const auto dot = (first[X] * second[X]) + (first[Y] * second[Y]) + (first[Z] * second[Z]) + (first[W] * second[W]);
+		const auto sign = dot < 0 ? static_cast< T >(-1) : static_cast< T >(1);
+		auto worst = static_cast< T >(0);
+
+		for ( const auto component : {X, Y, Z, W} )
+		{
+			worst = std::max(worst, std::abs(second[component] - (sign * first[component])));
+		}
+
+		return worst;
+	}
+}
+
+/* Near half a turn the real part is next to nothing: a conversion that divides by it loses the axis (a component wrong by 0.58 in single
+ * precision and by 0.95 in double, 2026-12-30). The angles go through half a turn by ever smaller steps, on both sides. */
+TYPED_TEST(MathQuaternion, FromMatrixKeepsTheAxisNearHalfATurn)
+{
+	using T = TypeParam;
+
+	const std::array< Vector< 3, T >, 7 > axes{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {1, 1, 1}, {static_cast< T >(-0.3), 1, static_cast< T >(0.1)}, {static_cast< T >(0.02), static_cast< T >(-0.7), 1}, {1, static_cast< T >(0.001), static_cast< T >(-0.4)}}};
+	const auto tolerance = static_cast< T >(8) * std::numeric_limits< T >::epsilon();
+	auto worst = static_cast< T >(0);
+
+	for ( const auto & axis : axes )
+	{
+		for ( auto step = 0; step < 48; ++step )
+		{
+			for ( const auto side : {static_cast< T >(-1), static_cast< T >(0), static_cast< T >(1)} )
+			{
+				Quaternion< T > rotation;
+				rotation.fromAngleAxis(std::numbers::pi_v< T > + (side * std::ldexp(static_cast< T >(1), -step)), axis.normalized());
+				rotation.normalize();
+
+				const Quaternion< T > back{rotation.toRotationMatrix4()};
+
+				worst = std::max(worst, gapBetween(rotation, back));
+
+				/* The half of the two that it always gave: the interpolations take the short way between neighbours. */
+				EXPECT_GE(back[W], static_cast< T >(0));
+			}
+		}
+	}
+
+	this->RecordProperty("worst", std::to_string(worst));
+
+	EXPECT_LE(worst, tolerance);
+}
+
+/* What did not need the correction did not change: with a positive trace, less than 120 degrees, the answer is the one the conversion always
+ * gave, to the bit. The physics replays of before hold as long as no body turns further. */
+TYPED_TEST(MathQuaternion, FromMatrixIsUnchangedUnderAThirdOfATurn)
+{
+	using T = TypeParam;
+
+	constexpr auto Orientations{200000};
+
+	EmEn::Base::Randomizer< T > randomizer{20261230U};
+	auto compared = 0;
+	auto different = 0;
+
+	for ( auto index = 0; index < Orientations; ++index )
+	{
+		Quaternion< T > rotation;
+		rotation.fromAngleAxis(randomizer.value(static_cast< T >(-3.14), static_cast< T >(3.14)), Vector< 3, T >{randomizer.value(static_cast< T >(-1), static_cast< T >(1)), randomizer.value(static_cast< T >(-1), static_cast< T >(1)), randomizer.value(static_cast< T >(-1), static_cast< T >(1))}.normalized());
+
+		const auto matrix = rotation.toRotationMatrix4();
+		const auto diag = matrix[0] + matrix[5] + matrix[10] + static_cast< T >(1);
+
+		if ( diag <= static_cast< T >(1) )
+		{
+			continue;
+		}
+
+		/* The conversion as it was written until 2026-12-30, for these. */
+		const auto scale = std::sqrt(diag) * static_cast< T >(2);
+
+		Quaternion< T > former{(matrix[6] - matrix[9]) / scale, (matrix[8] - matrix[2]) / scale, (matrix[1] - matrix[4]) / scale, static_cast< T >(0.25) * scale};
+		former.normalize();
+
+		const Quaternion< T > present{matrix};
+
+		++compared;
+
+		if ( present[X] != former[X] || present[Y] != former[Y] || present[Z] != former[Z] || present[W] != former[W] )
+		{
+			++different;
+		}
+	}
+
+	this->RecordProperty("compared", compared);
+
+	EXPECT_GT(compared, Orientations / 2);
+	EXPECT_EQ(different, 0);
 }
 
 TYPED_TEST(MathQuaternion, FromMatrix3IsFromMatrix4)

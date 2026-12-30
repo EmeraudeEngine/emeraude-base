@@ -185,15 +185,19 @@ namespace EmEn::Base::Math
 
 			/**
 			 * @brief Copy assignment operator from matrix.
-			 * @param matrix The copied matrix.
-			 * @return Vector
+			 * @note Of the four components, it divides by one that is at least one half: a rotation near half a turn, whose real part is next to
+			 * nothing, keeps its axis (S. W. Shepperd, "Quaternion from Rotation Matrix", Journal of Guidance and Control 1(3), 1978).
+			 * Until 2026-12-30 it divided by the real part as long as that one was not zero: the axis was lost there.
+			 * @param matrix The copied matrix: a rotation, without a scale.
+			 * @return Quaternion & Unit length, its real part positive or zero: of the two quaternions of a rotation, always the same one.
 			 */
 			Quaternion &
 			operator= (const Matrix< 4, precision_t > & matrix)
 			{
-				const auto diag = matrix[0] + matrix[5] + matrix[10] + 1;
+				const auto diag = matrix[0] + matrix[5] + matrix[10] + One;
 
-				if ( diag > Zero )
+				/* The trace is positive: the real part is over one half. */
+				if ( diag > One )
 				{
 					/* Det scale from diagonal. */
 					const auto scale = std::sqrt(diag) * Two;
@@ -246,6 +250,11 @@ namespace EmEn::Base::Math
 				}
 
 				this->normalize();
+
+				if ( m_data[W] < Zero )
+				{
+					this->operator*=(-One);
+				}
 
 				return *this;
 			}

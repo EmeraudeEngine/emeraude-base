@@ -104,7 +104,7 @@
 > scalars): infinite recursion, stack overflow at the first real call. It shipped that way and never
 > crashed only because nothing in the whole cascade ever called that overload. A defect no test can
 > reach is still a defect.
-- **TransformUtils**: `TRSDecomposition<T>`, `decomposeTRS(Matrix4)`, `composeTRS(T,R,S)` — roundtrip-safe TRS matrix decomposition; `withAngleAbout()`, an angle that is set
+- **TransformUtils**: `TRSDecomposition<T>`, `decomposeTRS(Matrix4)`, `composeTRS(T,R,S)` — roundtrip-safe TRS matrix decomposition; `withAngleAbout()`, an angle that is set (`HeldAxis` when it is set again at every cycle)
 - **RigidMotion** (2026-12-30): the velocities that take a rigid thing from a place to another, and where it goes on to — see [`47-math-rigid-motion.md`](47-math-rigid-motion.md)
 - **Primitives**: Point, Line, Segment, Sphere, Capsule, Triangle, AACuboid
 - **Collision/Intersection**: Geometric detection between primitives
