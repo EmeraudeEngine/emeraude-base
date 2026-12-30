@@ -28,6 +28,7 @@
 
 /* STL inclusions. */
 #include <string>
+#include <utility>
 
 namespace EmEn::Base
 {
@@ -92,6 +93,17 @@ namespace EmEn::Base
 				: m_name{std::move(name)}
 			{
 
+			}
+
+			/**
+			 * @brief Gives another name to the object.
+			 * @warning Whoever keeps the object under its name must take it out before, and file it again after.
+			 * @param name A movable string for the name of the object [std::move].
+			 */
+			void
+			rename (std::string name) noexcept
+			{
+				m_name = std::move(name);
 			}
 
 		private:

@@ -756,7 +756,7 @@ TEST(AnimationGait, FindsTheWayTheClipWalks)
 /* A leg thrown behind goes back faster than the ground, and for longer than the foot is down. */
 TEST(AnimationGait, ReadsTheSpeedWhereTheFootIsFlat)
 {
-	const auto clip = clipThrough({{0.0F, 0.3F, 0.0F}, {0.2F, 0.0F, 0.0F}, {0.5F, -0.9F, 0.15F}, {0.75F, -0.3F, 0.15F}, {1.0F, 0.3F, 0.0F}}, 0.1F, 0.6F);
+	const auto clip = clipThrough({{.since = 0.0F, .forward = 0.3F, .height = 0.0F}, {.since = 0.2F, .forward = 0.0F, .height = 0.0F}, {.since = 0.5F, .forward = -0.9F, .height = 0.15F}, {.since = 0.75F, .forward = -0.3F, .height = 0.15F}, {.since = 1.0F, .forward = 0.3F, .height = 0.0F}}, 0.1F, 0.6F);
 	const auto cycle = cycleOf(*clip);
 
 	EXPECT_NEAR(cycle.velocity.length(), 1.5F, 0.02F);
@@ -767,7 +767,7 @@ TEST(AnimationGait, ReadsTheSpeedWhereTheFootIsFlat)
 /* A foot that shakes in the air goes back for an instant, before it lands. */
 TEST(AnimationGait, AFootThatShakesInTheAirHasNotLanded)
 {
-	const auto clip = clipThrough({{0.0F, 0.4F, 0.0F}, {0.5F, -0.4F, 0.0F}, {0.7F, 0.0F, 0.15F}, {0.76F, -0.1F, 0.15F}, {1.0F, 0.4F, 0.0F}}, 0.5F, 0.0F);
+	const auto clip = clipThrough({{.since = 0.0F, .forward = 0.4F, .height = 0.0F}, {.since = 0.5F, .forward = -0.4F, .height = 0.0F}, {.since = 0.7F, .forward = 0.0F, .height = 0.15F}, {.since = 0.76F, .forward = -0.1F, .height = 0.15F}, {.since = 1.0F, .forward = 0.4F, .height = 0.0F}}, 0.5F, 0.0F);
 	const auto cycle = cycleOf(*clip);
 
 	EXPECT_NEAR(cycle.velocity.length(), 1.6F, 0.02F);

@@ -41,8 +41,10 @@
 #include "Logging/Severity.hpp"
 #include "Math/CartesianFrame.hpp"
 #include "Math/Matrix.hpp"
+#include "Math/Quaternion.hpp"
 #include "Math/Vector.hpp"
 #include "PixelFactory/Color.hpp"
+#include "Testing/DiagnosticsCapture.hpp"
 #include "Variant.hpp"
 
 namespace EmEn::Base
@@ -208,7 +210,7 @@ namespace EmEn::Base
 	TEST(Variant, everyAlternativeKeepsItsTypeNameAndValue)
 	{
 		/* type() casts the storage index to Type: each alternative must come back under its own tag and name. */
-		const std::array< std::pair< Variant, Type >, 21 > cases{{
+		const std::array< std::pair< Variant, Type >, 22 > cases{{
 			{Variant{}, Type::Null},
 			{Variant{int8_t{-8}}, Type::Integer8},
 			{Variant{uint8_t{8}}, Type::UnsignedInteger8},
@@ -229,7 +231,8 @@ namespace EmEn::Base
 			{Variant{Math::Matrix3F{}}, Type::Matrix3Float},
 			{Variant{Math::Matrix4F{}}, Type::Matrix4Float},
 			{Variant{Math::CartesianFrameF{}}, Type::CartesianFrameFloat},
-			{Variant{PixelFactory::ColorF{0.25F, 0.5F, 0.75F, 1.0F}}, Type::Color}
+			{Variant{PixelFactory::ColorF{0.25F, 0.5F, 0.75F, 1.0F}}, Type::Color},
+			{Variant{Math::Quaternion< float >{0.5F, -0.5F, 0.5F, 0.5F}}, Type::QuaternionFloat}
 		}};
 
 		std::set< std::string > names;
@@ -262,6 +265,23 @@ namespace EmEn::Base
 		EXPECT_EQ(cases[18].first.asMatrix4Float(), Math::Matrix4F{});
 		EXPECT_EQ(cases[19].first.asCartesianFrameFloat().position(), Math::CartesianFrameF{}.position());
 		EXPECT_EQ(cases[20].first.asColor().green(), 0.5F);
+		EXPECT_EQ(cases[21].first.asQuaternionFloat()[Math::Y], -0.5F);
+	}
+
+	TEST(Variant, aQuaternionAskedToSomethingElseIsTheIdentity)
+	{
+		Math::Quaternion< float > quaternion{1.0F, 0.0F, 0.0F, 0.0F};
+
+		const auto diagnostics = Testing::captureDiagnostics([&quaternion] {
+			quaternion = Variant{1.0F}.asQuaternionFloat();
+		});
+
+		EXPECT_EQ(diagnostics.countWithoutDebug(), 1U) << "the mismatch is reported once";
+
+		EXPECT_EQ(quaternion[Math::X], 0.0F);
+		EXPECT_EQ(quaternion[Math::Y], 0.0F);
+		EXPECT_EQ(quaternion[Math::Z], 0.0F);
+		EXPECT_EQ(quaternion[Math::W], 1.0F);
 	}
 
 	TEST(Variant, eightBitIntegersPrintAsNumbers)

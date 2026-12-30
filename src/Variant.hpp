@@ -29,12 +29,14 @@
 /* STL inclusions. */
 #include <cstddef>
 #include <cstdint>
+#include <iosfwd>
 #include <type_traits>
 #include <variant>
 
 /* Local inclusions. */
 #include "Math/CartesianFrame.hpp"
 #include "Math/Matrix.hpp"
+#include "Math/Quaternion.hpp"
 #include "Math/Vector.hpp"
 #include "PixelFactory/Color.hpp"
 
@@ -42,7 +44,7 @@ namespace EmEn::Base
 {
 	/**
 	 * @class Variant
-	 * @brief Type-safe discriminated union capable of holding any one of 20 concrete engine types.
+	 * @brief Type-safe discriminated union capable of holding any one of 21 concrete engine types.
 	 *
 	 * Variant wraps a `std::variant` (the `Storage` type alias) that can hold exactly one value at
 	 * a time from a fixed set of primitive and engine-math types, or nothing at all (the null state).
@@ -51,7 +53,7 @@ namespace EmEn::Base
 	 *
 	 * Construction and mutation are performed through a pair of constrained templates — one constructor
 	 * and one `set()` method — gated by the `IsValidType` concept. This replaces a previous design
-	 * that required 20 individual overloads for each supported type. `std::monostate` is explicitly
+	 * that required individual overloads for each supported type. `std::monostate` is explicitly
 	 * excluded from the constraint so callers cannot accidentally construct a null variant through the
 	 * templated path; use the default constructor or `reset()` for that.
 	 *
@@ -108,6 +110,7 @@ namespace EmEn::Base
 			static constexpr auto Matrix4FloatString{"Matrix4Float"};					 ///< String representation of Type::Matrix4Float.
 			static constexpr auto CartesianFrameString{"CartesianFrameFloat"};			///< String representation of Type::CartesianFrameFloat.
 			static constexpr auto ColorString{"Color"};								   ///< String representation of Type::Color.
+			static constexpr auto QuaternionFloatString{"QuaternionFloat"};			   ///< String representation of Type::QuaternionFloat.
 
 			/**
 			 * @enum Type
@@ -144,7 +147,8 @@ namespace EmEn::Base
 				Matrix3Float,		///< Holds a 3x3 single-precision matrix (`Math::Matrix3F`).
 				Matrix4Float,		///< Holds a 4x4 single-precision matrix (`Math::Matrix4F`).
 				CartesianFrameFloat, ///< Holds a single-precision Cartesian frame (`Math::CartesianFrameF`).
-				Color				///< Holds a single-precision RGBA color (`PixelFactory::ColorF`).
+				Color,				///< Holds a single-precision RGBA color (`PixelFactory::ColorF`).
+				QuaternionFloat		///< Holds a single-precision quaternion, an orientation (`Math::Quaternion< float >`).
 			};
 
 			/**
@@ -170,12 +174,13 @@ namespace EmEn::Base
 				Math::Matrix< 3, float >,
 				Math::Matrix< 4, float >,
 				Math::CartesianFrame< float >,
-				PixelFactory::Color< float >
+				PixelFactory::Color< float >,
+				Math::Quaternion< float >
 			>;
 
 			/* NOTE: type() casts m_data.index() to Type: the order of both is checked here, at compile time, instead of
 			 * being a comment to keep in mind (2026-10-18). */
-			static_assert(std::variant_size_v< Storage > == static_cast< size_t >(Type::Color) + 1U);
+			static_assert(std::variant_size_v< Storage > == static_cast< size_t >(Type::QuaternionFloat) + 1U);
 			static_assert(std::is_same_v< std::variant_alternative_t< static_cast< size_t >(Type::Null), Storage >, std::monostate >);
 			static_assert(std::is_same_v< std::variant_alternative_t< static_cast< size_t >(Type::Integer8), Storage >, int8_t >);
 			static_assert(std::is_same_v< std::variant_alternative_t< static_cast< size_t >(Type::UnsignedInteger8), Storage >, uint8_t >);
@@ -197,6 +202,7 @@ namespace EmEn::Base
 			static_assert(std::is_same_v< std::variant_alternative_t< static_cast< size_t >(Type::Matrix4Float), Storage >, Math::Matrix< 4, float > >);
 			static_assert(std::is_same_v< std::variant_alternative_t< static_cast< size_t >(Type::CartesianFrameFloat), Storage >, Math::CartesianFrame< float > >);
 			static_assert(std::is_same_v< std::variant_alternative_t< static_cast< size_t >(Type::Color), Storage >, PixelFactory::Color< float > >);
+			static_assert(std::is_same_v< std::variant_alternative_t< static_cast< size_t >(Type::QuaternionFloat), Storage >, Math::Quaternion< float > >);
 
 		private:
 
@@ -578,6 +584,18 @@ namespace EmEn::Base
 			 */
 			[[nodiscard]]
 			PixelFactory::ColorF asColor () const noexcept;
+
+			/**
+			 * @brief Returns the held value as a single-precision quaternion.
+			 *
+			 * Uses `std::get_if` internally. If the active type is not `Type::QuaternionFloat`, emits a
+			 * diagnostic through `Logging` and returns the identity.
+			 *
+			 * @pre `type() == Type::QuaternionFloat`
+			 * @return The stored `Math::Quaternion< float >` value, or the identity on type mismatch.
+			 */
+			[[nodiscard]]
+			Math::Quaternion< float > asQuaternionFloat () const noexcept;
 
 			/**
 			 * @brief Resets the variant to the null state.

@@ -136,6 +136,7 @@
 #include "Math/Quaternion.hpp"
 #include "Math/Range.hpp"
 #include "Math/RigidBody.hpp"
+#include "Math/RigidMotion.hpp"
 #include "Math/SIMD.hpp"
 #include "Math/SolarSystem.hpp"
 #include "Math/Space2D/AARectangle.hpp"
@@ -416,6 +417,10 @@ template class EmEn::Base::Math::Plane<>;
 template class EmEn::Base::Math::Plane< double >;
 template class EmEn::Base::Math::Quaternion<>;
 template class EmEn::Base::Math::Quaternion< double >;
+template struct EmEn::Base::Math::RigidMotion<>;
+template struct EmEn::Base::Math::RigidMotion< double >;
+template struct EmEn::Base::Math::RigidTravel<>;
+template struct EmEn::Base::Math::RigidTravel< double >;
 template class EmEn::Base::Math::Range<>;
 template class EmEn::Base::Math::Range< double >;
 template class EmEn::Base::Math::Space2D::AARectangle< double >;

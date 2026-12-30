@@ -173,6 +173,12 @@ namespace EmEn::Base
 		return this->as< ColorF >(ColorString);
 	}
 
+	Quaternion< float >
+	Variant::asQuaternionFloat () const noexcept
+	{
+		return this->as< Quaternion< float > >(QuaternionFloatString);
+	}
+
 	std::ostream &
 	operator<< (std::ostream & out, const Variant & variant) noexcept
 	{
@@ -262,6 +268,9 @@ namespace EmEn::Base
 
 			case Type::Color :
 				return ColorString;
+
+			case Type::QuaternionFloat :
+				return QuaternionFloatString;
 
 			case Type::Null :
 				return NullString;

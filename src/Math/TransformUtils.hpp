@@ -26,7 +26,14 @@
 
 #pragma once
 
+/* STL inclusions. */
+#include <array>
+#include <cstddef>
+#include <limits>
+#include <type_traits>
+
 /* Local inclusions for usages. */
+#include "Base.hpp"
 #include "Matrix.hpp"
 #include "Quaternion.hpp"
 #include "Vector.hpp"
@@ -135,6 +142,77 @@ namespace EmEn::Base::Math
 		matrix[M4x4Col3Row2] = translation[Z];
 
 		return matrix;
+	}
+
+	/**
+	 * @brief Returns an orientation turned about one of its own axes until it makes a given angle: the angle is SET, not added.
+	 *
+	 * The axis keeps its direction: the sails of a windmill go on facing the wind, whatever their angle, and any number of turns
+	 * can be asked. Nothing is remembered from a call to the next: the same axis and the same angle give the same orientation.
+	 *
+	 * @note The angle 0 is the orientation nearest to upright: +Y goes as near +Y as the axis allows (+Z near +Z when the axis is
+	 * Y). As with Euler angles, an axis that points along that direction has no upright: +/-Z (+/-X, +/-Y) stands for it then.
+	 * @param orientation The orientation, unit length.
+	 * @param axis The own axis it turns about: X, Y or Z. Any other value reads as Z.
+	 * @param radians The angle, by the right-hand rule about that axis.
+	 * @return Quaternion< precision_t >
+	 */
+	template< typename precision_t >
+	requires (std::is_floating_point_v< precision_t >)
+	[[nodiscard]]
+	Quaternion< precision_t >
+	withAngleAbout (const Quaternion< precision_t > & orientation, size_t axis, precision_t radians) noexcept
+	{
+		constexpr auto Zero = static_cast< precision_t >(0);
+		constexpr auto One = static_cast< precision_t >(1);
+		constexpr auto Upright = static_cast< precision_t >(1e-6);
+
+		const Vector< 3, precision_t > unitY{Zero, One, Zero};
+		const Vector< 3, precision_t > unitZ{Zero, Zero, One};
+		auto own = unitZ;
+
+		if ( axis == X )
+		{
+			own = Vector< 3, precision_t >{One, Zero, Zero};
+		}
+		else if ( axis == Y )
+		{
+			own = unitY;
+		}
+
+		const auto direction = orientation.rotatedVector(own).normalized();
+
+		/* The own axis that is kept near its place in the space: Y, or Z when it turns about Y. */
+		auto upright = axis == Y ? unitZ : unitY;
+		upright -= direction * Vector< 3, precision_t >::dotProduct(direction, upright);
+
+		if ( upright.lengthSquared() < Upright )
+		{
+			upright = own;
+			upright -= direction * Vector< 3, precision_t >::dotProduct(direction, upright);
+		}
+
+		upright.normalize();
+
+		const auto side = Vector< 3, precision_t >::crossProduct(direction, upright);
+		const auto turned = (upright * cosine(radians)) + (side * sine(radians));
+
+		/* X, Y, Z are right-handed: the third axis is the cross product of the two others, in that order. */
+		Matrix< 4, precision_t > axes{Vector< 3, precision_t >::crossProduct(turned, direction), turned, direction};
+
+		if ( axis == X )
+		{
+			axes = Matrix< 4, precision_t >{direction, turned, Vector< 3, precision_t >::crossProduct(direction, turned)};
+		}
+		else if ( axis == Y )
+		{
+			axes = Matrix< 4, precision_t >{Vector< 3, precision_t >::crossProduct(direction, turned), direction, turned};
+		}
+
+		auto result = Quaternion< precision_t >{axes};
+		result.normalize();
+
+		return result;
 	}
 
 	using TRSDecompositionF = TRSDecomposition< float >;

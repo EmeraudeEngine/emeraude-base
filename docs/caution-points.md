@@ -2012,6 +2012,8 @@ Found by the coverage pass (`Variant.*`): `operator<<` streamed an `int8_t` / `u
 as numbers now. `type()` casts the storage index to `Type`: the order of the enumerators and of the `Storage`
 alternatives was a comment to keep in mind; 22 `static_assert`s check it now (a swap of two alternatives fails to
 compile). The printing test failed on the former code.
+A quaternion joined the types on 2026-12-30 (`QuaternionFloat`, `asQuaternionFloat()`, the identity on a mismatch), at the END of the list:
+a `switch` over `Type` without a `default:` then names every place to complete (the engine's `Sequence` and `RandomValue`).
 
 ## IO — the FileIO writers write aside; ZipReader re-opens cleanly and opens an empty archive (2026-10-18)
 

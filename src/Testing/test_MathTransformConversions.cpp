@@ -27,10 +27,19 @@
 /* Third-party inclusions. */
 #include <gtest/gtest.h>
 
+/* STL inclusions. */
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <numbers>
+#include <string>
+
 /* Local inclusions. */
 #include "Math/CartesianFrame.hpp"
+#include "Math/Matrix.hpp"
 #include "Math/Quaternion.hpp"
 #include "Math/TransformUtils.hpp"
+#include "Math/Vector.hpp"
 
 using namespace EmEn::Base::Math;
 
@@ -571,4 +580,88 @@ TYPED_TEST(MathTransformConversions, MultipleRoundtrips_NoDrift)
 	const auto driftedResult = rotation * testVec;
 
 	assertVectorNear(originalResult, driftedResult, eps);
+}
+
+/* ---- withAngleAbout(): the angle is set, the axis keeps its direction. ---- */
+
+namespace
+{
+	template< typename T >
+	Quaternion< T >
+	turnOf (T radians, const Vector< 3, T > & axis)
+	{
+		Quaternion< T > quaternion;
+		quaternion.fromAngleAxis(radians, axis.normalized());
+
+		return quaternion;
+	}
+}
+
+TYPED_TEST(MathTransformConversions, AnUprightObjectTakesTheAngleAboutItsAxis)
+{
+	using T = TypeParam;
+
+	const std::array< Vector< 3, T >, 3 > axes{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
+
+	size_t axis = X;
+
+	for ( const auto & direction : axes )
+	{
+		/* Several turns, backward too: the angle is not wrapped by the caller. */
+		for ( const auto radians : {static_cast< T >(0), static_cast< T >(0.7), static_cast< T >(-2.5), static_cast< T >(3.1), static_cast< T >(9.0)} )
+		{
+			assertQuaternionEquivalent(withAngleAbout(Quaternion< T >{}, axis, radians), turnOf< T >(radians, direction));
+			/* Whatever angle it had. */
+			assertQuaternionEquivalent(withAngleAbout(turnOf< T >(static_cast< T >(1.3), direction), axis, radians), turnOf< T >(radians, direction));
+		}
+
+		++axis;
+	}
+}
+
+TYPED_TEST(MathTransformConversions, TheSailsGoOnFacingTheWind)
+{
+	using T = TypeParam;
+
+	const Vector< 3, T > up{0, 1, 0};
+	const Vector< 3, T > ahead{0, 0, 1};
+
+	/* Every way, the opposite one included: there, the shortest arc from +Z to the axis is undefined. */
+	for ( auto degrees = 0; degrees < 360; degrees += 15 )
+	{
+		const auto facing = turnOf< T >(static_cast< T >(degrees) * std::numbers::pi_v< T > / static_cast< T >(180), up);
+
+		for ( const auto radians : {static_cast< T >(0), static_cast< T >(1.1), static_cast< T >(4.0)} )
+		{
+			assertQuaternionEquivalent(withAngleAbout(facing * turnOf< T >(static_cast< T >(2.2), ahead), Z, radians), facing * turnOf< T >(radians, ahead));
+		}
+	}
+}
+
+TYPED_TEST(MathTransformConversions, AnAxisThatPointsUpwardStillTurns)
+{
+	using T = TypeParam;
+
+	const auto lying = turnOf< T >(-std::numbers::pi_v< T > / static_cast< T >(2), Vector< 3, T >{1, 0, 0});
+	const auto first = withAngleAbout(lying, Z, static_cast< T >(0.4));
+	const auto second = withAngleAbout(first, Z, static_cast< T >(1.4));
+
+	/* Its axis did not move, and it turned by the difference. */
+	EXPECT_NEAR(second.rotatedVector(Vector< 3, T >{0, 0, 1})[Y], 1.0, 1e-5);
+	assertQuaternionEquivalent(second, first * turnOf< T >(static_cast< T >(1), Vector< 3, T >{0, 0, 1}));
+}
+
+TEST(MathTransformAngle, TheAxisDoesNotWanderInTheLongRun)
+{
+	/* An hour of a windmill at 60 cycles per second, each orientation read back from the last one. */
+	const auto facing = turnOf< float >(2.0F, {0.3F, 1.0F, 0.1F});
+	const auto direction = facing.rotatedVector(Vector< 3, float >{0.0F, 0.0F, 1.0F});
+	auto orientation = facing;
+
+	for ( auto cycle = 0; cycle < 216000; ++cycle )
+	{
+		orientation = withAngleAbout(orientation, Z, static_cast< float >(cycle % 600) * 2.0F * std::numbers::pi_v< float > / 600.0F);
+	}
+
+	EXPECT_LT((orientation.rotatedVector(Vector< 3, float >{0.0F, 0.0F, 1.0F}) - direction).length(), 1e-3F);
 }
