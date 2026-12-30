@@ -72,6 +72,7 @@
 #include "Animation/JointPose.hpp"
 #include "Animation/LayeredClipPlayer.hpp"
 #include "Animation/LimbReach.hpp"
+#include "Animation/LoopClosing.hpp"
 #include "Animation/MD5AnimParser.hpp"
 #include "Animation/PlaybackWrap.hpp"
 #include "Animation/PoseDifference.hpp"
@@ -395,6 +396,12 @@ template struct EmEn::Base::Animation::GroundPoint<>;
 template struct EmEn::Base::Animation::LimbFold<>;
 template struct EmEn::Base::Animation::LimbFold< double >;
 template struct EmEn::Base::Animation::LimbTarget<>;
+template struct EmEn::Base::Animation::LoopClosing::Turn< float >;
+template struct EmEn::Base::Animation::LoopGap<>;
+template EmEn::Base::Animation::LoopGap< float > EmEn::Base::Animation::loopGapOf(const EmEn::Base::Animation::AnimationClip< float > &) noexcept;
+template EmEn::Base::Animation::LoopGap< double > EmEn::Base::Animation::loopGapOf(const EmEn::Base::Animation::AnimationClip< double > &) noexcept;
+template EmEn::Base::Animation::AnimationClip< float > EmEn::Base::Animation::closeLoop(const EmEn::Base::Animation::AnimationClip< float > &) noexcept;
+template EmEn::Base::Animation::AnimationClip< double > EmEn::Base::Animation::closeLoop(const EmEn::Base::Animation::AnimationClip< double > &) noexcept;
 template struct EmEn::Base::Animation::RigGaze<>;
 template struct EmEn::Base::Animation::RigLeg<>;
 template class EmEn::Base::Animation::MD5AnimParser<>;
