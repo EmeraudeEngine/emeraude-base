@@ -85,7 +85,6 @@
 #include "Animation/Skeleton.hpp"
 #include "Animation/SkeletonRig.hpp"
 #include "Animation/Skin.hpp"
-#include "Animation/TwistAngle.hpp"
 #include "Any.hpp"
 #include "AnyValue.hpp"
 #include "BaseUtility.hpp"
@@ -142,6 +141,23 @@
 #include "Math/DeterminantAverage.hpp"
 #include "Math/LineFormula.hpp"
 #include "Math/HeldAxis.hpp"
+#include "Math/Joints/Answers.hpp"
+#include "Math/Joints/AxisSettings.hpp"
+#include "Math/Joints/Ball.hpp"
+#include "Math/Joints/CountedAngle.hpp"
+#include "Math/Joints/DrivenAxis.hpp"
+#include "Math/Joints/Fixed.hpp"
+#include "Math/Joints/HeldPoint.hpp"
+#include "Math/Joints/HeldSwing.hpp"
+#include "Math/Joints/HeldTurn.hpp"
+#include "Math/Joints/Hinge.hpp"
+#include "Math/Joints/Load.hpp"
+#include "Math/Joints/Placement.hpp"
+#include "Math/Joints/Row.hpp"
+#include "Math/Joints/SlideWithoutTurn.hpp"
+#include "Math/Joints/Slider.hpp"
+#include "Math/Joints/Softness.hpp"
+#include "Math/Joints/TurnAboutPoint.hpp"
 #include "Math/Matrix.hpp"
 #include "Math/OctahedralMapping.hpp"
 #include "Math/OrientedCuboid.hpp"
@@ -222,6 +238,7 @@
 #include "Math/Space3D/Triangle.hpp"
 #include "Math/Space3D/TriangleMesh.hpp"
 #include "Math/TransformUtils.hpp"
+#include "Math/TwistAngle.hpp"
 #include "Math/Vector.hpp"
 #include "MonotonicArena.hpp"
 #include "Mutex.hpp"
@@ -484,6 +501,32 @@ template class EmEn::Base::Math::Quaternion<>;
 template class EmEn::Base::Math::Quaternion< double >;
 template class EmEn::Base::Math::HeldAxis<>;
 template class EmEn::Base::Math::HeldAxis< double >;
+template class EmEn::Base::Math::Joints::Ball<>;
+template class EmEn::Base::Math::Joints::Ball< double >;
+template class EmEn::Base::Math::Joints::CountedAngle<>;
+template class EmEn::Base::Math::Joints::CountedAngle< double >;
+template class EmEn::Base::Math::Joints::DrivenAxis<>;
+template class EmEn::Base::Math::Joints::DrivenAxis< double >;
+template class EmEn::Base::Math::Joints::Fixed<>;
+template class EmEn::Base::Math::Joints::Fixed< double >;
+template class EmEn::Base::Math::Joints::FreeTurn<>;
+template class EmEn::Base::Math::Joints::FreeTurn< double >;
+template class EmEn::Base::Math::Joints::HeldPoint<>;
+template class EmEn::Base::Math::Joints::HeldPoint< double >;
+template class EmEn::Base::Math::Joints::HeldRows<>;
+template class EmEn::Base::Math::Joints::HeldRows< double >;
+template class EmEn::Base::Math::Joints::HeldSwing<>;
+template class EmEn::Base::Math::Joints::HeldSwing< double >;
+template class EmEn::Base::Math::Joints::HeldTurn<>;
+template class EmEn::Base::Math::Joints::HeldTurn< double >;
+template class EmEn::Base::Math::Joints::Hinge<>;
+template class EmEn::Base::Math::Joints::Hinge< double >;
+template class EmEn::Base::Math::Joints::Slider<>;
+template class EmEn::Base::Math::Joints::Slider< double >;
+template class EmEn::Base::Math::Joints::SlideWithoutTurn<>;
+template class EmEn::Base::Math::Joints::SlideWithoutTurn< double >;
+template class EmEn::Base::Math::Joints::TurnAboutPoint<>;
+template class EmEn::Base::Math::Joints::TurnAboutPoint< double >;
 template struct EmEn::Base::Math::RigidMotion<>;
 template struct EmEn::Base::Math::RigidMotion< double >;
 template struct EmEn::Base::Math::RigidTravel<>;

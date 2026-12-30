@@ -24,6 +24,8 @@
 - `TransformUtils.hpp` - TRS decomposition/composition (`decomposeTRS()`, `composeTRS()`), an angle set about an axis (`withAngleAbout()`, [`47-math-rigid-motion.md`](47-math-rigid-motion.md))
 - `HeldAxis.hpp` - An angle set again at every cycle, the axis it began with kept ([`47-math-rigid-motion.md`](47-math-rigid-motion.md))
 - `RigidMotion.hpp` - The velocities between two places of a rigid thing (`motionBetween()`, `afterMotion()`, [`47-math-rigid-motion.md`](47-math-rigid-motion.md))
+- `TwistAngle.hpp` - The angle an orientation makes about an axis (`twistAbout()`)
+- `Joints/Hinge.hpp`, `Joints/Ball.hpp`, `Joints/Slider.hpp`, `Joints/Fixed.hpp` - What holds two rigid bodies together ([`53-math-joints.md`](53-math-joints.md))
 - `Bezier.hpp` - Bezier curves
 
 ### Math/Space3D Primitives

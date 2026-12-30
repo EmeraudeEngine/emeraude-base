@@ -178,6 +178,7 @@ set(EMERAUDE_BASE_TEST_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_PortableRandom.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_Process.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_MathQuaternion.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_MathJoints.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_MathRigidBody.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_MathRigidMotion.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_MathSpace2D.cpp

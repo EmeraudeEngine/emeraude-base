@@ -110,6 +110,7 @@
 > reach is still a defect.
 - **TransformUtils**: `TRSDecomposition<T>`, `decomposeTRS(Matrix4)`, `composeTRS(T,R,S)` — roundtrip-safe TRS matrix decomposition; `withAngleAbout()`, an angle that is set (`HeldAxis` when it is set again at every cycle)
 - **RigidMotion** (2026-12-30): the velocities that take a rigid thing from a place to another, and where it goes on to — see [`47-math-rigid-motion.md`](47-math-rigid-motion.md)
+- **Joints** (2026-12-30): what holds two rigid bodies together, for a solver — see [`53-math-joints.md`](53-math-joints.md)
 - **Primitives**: Point, Line, Segment, Sphere, Capsule, Triangle, AACuboid
 - **Collision/Intersection**: Geometric detection between primitives
 - **Bezier curves**: Smooth interpolation

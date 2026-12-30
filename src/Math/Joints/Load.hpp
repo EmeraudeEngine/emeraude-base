@@ -1,5 +1,5 @@
 /*
- * src/Animation/TwistAngle.hpp
+ * src/Math/Joints/Load.hpp
  * This file is part of Emeraude-Base
  *
  * Copyright (C) 2010-2026 - Sébastien Léon Claude Christian Bémelmans "LondNoir" <londnoir@gmail.com>
@@ -27,34 +27,21 @@
 #pragma once
 
 /* STL inclusions. */
-#include <algorithm>
-#include <cstddef>
 #include <type_traits>
 
-/* Local inclusions for usages. */
-#include "Math/Base.hpp"
-#include "Math/Quaternion.hpp"
-#include "Math/Vector.hpp"
-
-namespace EmEn::Base::Animation
+namespace EmEn::Base::Math::Joints
 {
 	/**
-	 * @brief Returns how far an orientation is turned about an axis, whatever else it does.
-	 * @note The twist of a swing-twist decomposition.
-	 * @param rotation The orientation. Of unit length.
-	 * @param axis The axis: Math::X, Y or Z. Any other value reads as Z.
-	 * @return precision_t -Pi to Pi, by the right-hand rule.
+	 * @brief What a joint gives to hold its two bodies together, over a sub-step. Its springs, its motor and its friction are left out.
+	 * @tparam precision_t The data precision. Default float.
 	 */
-	template< typename precision_t >
+	template< typename precision_t = float >
 	requires (std::is_floating_point_v< precision_t >)
-	[[nodiscard]]
-	precision_t
-	twistAbout (const Math::Quaternion< precision_t > & rotation, size_t axis) noexcept
+	struct Load final
 	{
-		const auto side = rotation[std::min< size_t >(axis, Math::Z)];
-		const auto real = rotation.real();
-
-		/* NOTE: Both signs of a quaternion are the same orientation: the one that gives less than half a turn. */
-		return precision_t{2} * (real < precision_t{0} ? Math::arcTangent2(-side, -real) : Math::arcTangent2(side, real));
-	}
+		/** @brief Newton seconds: divided by the sub-step, a force. */
+		precision_t impulse{0};
+		/** @brief Newton metre seconds: divided by the sub-step, a torque. */
+		precision_t turn{0};
+	};
 }

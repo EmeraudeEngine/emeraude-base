@@ -41,11 +41,11 @@
 #include "LimbReach.hpp"
 #include "Math/Base.hpp"
 #include "Math/Quaternion.hpp"
+#include "Math/TwistAngle.hpp"
 #include "Math/Vector.hpp"
 #include "Skeleton.hpp"
 #include "SkeletonRig.hpp"
 #include "StaticVector.hpp"
-#include "TwistAngle.hpp"
 
 namespace EmEn::Base::Animation
 {
@@ -180,7 +180,7 @@ namespace EmEn::Base::Animation
 
 				/* The side is the one the character sees the target on. Hips that a clip turns away from it have it behind them: the head stays at its
 				 * limit on that side, it does not go round by the other one. */
-				const auto carried = twistAbout(base, Math::Y);
+				const auto carried = Math::twistAbout(base, Math::Y);
 				const auto expected = m_turn.value() - carried;
 				const auto astray = std::remainder(wanted.turn - expected, precision_t{2} * std::numbers::pi_v< precision_t >);
 

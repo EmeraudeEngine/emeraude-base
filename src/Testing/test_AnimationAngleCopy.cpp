@@ -38,9 +38,9 @@
 /* Local inclusions. */
 #include "Animation/AngleCopier.hpp"
 #include "Animation/RangedAngle.hpp"
-#include "Animation/TwistAngle.hpp"
 #include "Math/Base.hpp"
 #include "Math/Quaternion.hpp"
+#include "Math/TwistAngle.hpp"
 #include "Math/Vector.hpp"
 
 using namespace EmEn::Base;
@@ -88,9 +88,9 @@ TEST(AnimationAngleCopy, ReadsATurnAboutAnAxisWhateverElseItDoes)
 	{
 		const auto turned = about({1.0F, 0.0F, 0.0F}, 35.0F) * about({0.0F, 0.0F, 1.0F}, degrees);
 
-		EXPECT_NEAR(Math::Degree(twistAbout(turned, Math::Z)), degrees, 1e-3F);
+		EXPECT_NEAR(Math::Degree(Math::twistAbout(turned, Math::Z)), degrees, 1e-3F);
 		/* The other sign of the same orientation. */
-		EXPECT_NEAR(Math::Degree(twistAbout(-turned, Math::Z)), degrees, 1e-3F);
+		EXPECT_NEAR(Math::Degree(Math::twistAbout(-turned, Math::Z)), degrees, 1e-3F);
 	}
 }
 

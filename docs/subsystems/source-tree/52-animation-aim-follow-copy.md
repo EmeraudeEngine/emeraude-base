@@ -1,6 +1,6 @@
 ## Animation: what aims, what follows, what copies an angle (2026-12-30)
 
-`Animation/AimTurner.hpp`, `PlaceFollower.hpp`, `AngleCopier.hpp`, on `TwistAngle.hpp` (`twistAbout()`), `RangedAngle.hpp`, `LevelHeading.hpp` and `Follower.hpp`. Header-only, portable trigonometry, nothing
+`Animation/AimTurner.hpp`, `PlaceFollower.hpp`, `AngleCopier.hpp`, on `Math/TwistAngle.hpp` (`twistAbout()`), `RangedAngle.hpp`, `LevelHeading.hpp` and `Follower.hpp`. Header-only, portable trigonometry, nothing
 allocated, one object per thing that moves. They know neither a scene nor a skeleton: orientations in, orientations out. Tests: `src/Testing/test_AnimationAim.cpp`,
 `test_AnimationPlaces.cpp`, `test_AnimationAngleCopy.cpp`.
 

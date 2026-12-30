@@ -38,9 +38,9 @@
 /* Local inclusions. */
 #include "Follower.hpp"
 #include "Math/Quaternion.hpp"
+#include "Math/TwistAngle.hpp"
 #include "Math/Vector.hpp"
 #include "RangedAngle.hpp"
-#include "TwistAngle.hpp"
 
 namespace EmEn::Base::Animation
 {
@@ -128,7 +128,7 @@ namespace EmEn::Base::Animation
 			precision_t
 			copy (const Math::Quaternion< precision_t > & source, precision_t seconds) noexcept
 			{
-				this->count(static_cast< double >(twistAbout(source, m_settings.sourceAxis)));
+				this->count(static_cast< double >(Math::twistAbout(source, m_settings.sourceAxis)));
 
 				/* NOTE: In double: a wheel that made ten thousand turns is still read to the thousandth of a degree. */
 				auto wanted = static_cast< double >(m_settings.offset) + (static_cast< double >(m_settings.ratio) * this->total());

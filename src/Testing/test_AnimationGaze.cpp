@@ -48,9 +48,9 @@
 #include "Animation/LimbReach.hpp"
 #include "Animation/Skeleton.hpp"
 #include "Animation/SkeletonRig.hpp"
-#include "Animation/TwistAngle.hpp"
 #include "Math/Base.hpp"
 #include "Math/Quaternion.hpp"
+#include "Math/TwistAngle.hpp"
 #include "Math/Vector.hpp"
 
 using namespace EmEn::Base;
