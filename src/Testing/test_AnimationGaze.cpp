@@ -45,8 +45,10 @@
 #include "Animation/GazeTurner.hpp"
 #include "Animation/Joint.hpp"
 #include "Animation/JointPose.hpp"
+#include "Animation/LimbReach.hpp"
 #include "Animation/Skeleton.hpp"
 #include "Animation/SkeletonRig.hpp"
+#include "Animation/TwistAngle.hpp"
 #include "Math/Base.hpp"
 #include "Math/Quaternion.hpp"
 #include "Math/Vector.hpp"
@@ -528,6 +530,59 @@ TEST(AnimationGaze, aTorsoThatTwistsLeavesTheEyesOnTheTarget)
 	RecordProperty("worstMiss", std::to_string(worst));
 
 	EXPECT_LT(worst, 1.5F);
+}
+
+TEST(AnimationGaze, hipsTurnedAwayLeaveTheHeadOnTheSideOfTheTarget)
+{
+	const auto character = facing(0.0F);
+
+	/* A rest that looks around turns the hips by 92 degrees: a target 70 degrees to the other side is 162 degrees from them. */
+	for ( const auto side : {1.0F, -1.0F} )
+	{
+		for ( const auto twist : {0.0F, 20.0F, 45.0F, 70.0F, 92.0F, 110.0F} )
+		{
+			Turner turner;
+			auto pose = resting();
+			pose[Hips].rotation = aroundUp(-twist * side);
+
+			const auto turned = settled(turner, pose, character, seenAt(70.0F * side, 0.0F));
+			const auto way = gazeOf(turned, character);
+			const auto degrees = Math::Degree(Math::arcTangent2(way[Math::X], way[Math::Z]));
+
+			EXPECT_TRUE(turner.isWatching());
+			EXPECT_NEAR(degrees * side, std::min(70.0F, MostTurn - twist), 0.5F) << "hips at " << -twist * side;
+		}
+	}
+}
+
+TEST(AnimationGaze, hipsThatGoRoundNeverThrowTheHead)
+{
+	const auto character = facing(0.0F);
+	const auto target = seenAt(30.0F, 5.0F);
+
+	/* A pirouette, then a somersault: a whole turn in one second. */
+	for ( const auto & axis : {Place{0.0F, 1.0F, 0.0F}, Place{1.0F, 0.0F, 0.0F}} )
+	{
+		Turner turner;
+		auto before = gazeOf(settled(turner, resting(), character, target), character);
+		auto worst = 0.0F;
+
+		for ( auto count = 1; count <= 90; ++count )
+		{
+			auto pose = resting();
+			pose[Hips].rotation = about(axis, 6.0F * static_cast< float >(std::min(count, 60)));
+
+			const auto now = gazeOf(cycle(turner, pose, character, target), character);
+
+			worst = std::max(worst, degreesBetween(before, now));
+			before = now;
+		}
+
+		RecordProperty("worstTurn", std::to_string(worst));
+
+		/* 6 are those of the hips; the head leaves its limit for the clip, and comes back, in 30 degrees of theirs. */
+		EXPECT_LT(worst, 45.0F);
+	}
 }
 
 TEST(AnimationGaze, aCharacterThatTurnsKeepsItsEyesOnTheTarget)

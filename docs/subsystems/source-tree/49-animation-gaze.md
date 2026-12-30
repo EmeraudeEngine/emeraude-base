@@ -18,9 +18,13 @@ shared with the feet, [`48-animation-feet-on-the-ground.md`](48-animation-feet-o
 - **The limits are those of the joints together**, from the joint the first one hangs from. They bound the correction, never the clip.
 - **A target out of reach** is watched at the limit up to 20° beyond, then given up without a jump; it is watched again once 10° within. So what goes round the
   back never throws the head from a shoulder to the other.
+- **The reach is judged from the way the CHARACTER faces, the limits from what carries the first joint** (its hips, its spine). A clip may turn these away: a guard
+  who stands sideways has the hips 50 to 90° off. A target he sees at his side is then behind his hips, and the head stays at its limit on the side HE sees it on.
+  Until 2026-12-30 the correction faded there and the head dived to the clip.
 - **The eyes stay on the world** while the character turns under them, and a target that moves is followed without lag (`SpringFollower`, its speed given). Faster than 6 rad/s it has
   jumped: it is another target, reached in 0.2 s.
-- Straight up, straight down and straight behind, a direction has no side: the correction fades there, the head would spin.
+- Straight up and straight down, a direction has no side: the correction fades there, the head would spin. So do hips that turned their back to where the character
+  faces.
 
 ### ⚠️ Traps
 

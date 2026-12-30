@@ -80,6 +80,7 @@
 #include "Animation/Skeleton.hpp"
 #include "Animation/SkeletonRig.hpp"
 #include "Animation/Skin.hpp"
+#include "Animation/TwistAngle.hpp"
 #include "Any.hpp"
 #include "AnyValue.hpp"
 #include "BaseUtility.hpp"

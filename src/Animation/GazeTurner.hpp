@@ -45,6 +45,7 @@
 #include "Skeleton.hpp"
 #include "SkeletonRig.hpp"
 #include "StaticVector.hpp"
+#include "TwistAngle.hpp"
 
 namespace EmEn::Base::Animation
 {
@@ -175,9 +176,18 @@ namespace EmEn::Base::Animation
 				/* From here on, everything is seen from the joint the gaze hangs from. */
 				const auto base = (jointInCharacter(skeleton, std::span< const Pose >{pose}, gaze.base).rotation.normalized() * gaze.baseRest.conjugated()).normalized();
 				const auto ofClip = anglesOf(base.conjugated() * (head.rotation.normalized() * gaze.ahead));
-				const auto wanted = anglesOf(base.conjugated() * wayOf({.turn = m_turn.value(), .tilt = m_tilt.value()}));
+				auto wanted = anglesOf(base.conjugated() * wayOf({.turn = m_turn.value(), .tilt = m_tilt.value()}));
 
-				const auto amount = std::clamp(weight, Zero, One) * sideOf(ofClip) * sideOf(wanted);
+				/* The side is the one the character sees the target on. Hips that a clip turns away from it have it behind them: the head stays at its
+				 * limit on that side, it does not go round by the other one. */
+				const auto carried = twistAbout(base, Math::Y);
+				const auto expected = m_turn.value() - carried;
+				const auto astray = std::remainder(wanted.turn - expected, precision_t{2} * std::numbers::pi_v< precision_t >);
+
+				wanted.turn = expected + astray;
+
+				/* NOTE: Hips that turned their back to where the character faces, or that are upside down, have no side either. */
+				const auto amount = std::clamp(weight, Zero, One) * sideOf(ofClip) * sideOf({.turn = carried, .tilt = wanted.tilt}) * sideOf({.turn = astray, .tilt = Zero});
 
 				m_correction = {
 					.turn = amount * (within(wanted.turn, gaze.turn, ofClip.turn) - ofClip.turn),
