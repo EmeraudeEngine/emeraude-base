@@ -711,7 +711,7 @@ namespace EmEn::Base::WaveFactory
 			EXPECT_TRUE(isAudible(wave));
 		}
 
-		/* The SoundFont: the same events through TinySoundFont (480 ticks of tail = 2 s). */
+		/* The SoundFont: the same events through TinySoundFont (480 ticks after the last note = 2 s, then the ring-out). */
 		{
 			const std::unique_ptr< tsf, decltype(&tsf_close) > soundfont{tsf_load_filename(TestSoundFont.string().c_str()), &tsf_close};
 			ASSERT_NE(soundfont, nullptr) << TestSoundFont;
@@ -719,7 +719,7 @@ namespace EmEn::Base::WaveFactory
 			Wave< int16_t > wave;
 
 			ASSERT_TRUE(decodeMidi(file, wave, soundfont.get()));
-			EXPECT_EQ(wave.sampleCount(), 8000U);
+			EXPECT_GE(wave.sampleCount(), 8000U);
 			EXPECT_TRUE(isAudible(wave));
 		}
 	}
@@ -828,6 +828,20 @@ namespace EmEn::Base::WaveFactory
 			double from{0.0};
 			double to{0.0};
 		};
+
+		/* The length of a rendering at 4 kHz, in seconds. */
+		double
+		secondsOf (const Wave< int16_t > & wave) noexcept
+		{
+			return static_cast< double >(wave.sampleCount()) / 4000.0;
+		}
+
+		/* An organ note of one second (channel 0), the pedal down from its start and up `pedalDelta` ticks after its end. */
+		std::vector< std::byte >
+		organUnderThePedal (uint32_t pedalDelta) noexcept
+		{
+			return TrackWriter{}.add(0, {0xC0, 19}).add(0, {0xB0, 64, 127}).add(0, {0x90, 60, 100}).add(OneSecond, {0x80, 60, 0}).add(pedalDelta, {0xB0, 64, 0}).file();
+		}
 
 		/* The level (RMS) of a rendering at 4 kHz over an interval, on one side (0 left, 1 right). */
 		double
@@ -998,6 +1012,53 @@ namespace EmEn::Base::WaveFactory
 
 		EXPECT_GT(levelBetween(wave, {1.0, 1.4}), 0.1 * levelBetween(wave, {0.05, 0.25}));
 		EXPECT_LT(levelBetween(wave, {4.0, 4.9}), 0.01 * levelBetween(wave, {0.05, 0.25}));
+	}
+
+	TEST_P(WaveFactoryMIDISong, theEndOfASongIsNotCut)
+	{
+		/* A crash cymbal rings far beyond the quarter note after it. */
+		const auto wave = this->render(TrackWriter{}.add(0, {0x99, 49, 127}).add(OneSecond / 8, {0x89, 49, 0}).file());
+		const auto seconds = secondsOf(wave);
+
+		EXPECT_LT(levelBetween(wave, {seconds - 0.05, seconds}), 0.001 * levelBetween(wave, {0.0, 0.1}));
+		EXPECT_LE(seconds, 11.0);
+	}
+
+	TEST_P(WaveFactoryMIDISong, aPedalLeftDownDoesNotHoldTheEndOfASong)
+	{
+		/* An organ, its pedal never released: it would sound for ever. */
+		const auto wave = this->render(TrackWriter{}.add(0, {0xC0, 19}).add(0, {0xB0, 64, 127}).add(0, {0x90, 60, 100}).add(OneSecond, {0x80, 60, 0}).file());
+		const auto seconds = secondsOf(wave);
+
+		EXPECT_LT(seconds, 8.0);
+		EXPECT_LT(levelBetween(wave, {seconds - 0.05, seconds}), 0.001 * levelBetween(wave, {0.2, 0.9}));
+	}
+
+	TEST(WaveFactoryMIDI, thePedalWrittenAfterTheLastNoteHoldsItsRingOut)
+	{
+		const std::unique_ptr< tsf, decltype(&tsf_close) > soundfont{tsf_load_filename(TestSoundFont.string().c_str()), &tsf_close};
+		ASSERT_NE(soundfont, nullptr) << TestSoundFont;
+
+		/* The pedal goes up at 3 s, two seconds after the end of the key. */
+		Wave< int16_t > wave;
+
+		ASSERT_TRUE(decodeMidi(organUnderThePedal(OneSecond * 2), wave, soundfont.get()));
+		EXPECT_GT(levelBetween(wave, {2.5, 2.9}), 0.5 * levelBetween(wave, {0.5, 0.9}));
+		EXPECT_LT(secondsOf(wave), 10.0);
+	}
+
+	TEST(WaveFactoryMIDI, theRingOutFadesAtItsLimit)
+	{
+		const std::unique_ptr< tsf, decltype(&tsf_close) > soundfont{tsf_load_filename(TestSoundFont.string().c_str()), &tsf_close};
+		ASSERT_NE(soundfont, nullptr) << TestSoundFont;
+
+		/* The pedal goes up at 60 s: the song (1.5 s) and 10 s of ring-out, the last second fading out. */
+		Wave< int16_t > wave;
+
+		ASSERT_TRUE(decodeMidi(organUnderThePedal(OneSecond * 59), wave, soundfont.get()));
+		EXPECT_EQ(wave.sampleCount(), 46000U);
+		EXPECT_GT(levelBetween(wave, {10.0, 10.4}), 0.5 * levelBetween(wave, {0.5, 0.9}));
+		EXPECT_LT(levelBetween(wave, {11.45, 11.5}), 0.1 * levelBetween(wave, {0.5, 0.9}));
 	}
 
 	TEST_P(WaveFactoryMIDISong, everyEventFallsAtItsExactTime)

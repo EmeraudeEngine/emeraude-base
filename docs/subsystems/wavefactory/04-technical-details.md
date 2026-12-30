@@ -157,7 +157,16 @@ noise burst.
 - Polyphonic Key Pressure read but not applied
 - No streaming mode (full pre-rendering to buffer)
 - A damaged file plays the tracks it holds, with a warning (`06-input-robustness.md`)
-- The last quarter note of release is all a SoundFont rendering keeps: long releases are cut at about -45 to -55 dBFS
+
+**The end of a song (SoundFont, 2026-12-31):** the rendering goes on after the quarter note that follows the last note until
+nothing is heard, -80 dB under the peak of the song, for 10 s at most, the last of them fading out
+(`FileFormatMIDI::renderRingOut()`). The controls written after the last note are played at their time; once there is none
+left, a pedal still down goes up, else an organ would sound for ever.
+- Before, the rendering stopped after that quarter note. Over 439 songs (`8mbgmsfx.sf2`, 48 kHz), 331 were cut above
+  -60 dBFS and 203 above -40 dBFS, the worst at -11; now none above -80. They last 1.6 s more (median; 8.2 s at most).
+- ⚠️ A song played in a loop has that much more ring-out before it starts again.
+- Tests `theEndOfASongIsNotCut`, `aPedalLeftDownDoesNotHoldTheEndOfASong`, `thePedalWrittenAfterTheLastNoteHoldsItsRingOut`,
+  `theRingOutFadesAtItsLimit`.
 
 **Note rendering:**
 - Waveform selected by instrument family

@@ -1273,9 +1273,9 @@ namespace EmEn::Base::WaveFactory
 					bool isDown{false};
 				};
 
-				PerChannel< std::vector< PedalChange > > pedals;
-				PerChannel< std::vector< uint32_t > > channelOffs;
-				PerChannel< ChannelState > states;
+				PerChannel< std::vector< PedalChange > > pedals{};
+				PerChannel< std::vector< uint32_t > > channelOffs{};
+				PerChannel< ChannelState > states{};
 
 				for ( const auto & event : song.controlEvents )
 				{
@@ -1617,6 +1617,160 @@ namespace EmEn::Base::WaveFactory
 			}
 
 			/**
+			 * @brief Renders a song from the end of what is rendered to a later position.
+			 * @param synthesizer The instance rendering.
+			 * @param states The state of each channel over the stretch.
+			 * @param endSample The position to reach. Nothing is rendered when it is already behind.
+			 * @param rendered What is rendered, stereo interleaved: it grows.
+			 * @return bool False when a stop was requested.
+			 */
+			[[nodiscard]]
+			bool
+			renderUntil (tsf * synthesizer, const PerChannel< ChannelState > & states, uint32_t endSample, std::vector< float > & rendered) const noexcept
+			{
+				const auto firstValue = rendered.size();
+				const auto endValue = static_cast< size_t >(endSample) * 2;
+
+				if ( endValue <= firstValue )
+				{
+					return true;
+				}
+
+				rendered.resize(endValue, 0.0F);
+
+				if ( !this->renderStretch(synthesizer, states, static_cast< uint32_t >(firstValue / 2), std::span{rendered}.subspan(firstValue)) )
+				{
+					Logging::info("WaveFactory::FileFormatMIDI", "renderUntil(), stopped.");
+
+					return false;
+				}
+
+				return true;
+			}
+
+			/**
+			 * @brief Plays an event of a song on TinySoundFont.
+			 * @param synthesizer The instance rendering.
+			 * @param states The state of each channel, the event applied to it.
+			 * @param song The song.
+			 * @param event The event.
+			 */
+			static
+			void
+			playEvent (tsf * synthesizer, PerChannel< ChannelState > & states, const Song & song, const TimelineEvent & event) noexcept
+			{
+				switch ( event.type )
+				{
+					case TimelineEvent::Type::Control :
+					{
+						const auto & control = song.controlEvents[event.index];
+						auto & state = states[control.channel];
+
+						state.apply(control);
+						sendToSoundfont(synthesizer, control, state);
+					}
+						break;
+
+					case TimelineEvent::Type::NoteOff :
+						tsf_channel_note_off(synthesizer, event.channel, event.noteNumber);
+						break;
+
+					case TimelineEvent::Type::NoteOn :
+						tsf_channel_note_on(synthesizer, event.channel, event.noteNumber, static_cast< float >(song.notes[event.index].velocity) / 127.0F);
+						break;
+				}
+			}
+
+			/**
+			 * @brief Returns the highest absolute value of samples.
+			 * @param samples The samples.
+			 * @return float
+			 */
+			[[nodiscard]]
+			static float
+			peakOf (std::span< const float > samples) noexcept
+			{
+				float peak = 0.0F;
+
+				for ( const float sample : samples )
+				{
+					peak = std::max(peak, std::abs(sample));
+				}
+
+				return peak;
+			}
+
+			/**
+			 * @brief Renders what still rings after the song, until it is inaudible (RingOutFloor), for MaxRingOutSeconds at
+			 * most: what is left then fades out over the last second.
+			 * @note The controls written after the last note are played at their time (the pedal going up). After the last
+			 * one, a pedal still down goes up: nothing would release an organ held by it. NOTE: The rendering stopped a
+			 * quarter note after the last note until 2026-12-30, and cut the long releases.
+			 * @param synthesizer The instance rendering.
+			 * @param states The state of each channel.
+			 * @param song The song.
+			 * @param remaining The events of the song not played yet, all of them after its last note.
+			 * @param tempoMap The time of every tick.
+			 * @param rendered The song rendered, stereo interleaved: the ring-out is added to it.
+			 * @return bool False when a stop was requested.
+			 */
+			[[nodiscard]]
+			bool
+			renderRingOut (tsf * synthesizer, PerChannel< ChannelState > & states, const Song & song, std::span< const TimelineEvent > remaining, const TempoMap & tempoMap, std::vector< float > & rendered) const noexcept
+			{
+				const auto sampleRate = m_frequency.hz();
+				const auto songSamples = static_cast< uint32_t >(rendered.size() / 2);
+				const auto longest = static_cast< uint32_t >(std::min< uint64_t >(static_cast< uint64_t >(songSamples) + (static_cast< uint64_t >(MaxRingOutSeconds) * sampleRate), std::max(songSamples, maxSampleCount(sampleRate))));
+				const float floor = peakOf(rendered) * RingOutFloor;
+				const auto blockSize = std::max(sampleRate / 10U, 1U);
+
+				for ( uint32_t position = songSamples; position < longest; )
+				{
+					if ( remaining.empty() )
+					{
+						for ( uint8_t channel = 0; channel < PerChannel< ChannelState >::Count; ++channel )
+						{
+							tsf_channel_set_sustain(synthesizer, channel, 0);
+						}
+					}
+
+					const auto blockStart = position;
+
+					position += std::min(blockSize, longest - position);
+
+					for ( ; !remaining.empty() && tempoMap.samplesAt(remaining.front().tick, sampleRate) < position; remaining = remaining.subspan(1) )
+					{
+						if ( !this->renderUntil(synthesizer, states, tempoMap.samplesAt(remaining.front().tick, sampleRate), rendered) )
+						{
+							return false;
+						}
+
+						playEvent(synthesizer, states, song, remaining.front());
+					}
+
+					if ( !this->renderUntil(synthesizer, states, position, rendered) )
+					{
+						return false;
+					}
+
+					if ( tsf_active_voice_count(synthesizer) == 0 || peakOf(std::span{rendered}.subspan(static_cast< size_t >(blockStart) * 2)) <= floor )
+					{
+						return true;
+					}
+				}
+
+				/* Still sounding at the limit. NOTE: Not when the song itself was truncated: nothing was added to it. */
+				const auto fade = std::span{rendered}.last(static_cast< size_t >(std::min(sampleRate, longest - songSamples)) * 2);
+
+				for ( size_t index = 0; index < fade.size(); ++index )
+				{
+					fade[index] *= static_cast< float >(fade.size() - index) / static_cast< float >(fade.size());
+				}
+
+				return true;
+			}
+
+			/**
 			 * @brief Renders a song using TinySoundFont for high-quality sample-based output.
 			 * @param wave The destination wave (will be stereo).
 			 * @param song The song, sorted by time.
@@ -1648,89 +1802,47 @@ namespace EmEn::Base::WaveFactory
 				tsf_set_output(synthesizer.get(), TSF_STEREO_INTERLEAVED, static_cast< int >(sampleRate), 0.0F);
 
 				/* The channels at the General MIDI power-on values: the song changes them when it says so. */
-				PerChannel< ChannelState > states;
+				PerChannel< ChannelState > states{};
 
 				initializeSoundfont(synthesizer.get(), states);
 
-				/* Add a small tail for release. */
-				const uint32_t totalSamples = renderedSampleCount(lastEndTick(song.notes), division, tempoMap, sampleRate);
+				/* The song, a quarter note after its last note: then what still rings. */
+				const uint32_t songSamples = renderedSampleCount(lastEndTick(song.notes), division, tempoMap, sampleRate);
+				const auto timeline = buildTimeline(song);
+
+				/* Use a float accumulator buffer for rendering to preserve peaks before normalization. */
+				std::vector< float > floatAccumulator;
+				floatAccumulator.reserve((static_cast< size_t >(songSamples) + (static_cast< size_t >(MaxRingOutSeconds) * sampleRate)) * 2);
+
+				/* Process the events in order, render the samples between them. */
+				size_t played = 0;
+
+				for ( ; played < timeline.size() && tempoMap.samplesAt(timeline[played].tick, sampleRate) <= songSamples; ++played )
+				{
+					if ( !this->renderUntil(synthesizer.get(), states, tempoMap.samplesAt(timeline[played].tick, sampleRate), floatAccumulator) )
+					{
+						return false;
+					}
+
+					playEvent(synthesizer.get(), states, song, timeline[played]);
+				}
+
+				/* Render any remaining samples after all events, then the ring-out. */
+				if ( !this->renderUntil(synthesizer.get(), states, songSamples, floatAccumulator) || !this->renderRingOut(synthesizer.get(), states, song, std::span{timeline}.subspan(played), tempoMap, floatAccumulator) )
+				{
+					return false;
+				}
 
 				/* Initialize the wave as stereo. */
-				if ( !wave.initialize(totalSamples, Channels::Stereo, m_frequency) )
+				if ( !wave.initialize(floatAccumulator.size() / 2, Channels::Stereo, m_frequency) )
 				{
 					Logging::error("WaveFactory::FileFormatMIDI", "renderWithSoundfont(), failed to initialize wave !");
 
 					return false;
 				}
 
-				/* Use a float accumulator buffer for rendering to preserve peaks before normalization. */
-				std::vector< float > floatAccumulator(static_cast< size_t >(totalSamples) * 2, 0.0F);
-				uint32_t currentSample = 0;
-
-				/* Renders from the current position to a later one. */
-				const auto renderUntil = [&] (uint32_t endSample) {
-					if ( endSample <= currentSample )
-					{
-						return true;
-					}
-
-					const auto stretch = std::span{floatAccumulator}.subspan(static_cast< size_t >(currentSample) * 2, static_cast< size_t >(endSample - currentSample) * 2);
-
-					if ( !this->renderStretch(synthesizer.get(), states, currentSample, stretch) )
-					{
-						Logging::info("WaveFactory::FileFormatMIDI", "renderWithSoundfont(), stopped.");
-
-						return false;
-					}
-
-					currentSample = endSample;
-
-					return true;
-				};
-
-				/* Process the events in order, render the samples between them. */
-				for ( const auto & event : buildTimeline(song) )
-				{
-					if ( !renderUntil(std::min(tempoMap.samplesAt(event.tick, sampleRate), totalSamples)) )
-					{
-						return false;
-					}
-
-					switch ( event.type )
-					{
-						case TimelineEvent::Type::Control :
-						{
-							const auto & control = song.controlEvents[event.index];
-							auto & state = states[control.channel];
-
-							state.apply(control);
-							sendToSoundfont(synthesizer.get(), control, state);
-						}
-							break;
-
-						case TimelineEvent::Type::NoteOff :
-							tsf_channel_note_off(synthesizer.get(), event.channel, event.noteNumber);
-							break;
-
-						case TimelineEvent::Type::NoteOn :
-							tsf_channel_note_on(synthesizer.get(), event.channel, event.noteNumber, static_cast< float >(song.notes[event.index].velocity) / 127.0F);
-							break;
-					}
-				}
-
-				/* Render any remaining samples after all events. */
-				if ( !renderUntil(totalSamples) )
-				{
-					return false;
-				}
-
 				/* Find peak amplitude for normalization. */
-				float peakAmplitude = 0.0F;
-
-				for ( const float sample : floatAccumulator )
-				{
-					peakAmplitude = std::max(peakAmplitude, std::abs(sample));
-				}
+				const float peakAmplitude = peakOf(floatAccumulator);
 
 				/* Calculate normalization factor (with headroom to avoid clipping). */
 				constexpr float TargetPeak = 0.95F;  /* Leave 5% headroom. */
@@ -1799,6 +1911,18 @@ namespace EmEn::Base::WaveFactory
 			}
 
 			/**
+			 * @brief Returns the length of the longest rendering, MaxDurationSeconds, in samples.
+			 * @param sampleRate The sample rate in Hz.
+			 * @return uint32_t
+			 */
+			[[nodiscard]]
+			static uint32_t
+			maxSampleCount (uint32_t sampleRate) noexcept
+			{
+				return static_cast< uint32_t >(std::min< uint64_t >(static_cast< uint64_t >(MaxDurationSeconds) * sampleRate, std::numeric_limits< uint32_t >::max()));
+			}
+
+			/**
 			 * @brief Returns the length of the rendering in samples: the last note's end plus a release tail, at most
 			 * MaxDurationSeconds (beyond it the rendering is truncated, with a warning).
 			 * @param lastTick The last note's end tick.
@@ -1814,7 +1938,7 @@ namespace EmEn::Base::WaveFactory
 				/* The end tick saturates instead of wrapping (a last note near the uint32_t limit). */
 				const auto endTick = static_cast< uint32_t >(std::min< uint64_t >(static_cast< uint64_t >(lastTick) + tailTicks, std::numeric_limits< uint32_t >::max()));
 				const auto samples = tempoMap.samplesAt(endTick, sampleRate);
-				const auto maxSamples = static_cast< uint32_t >(std::min< uint64_t >(static_cast< uint64_t >(MaxDurationSeconds) * sampleRate, std::numeric_limits< uint32_t >::max()));
+				const auto maxSamples = maxSampleCount(sampleRate);
 
 				if ( samples > maxSamples )
 				{
@@ -2151,8 +2275,8 @@ namespace EmEn::Base::WaveFactory
 				PerChannel< float > lastFrequencies;
 
 				/* Each channel as the note being rendered finds it: the notes come by start, the channels only move forward. */
-				PerChannel< ChannelState > states;
-				PerChannel< size_t > nextControls;
+				PerChannel< ChannelState > states{};
+				PerChannel< size_t > nextControls{};
 
 				for ( const auto & note : song.notes )
 				{
@@ -2215,6 +2339,12 @@ namespace EmEn::Base::WaveFactory
 			/** @brief The longest rendering in seconds, both renderers (a 36-byte file can declare any duration;
 			 * 30 minutes cost ~1.35 GB in the additive renderer at 48 kHz). */
 			static constexpr uint32_t MaxDurationSeconds{30 * 60};
+
+			/** @brief The longest time a SoundFont rings after the song, in seconds. */
+			static constexpr uint32_t MaxRingOutSeconds{10};
+
+			/** @brief The level under which it is inaudible, against the peak of the song: -80 dB. */
+			static constexpr float RingOutFloor{0.0001F};
 
 			Frequency m_frequency{Frequency::PCM48000Hz};
 			tsf * m_soundfont{nullptr};
