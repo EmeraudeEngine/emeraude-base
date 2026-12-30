@@ -123,7 +123,8 @@ namespace
 				{.joints = {.upper = "LeftThigh", .middle = "LeftShin", .end = "LeftFoot"}, .toe = "LeftToe", .leastFold = 0.0F, .mostFold = 150.0F, .side = BodySide::Left},
 				{.joints = {.upper = "RightThigh", .middle = "RightShin", .end = "RightFoot"}, .toe = "RightToe", .leastFold = 0.0F, .mostFold = 150.0F, .side = BodySide::Right}
 			},
-			.gaze = {}
+			.gaze = {},
+			.arms = {}
 		};
 	}
 

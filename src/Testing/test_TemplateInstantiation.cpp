@@ -67,6 +67,7 @@
 #include "Animation/GaitBlend.hpp"
 #include "Animation/GazeTurner.hpp"
 #include "Animation/GroundPoint.hpp"
+#include "Animation/HandPlacer.hpp"
 #include "Animation/Joint.hpp"
 #include "Animation/JointMask.hpp"
 #include "Animation/JointPose.hpp"
@@ -385,6 +386,9 @@ template struct EmEn::Base::Animation::GazeJoint<>;
 template struct EmEn::Base::Animation::GazeSettings<>;
 template class EmEn::Base::Animation::GazeTurner<>;
 template class EmEn::Base::Animation::GazeTurner< double >;
+template struct EmEn::Base::Animation::HandPlacementSettings<>;
+template class EmEn::Base::Animation::HandPlacer<>;
+template class EmEn::Base::Animation::HandPlacer< double >;
 template struct EmEn::Base::Animation::Joint<>;
 template struct EmEn::Base::Animation::JointDifference<>;
 template class EmEn::Base::Animation::JointMask<>;
@@ -402,6 +406,7 @@ template EmEn::Base::Animation::LoopGap< float > EmEn::Base::Animation::loopGapO
 template EmEn::Base::Animation::LoopGap< double > EmEn::Base::Animation::loopGapOf(const EmEn::Base::Animation::AnimationClip< double > &) noexcept;
 template EmEn::Base::Animation::AnimationClip< float > EmEn::Base::Animation::closeLoop(const EmEn::Base::Animation::AnimationClip< float > &) noexcept;
 template EmEn::Base::Animation::AnimationClip< double > EmEn::Base::Animation::closeLoop(const EmEn::Base::Animation::AnimationClip< double > &) noexcept;
+template struct EmEn::Base::Animation::RigArm<>;
 template struct EmEn::Base::Animation::RigGaze<>;
 template struct EmEn::Base::Animation::RigLeg<>;
 template class EmEn::Base::Animation::MD5AnimParser<>;

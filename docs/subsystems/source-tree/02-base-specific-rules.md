@@ -77,6 +77,7 @@
 - **SkeletonRig**, **FootPlacer** (2026-12-30): what the joints of a skeleton are, and its feet put on the real ground — see [`48-animation-feet-on-the-ground.md`](48-animation-feet-on-the-ground.md)
 - **GazeTurner** (2026-12-30): a head, its neck and its back turned toward a place — see [`49-animation-gaze.md`](49-animation-gaze.md)
 - **LoopClosing** (2026-12-30): a clip that ends where it starts — see [`50-animation-loop-closing.md`](50-animation-loop-closing.md)
+- **HandPlacer** (2026-12-30): the hands on a weapon, a lever — see [`51-animation-hands.md`](51-animation-hands.md)
 - No thread, no allocation, no resource: the playback of a named clip and the skinning stay the engine's. Consumed by `src/Animations/` for runtime evaluation and by loaders (GLTF, MD5)
 
 **Math/** - Complete 2D/3D math library

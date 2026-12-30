@@ -28,9 +28,10 @@
 
 /* STL inclusions. */
 #include <algorithm> // IWYU pragma: keep (std::ranges::find_if is <algorithm>'s by the standard; libstdc++ defines it in a header <ranges> re-exports)
+#include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <initializer_list>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -46,6 +47,7 @@
 #include "JointPose.hpp"
 #include "LimbReach.hpp"
 #include "Math/Base.hpp" // IWYU pragma: keep (Math::Radian(), Math::cosine(), reached through the template: one unit asks for it, another asks to remove it)
+#include "Math/Matrix.hpp"
 #include "Math/Quaternion.hpp"
 #include "Math/Vector.hpp"
 #include "Skeleton.hpp"
@@ -76,6 +78,26 @@ namespace EmEn::Base::Animation
 	};
 
 	/**
+	 * @brief An arm of a skeleton, by the names of its joints.
+	 */
+	struct ArmDescription final
+	{
+		/** @brief The arm, the forearm, the hand. */
+		LimbNames joints;
+		/** @brief A joint of the middle finger, or of the fingers together: the palm is half-way from the hand to it. */
+		std::string fingers;
+		/** @brief Where the thumb side of the hand is in the bind pose, in the character: the way a handle goes through the hand. Ahead for arms
+		 * that are spread, the palms down. Never read on the thumb, which some skeletons rest across the palm. */
+		Math::Vector< 3, float > thumbSide{0, 0, 1};
+		/** @brief The least and the most its elbow folds, in degrees: 0 is the straight arm. */
+		float leastFold{0.0F};
+		float mostFold{180.0F};
+		/** @brief The most its wrist bends from the line of the forearm, in degrees, whatever the side. */
+		float wrist{180.0F};
+		BodySide side{BodySide::Left};
+	};
+
+	/**
 	 * @brief A joint that turns for the character to look at something, by its name.
 	 */
 	struct GazeDescription final
@@ -100,6 +122,8 @@ namespace EmEn::Base::Animation
 		/** @brief The joints that turn to look at something, from the back to the head: the last one is the one that looks. Empty for a
 		 * character that never turns its head. */
 		std::vector< GazeDescription > gaze;
+		/** @brief The arms whose hands can hold something, one a side at most. Empty for a character that never holds anything. */
+		std::vector< ArmDescription > arms;
 
 		/**
 		 * @brief Returns the first leg of a side.
@@ -222,6 +246,64 @@ namespace EmEn::Base::Animation
 	};
 
 	/**
+	 * @brief An arm found in a skeleton.
+	 * @tparam precision_t Floating point type. Default float.
+	 */
+	template< typename precision_t = float >
+	requires (std::is_floating_point_v< precision_t >)
+	struct RigArm final
+	{
+		Limb limb;
+		/** @brief How long the arm is, straight, in the units of the skeleton. */
+		precision_t length{0};
+		/** @brief Where the elbow points when the arm is straight, seen from the arm, whose hinge it is: as in the bind pose, or behind the character
+		 * when that one is straight as well. */
+		Math::Vector< 3, precision_t > facing;
+		LimbFold< precision_t > fold;
+		/** @brief The most the wrist bends, in radians. */
+		precision_t wrist{0};
+		/** @brief The orientation of the hand in the forearm, in the bind pose: where the wrist does not bend. */
+		Math::Quaternion< precision_t > rest;
+		/** @brief The centre of the palm, in the hand, in the units of the skeleton. */
+		Math::Vector< 3, precision_t > palm;
+		/** @brief The orientation of the palm in the hand: +Z goes to the fingers, +Y to the thumb side. A left palm faces -X, a right one +X. */
+		Math::Quaternion< precision_t > palmRotation;
+		BodySide side{BodySide::Left};
+	};
+
+	/** @brief A joint, and one it may hang from. */
+	struct JointDescent final
+	{
+		size_t joint;
+		size_t ancestor;
+	};
+
+	/**
+	 * @brief Returns whether a joint is another one, or hangs from it.
+	 * @param skeleton The skeleton.
+	 * @param descent The two joints.
+	 * @pre The skeleton is valid, and has both joints.
+	 * @return bool
+	 */
+	template< typename precision_t >
+	requires (std::is_floating_point_v< precision_t >)
+	[[nodiscard]]
+	bool
+	isUnder (const Skeleton< precision_t > & skeleton, const JointDescent & descent) noexcept
+	{
+		/* NOTE: A parent comes before its child (isValid()): the walk up ends. */
+		for ( auto current = static_cast< int32_t >(descent.joint); current != NoParent; current = skeleton.joint(static_cast< size_t >(current)).parentIndex )
+		{
+			if ( std::cmp_equal(current, descent.ancestor) )
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * @brief The joints of a skeleton found from its description: what corrects a pose needs, looked up once.
 	 * @note Immutable: shared by every character of the skeleton.
 	 * @tparam precision_t Floating point type. Default float.
@@ -235,6 +317,9 @@ namespace EmEn::Base::Animation
 			/** @brief The most legs a skeleton may have. */
 			static constexpr size_t MaxLegs{8};
 
+			/** @brief The most arms a skeleton may have: one a side. */
+			static constexpr size_t MaxArms{2};
+
 			/**
 			 * @brief Finds the joints of a description in a skeleton.
 			 * @param skeleton The skeleton. Its bind pose stands on the ground, at the height 0, and faces +Z.
@@ -243,7 +328,8 @@ namespace EmEn::Base::Animation
 			 * @return std::optional< SkeletonRig > Nothing when the skeleton is invalid, when a joint is missing, when the three of a leg
 			 * do not hang from one another, or its leg from the pelvis, or its toe from its foot, when a fold is no range of 0 to 180 degrees, without a
 			 * leg, or with more than MaxLegs. Nor when a joint of the gaze does not hang from the one before, carries a leg, hangs from nothing, or
-			 * turns or tilts out of its range (findGaze()).
+			 * turns or tilts out of its range (findGaze()). Nor when an arm carries a leg, has the side of another one, has fingers that do not
+			 * hang from its hand, a thumb side along them, or a wrist that bends out of 0 to 180 degrees (findArm()).
 			 */
 			[[nodiscard]]
 			static
@@ -298,6 +384,11 @@ namespace EmEn::Base::Animation
 					return std::nullopt;
 				}
 
+				if ( !rig.findArms(skeleton, std::span< const JointPose< precision_t > >{bind}, description.arms, fault) )
+				{
+					return std::nullopt;
+				}
+
 				return rig;
 			}
 
@@ -331,7 +422,7 @@ namespace EmEn::Base::Animation
 			std::span< const RigLeg< precision_t > >
 			legs () const noexcept
 			{
-				return {m_legs.data(), m_legs.size()};
+				return std::span{m_legs};
 			}
 
 			/**
@@ -345,38 +436,109 @@ namespace EmEn::Base::Animation
 				return m_gaze;
 			}
 
+			/**
+			 * @brief Returns the arms whose hands can hold something, in the order of the description.
+			 * @return std::span< const RigArm< precision_t > > Empty when the description tells none.
+			 */
+			[[nodiscard]]
+			std::span< const RigArm< precision_t > >
+			arms () const noexcept
+			{
+				return std::span{m_arms};
+			}
+
 		private:
 
 			SkeletonRig () noexcept = default;
 
-			/** @brief A joint, and one it may hang from. */
-			struct Descent final
+			/** @brief What a limb must be. */
+			struct LimbRequest final
 			{
-				size_t joint;
-				size_t ancestor;
+				/** @brief What to call it in a message. */
+				const char * kind{""};
+				float leastFold{0.0F};
+				float mostFold{0.0F};
+				/** @brief Where its middle joint points when it is straight in the bind pose as well. */
+				Math::Vector< 3, precision_t > straightBend;
+			};
+
+			/** @brief A limb, and what its bind pose tells. */
+			struct FoundLimb final
+			{
+				Limb limb;
+				LimbFold< precision_t > fold;
+				precision_t length{0};
+				/** @brief Where its middle joint points, in the character. */
+				Math::Vector< 3, precision_t > bend;
 			};
 
 			/**
-			 * @brief Returns whether a joint is another one, or hangs from it.
-			 * @param skeleton The skeleton. It is valid.
-			 * @param descent The two joints.
-			 * @return bool
+			 * @brief Finds a limb in a skeleton.
+			 * @param skeleton The skeleton.
+			 * @param bind Its bind pose.
+			 * @param pelvis The joint that carries the body.
+			 * @param names The names of its joints.
+			 * @param request What the limb must be.
+			 * @param fault Receives what is wrong.
+			 * @return std::optional< FoundLimb >
 			 */
 			[[nodiscard]]
 			static
-			bool
-			isUnder (const Skeleton< precision_t > & skeleton, const Descent & descent) noexcept
+			std::optional< FoundLimb >
+			findLimb (const Skeleton< precision_t > & skeleton, std::span< const JointPose< precision_t > > bind, size_t pelvis, const LimbNames & names, const LimbRequest & request, std::string & fault) noexcept
 			{
-				/* NOTE: A parent comes before its child (isValid()): the walk up ends. */
-				for ( auto current = static_cast< int32_t >(descent.joint); current != NoParent; current = skeleton.joint(static_cast< size_t >(current)).parentIndex )
+				using Vector = Math::Vector< 3, precision_t >;
+
+				const auto & [upper, middle, end] = names;
+				const std::string kind{request.kind};
+
+				for ( const auto * name : std::array{&upper, &middle, &end} )
 				{
-					if ( std::cmp_equal(current, descent.ancestor) )
+					if ( skeleton.findJoint(*name) == NoParent )
 					{
-						return true;
+						fault = "no joint is named '" + *name + "' (" + kind + ")";
+
+						return std::nullopt;
 					}
 				}
 
-				return false;
+				const auto limb = Limb::find(skeleton, names);
+
+				if ( !limb.has_value() || !isUnder(skeleton, {.joint = limb->upper, .ancestor = pelvis}) || limb->upper == pelvis )
+				{
+					fault = "'" + upper + "', '" + middle + "' and '" + end + "' do not hang from one another under the pelvis";
+
+					return std::nullopt;
+				}
+
+				const auto fold = LimbFold< precision_t >::fromDegrees(static_cast< precision_t >(request.leastFold), static_cast< precision_t >(request.mostFold));
+
+				if ( !fold.has_value() )
+				{
+					fault = kind + ", of '" + upper + "', folds from " + std::to_string(request.leastFold) + " to " + std::to_string(request.mostFold) + " degrees, no range of 0 to 180";
+
+					return std::nullopt;
+				}
+
+				const auto root = jointInCharacter(skeleton, bind, limb->upper).translation;
+				const auto joint = jointInCharacter(skeleton, bind, limb->middle).translation;
+				const auto tip = jointInCharacter(skeleton, bind, limb->end).translation;
+				const auto length = (joint - root).length() + (tip - joint).length();
+
+				if ( length <= precision_t{0} )
+				{
+					fault = kind + ", of '" + upper + "', has no length";
+
+					return std::nullopt;
+				}
+
+				/* Where the middle joint leaves the line from the root to the tip. */
+				const auto line = tip - root;
+				const auto along = line.lengthSquared() > precision_t{0} ? Vector::dotProduct(joint - root, line) / line.lengthSquared() : precision_t{0};
+				const auto aside = joint - (root + (line * along));
+				const auto bend = aside.length() > length * static_cast< precision_t >(0.01) ? aside.normalized() : request.straightBend;
+
+				return FoundLimb{.limb = *limb, .fold = *fold, .length = length, .bend = bend};
 			}
 
 			/**
@@ -393,72 +555,149 @@ namespace EmEn::Base::Animation
 			std::optional< RigLeg< precision_t > >
 			findLeg (const Skeleton< precision_t > & skeleton, std::span< const JointPose< precision_t > > bind, size_t pelvis, const LegDescription & description, std::string & fault) noexcept
 			{
-				using Vector = Math::Vector< 3, precision_t >;
+				const auto found = findLimb(skeleton, bind, pelvis, description.joints, {.kind = "a leg", .leastFold = description.leastFold, .mostFold = description.mostFold, .straightBend = {0, 0, 1}}, fault);
 
-				const auto & [upper, middle, end] = description.joints;
-
-				for ( const auto * name : {&upper, &middle, &end} )
+				if ( !found.has_value() )
 				{
-					if ( skeleton.findJoint(*name) == NoParent )
-					{
-						fault = "no joint is named '" + *name + "' (a leg)";
-
-						return std::nullopt;
-					}
-				}
-
-				const auto limb = Limb::find(skeleton, description.joints);
-
-				if ( !limb.has_value() || !isUnder(skeleton, {.joint = limb->upper, .ancestor = pelvis}) || limb->upper == pelvis )
-				{
-					fault = "'" + upper + "', '" + middle + "' and '" + end + "' do not hang from one another under the pelvis";
-
 					return std::nullopt;
 				}
 
-				const auto toe = description.toe.empty() ? static_cast< int32_t >(limb->end) : skeleton.findJoint(description.toe);
+				const auto toe = description.toe.empty() ? static_cast< int32_t >(found->limb.end) : skeleton.findJoint(description.toe);
 
-				if ( toe == NoParent || !isUnder(skeleton, {.joint = static_cast< size_t >(toe), .ancestor = limb->end}) )
+				if ( toe == NoParent || !isUnder(skeleton, {.joint = static_cast< size_t >(toe), .ancestor = found->limb.end}) )
 				{
-					fault = "the toe '" + description.toe + "' does not hang from the foot '" + end + "'";
+					fault = "the toe '" + description.toe + "' does not hang from the foot '" + description.joints.end + "'";
 
 					return std::nullopt;
 				}
-
-				const auto fold = LimbFold< precision_t >::fromDegrees(static_cast< precision_t >(description.leastFold), static_cast< precision_t >(description.mostFold));
-
-				if ( !fold.has_value() )
-				{
-					fault = "the leg of '" + upper + "' folds from " + std::to_string(description.leastFold) + " to " + std::to_string(description.mostFold) + " degrees, no range of 0 to 180";
-
-					return std::nullopt;
-				}
-
-				const auto hip = jointInCharacter(skeleton, bind, limb->upper).translation;
-				const auto knee = jointInCharacter(skeleton, bind, limb->middle).translation;
-				const auto foot = jointInCharacter(skeleton, bind, limb->end);
-				const auto length = (knee - hip).length() + (foot.translation - knee).length();
-
-				if ( length <= precision_t{0} )
-				{
-					fault = "the leg of '" + upper + "' has no length";
-
-					return std::nullopt;
-				}
-
-				/* Where the knee leaves the line from the hip to the foot. */
-				const auto line = foot.translation - hip;
-				const auto along = line.lengthSquared() > precision_t{0} ? Vector::dotProduct(knee - hip, line) / line.lengthSquared() : precision_t{0};
-				const auto aside = knee - (hip + (line * along));
-				const auto bend = aside.length() > length * static_cast< precision_t >(0.01) ? aside.normalized() : Vector{0, 0, 1};
 
 				return RigLeg< precision_t >{
-					.limb = *limb,
+					.limb = found->limb,
 					.ball = static_cast< size_t >(toe),
 					.ballHeight = jointInCharacter(skeleton, bind, static_cast< size_t >(toe)).translation[Math::Y],
-					.length = length,
-					.facing = foot.rotation.normalized().conjugated() * bend,
-					.fold = *fold
+					.length = found->length,
+					.facing = jointInCharacter(skeleton, bind, found->limb.end).rotation.normalized().conjugated() * found->bend,
+					.fold = found->fold
+				};
+			}
+
+			/**
+			 * @brief Finds the arms of a skeleton. The legs are known.
+			 * @param skeleton The skeleton.
+			 * @param bind Its bind pose.
+			 * @param descriptions The arms. Empty for none.
+			 * @param fault Receives what is wrong.
+			 * @return bool False when something is.
+			 */
+			[[nodiscard]]
+			bool
+			findArms (const Skeleton< precision_t > & skeleton, std::span< const JointPose< precision_t > > bind, const std::vector< ArmDescription > & descriptions, std::string & fault) noexcept
+			{
+				for ( const auto & description : descriptions )
+				{
+					if ( std::ranges::any_of(m_arms, [&description] (const auto & arm) { return arm.side == description.side; }) )
+					{
+						fault = "the arm of '" + description.joints.upper + "' is the second one of its side";
+
+						return false;
+					}
+
+					const auto arm = this->findArm(skeleton, bind, description, fault);
+
+					if ( !arm.has_value() )
+					{
+						return false;
+					}
+
+					/* NOTE: Never full: there are two sides. */
+					m_arms.push_back(*arm);
+				}
+
+				return true;
+			}
+
+			/**
+			 * @brief Finds an arm in a skeleton. The legs are known.
+			 * @param skeleton The skeleton.
+			 * @param bind Its bind pose.
+			 * @param description What the joints of the arm are.
+			 * @param fault Receives what is wrong.
+			 * @return std::optional< RigArm< precision_t > >
+			 */
+			[[nodiscard]]
+			std::optional< RigArm< precision_t > >
+			findArm (const Skeleton< precision_t > & skeleton, std::span< const JointPose< precision_t > > bind, const ArmDescription & description, std::string & fault) const noexcept
+			{
+				using Vector = Math::Vector< 3, precision_t >;
+
+				const auto found = findLimb(skeleton, bind, m_pelvis, description.joints, {.kind = "an arm", .leastFold = description.leastFold, .mostFold = description.mostFold, .straightBend = {0, 0, -1}}, fault);
+
+				if ( !found.has_value() )
+				{
+					return std::nullopt;
+				}
+
+				if ( std::ranges::any_of(m_legs, [&skeleton, &found] (const auto & leg) { return isUnder(skeleton, {.joint = leg.limb.upper, .ancestor = found->limb.upper}); }) )
+				{
+					fault = "'" + description.joints.upper + "' carries a leg, it is no arm";
+
+					return std::nullopt;
+				}
+
+				/* NOTE: False for a value that is no number. */
+				const auto isBending = description.wrist > 0.0F && description.wrist <= Math::HalfRevolution< float >;
+
+				if ( !isBending )
+				{
+					fault = "the wrist '" + description.joints.end + "' bends by " + std::to_string(description.wrist) + " degrees, not over 0 and up to 180";
+
+					return std::nullopt;
+				}
+
+				const auto fingersJoint = skeleton.findJoint(description.fingers);
+
+				if ( fingersJoint == NoParent || std::cmp_equal(fingersJoint, found->limb.end) || !isUnder(skeleton, {.joint = static_cast< size_t >(fingersJoint), .ancestor = found->limb.end}) )
+				{
+					fault = "the fingers '" + description.fingers + "' do not hang from the hand '" + description.joints.end + "'";
+
+					return std::nullopt;
+				}
+
+				const auto hand = jointInCharacter(skeleton, bind, found->limb.end);
+				const auto rotation = hand.rotation.normalized();
+				const auto toHand = rotation.conjugated();
+				const Vector thumbSide{
+					static_cast< precision_t >(description.thumbSide[Math::X]),
+					static_cast< precision_t >(description.thumbSide[Math::Y]),
+					static_cast< precision_t >(description.thumbSide[Math::Z])
+				};
+				const auto fingers = toHand * (jointInCharacter(skeleton, bind, static_cast< size_t >(fingersJoint)).translation - hand.translation);
+				const auto across = Vector::crossProduct(toHand * thumbSide, fingers);
+
+				/* NOTE: 6 degrees at least between the two. Written so that a value that is no number is refused. */
+				if ( !(across.length() > thumbSide.length() * fingers.length() * static_cast< precision_t >(0.1)) || !std::isfinite(across.length()) )
+				{
+					fault = "the thumb side of the hand '" + description.joints.end + "' is no direction, or that of its fingers";
+
+					return std::nullopt;
+				}
+
+				/* NOTE: Three axes at right angles: the fingers as they are, the thumb as near as it can be. */
+				const auto forward = fingers.normalized();
+				const auto side = across.normalized();
+
+				const Math::Quaternion< precision_t > palmRotation{Math::Matrix< 3, precision_t >{side, Vector::crossProduct(forward, side), forward}};
+
+				return RigArm< precision_t >{
+					.limb = found->limb,
+					.length = found->length,
+					.facing = jointInCharacter(skeleton, bind, found->limb.upper).rotation.normalized().conjugated() * found->bend,
+					.fold = found->fold,
+					.wrist = Math::Radian(static_cast< precision_t >(description.wrist)),
+					.rest = (jointInCharacter(skeleton, bind, found->limb.middle).rotation.normalized().conjugated() * rotation).normalized(),
+					.palm = fingers * static_cast< precision_t >(0.5),
+					.palmRotation = palmRotation,
+					.side = description.side
 				};
 			}
 
@@ -557,6 +796,7 @@ namespace EmEn::Base::Animation
 			static constexpr auto MostGazeTilt{70.0F};
 
 			StaticVector< RigLeg< precision_t >, MaxLegs > m_legs;
+			StaticVector< RigArm< precision_t >, MaxArms > m_arms;
 			RigGaze< precision_t > m_gaze;
 			size_t m_pelvis{0};
 			size_t m_jointCount{0};
