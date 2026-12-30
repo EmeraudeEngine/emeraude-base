@@ -46,6 +46,7 @@
 #include "JointPose.hpp"
 #include "LimbReach.hpp"
 #include "Math/Base.hpp" // IWYU pragma: keep (Math::Radian(), Math::cosine(), reached through the template: one unit asks for it, another asks to remove it)
+#include "Math/Quaternion.hpp"
 #include "Math/Vector.hpp"
 #include "Skeleton.hpp"
 #include "StaticVector.hpp"
@@ -75,6 +76,18 @@ namespace EmEn::Base::Animation
 	};
 
 	/**
+	 * @brief A joint that turns for the character to look at something, by its name.
+	 */
+	struct GazeDescription final
+	{
+		std::string joint;
+		/** @brief The most it turns to a side, in degrees: the same on both. */
+		float turn{0.0F};
+		/** @brief The most it tilts, up as down, in degrees. */
+		float tilt{0.0F};
+	};
+
+	/**
 	 * @brief What the joints of a skeleton are, by their names: shared by all the characters of that skeleton.
 	 */
 	struct SkeletonDescription final
@@ -84,6 +97,9 @@ namespace EmEn::Base::Animation
 		/** @brief The legs. The first one of each side are the two the gaits are read on: for a quadruped, the pair whose clips are
 		 * consistent. */
 		std::vector< LegDescription > legs;
+		/** @brief The joints that turn to look at something, from the back to the head: the last one is the one that looks. Empty for a
+		 * character that never turns its head. */
+		std::vector< GazeDescription > gaze;
 
 		/**
 		 * @brief Returns the first leg of a side.
@@ -166,6 +182,46 @@ namespace EmEn::Base::Animation
 	};
 
 	/**
+	 * @brief A joint that turns to look at something, found in a skeleton.
+	 * @tparam precision_t Floating point type. Default float.
+	 */
+	template< typename precision_t = float >
+	requires (std::is_floating_point_v< precision_t >)
+	struct GazeJoint final
+	{
+		size_t index{0};
+		/** @brief How much of the whole turn is done at this joint, those before it included: 1 for the last one. */
+		precision_t turnShare{1};
+		/** @brief The same of the whole tilt. */
+		precision_t tiltShare{1};
+	};
+
+	/**
+	 * @brief What turns for a character to look at something.
+	 * @tparam precision_t Floating point type. Default float.
+	 */
+	template< typename precision_t = float >
+	requires (std::is_floating_point_v< precision_t >)
+	struct RigGaze final
+	{
+		/** @brief The most joints that turn. */
+		static constexpr size_t MaxJoints{8};
+
+		/** @brief The joints, from the back to the head. Empty: the character never turns its head. */
+		StaticVector< GazeJoint< precision_t >, MaxJoints > joints;
+		/** @brief The joint the first one hangs from: what the limits are counted from. */
+		size_t base{0};
+		/** @brief Its orientation in the bind pose, in the character. */
+		Math::Quaternion< precision_t > baseRest;
+		/** @brief Where the last joint looks, seen from it: ahead of the character in the bind pose. */
+		Math::Vector< 3, precision_t > ahead;
+		/** @brief The most they turn together to a side, in radians. */
+		precision_t turn{0};
+		/** @brief The most they tilt together, up as down, in radians. */
+		precision_t tilt{0};
+	};
+
+	/**
 	 * @brief The joints of a skeleton found from its description: what corrects a pose needs, looked up once.
 	 * @note Immutable: shared by every character of the skeleton.
 	 * @tparam precision_t Floating point type. Default float.
@@ -186,7 +242,8 @@ namespace EmEn::Base::Animation
 			 * @param fault Receives what is wrong, for a person to read. Left alone when nothing is.
 			 * @return std::optional< SkeletonRig > Nothing when the skeleton is invalid, when a joint is missing, when the three of a leg
 			 * do not hang from one another, or its leg from the pelvis, or its toe from its foot, when a fold is no range of 0 to 180 degrees, without a
-			 * leg, or with more than MaxLegs.
+			 * leg, or with more than MaxLegs. Nor when a joint of the gaze does not hang from the one before, carries a leg, hangs from nothing, or
+			 * turns or tilts out of its range (findGaze()).
 			 */
 			[[nodiscard]]
 			static
@@ -236,6 +293,11 @@ namespace EmEn::Base::Animation
 					rig.m_legs.push_back(*found);
 				}
 
+				if ( !rig.findGaze(skeleton, std::span< const JointPose< precision_t > >{bind}, description.gaze, fault) )
+				{
+					return std::nullopt;
+				}
+
 				return rig;
 			}
 
@@ -270,6 +332,17 @@ namespace EmEn::Base::Animation
 			legs () const noexcept
 			{
 				return {m_legs.data(), m_legs.size()};
+			}
+
+			/**
+			 * @brief Returns what turns for the character to look at something.
+			 * @return const RigGaze< precision_t > & Without any joint when the description tells none.
+			 */
+			[[nodiscard]]
+			const RigGaze< precision_t > &
+			gaze () const noexcept
+			{
+				return m_gaze;
 			}
 
 		private:
@@ -389,7 +462,102 @@ namespace EmEn::Base::Animation
 				};
 			}
 
+			/**
+			 * @brief Finds what turns to look at something. The legs are known.
+			 * @param skeleton The skeleton.
+			 * @param bind Its bind pose.
+			 * @param description The joints, from the back to the head. Empty for none.
+			 * @param fault Receives what is wrong.
+			 * @return bool False when something is.
+			 */
+			[[nodiscard]]
+			bool
+			findGaze (const Skeleton< precision_t > & skeleton, std::span< const JointPose< precision_t > > bind, const std::vector< GazeDescription > & description, std::string & fault) noexcept
+			{
+				if ( description.empty() )
+				{
+					return true;
+				}
+
+				if ( description.size() > RigGaze< precision_t >::MaxJoints )
+				{
+					fault = "at most " + std::to_string(RigGaze< precision_t >::MaxJoints) + " joints turn to look at something, not " + std::to_string(description.size());
+
+					return false;
+				}
+
+				precision_t turn{0};
+				precision_t tilt{0};
+
+				for ( const auto & part : description )
+				{
+					const auto joint = skeleton.findJoint(part.joint);
+
+					if ( joint == NoParent )
+					{
+						fault = "no joint is named '" + part.joint + "' (the gaze)";
+
+						return false;
+					}
+
+					const auto index = static_cast< size_t >(joint);
+					const auto hangs = m_gaze.joints.empty() ? skeleton.joint(index).parentIndex != NoParent : index != m_gaze.joints.back().index && isUnder(skeleton, {.joint = index, .ancestor = m_gaze.joints.back().index});
+
+					if ( !hangs )
+					{
+						fault = "'" + part.joint + "' does not hang from the joint of the gaze before it, or from any joint";
+
+						return false;
+					}
+
+					/* NOTE: Turning it would take the foot off the ground it was put on. */
+					if ( std::ranges::any_of(m_legs, [&skeleton, index] (const auto & leg) { return isUnder(skeleton, {.joint = leg.limb.upper, .ancestor = index}); }) )
+					{
+						fault = "'" + part.joint + "' carries a leg, it cannot turn to look at something";
+
+						return false;
+					}
+
+					/* NOTE: Written so that a value that is no number is refused. */
+					const auto turnsWithin = part.turn > 0.0F && part.turn <= MostGazeTurn;
+					const auto tiltsWithin = part.tilt > 0.0F && part.tilt <= MostGazeTilt;
+
+					if ( !turnsWithin || !tiltsWithin )
+					{
+						fault = "'" + part.joint + "' turns by " + std::to_string(part.turn) + " and tilts by " + std::to_string(part.tilt) + " degrees, not over 0 and up to " + std::to_string(MostGazeTurn) + " and " + std::to_string(MostGazeTilt);
+
+						return false;
+					}
+
+					turn += Math::Radian(static_cast< precision_t >(part.turn));
+					tilt += Math::Radian(static_cast< precision_t >(part.tilt));
+
+					m_gaze.joints.push_back({.index = index, .turnShare = turn, .tiltShare = tilt});
+				}
+
+				for ( auto & joint : m_gaze.joints )
+				{
+					joint.turnShare /= turn;
+					joint.tiltShare /= tilt;
+				}
+
+				m_gaze.turn = std::min(turn, Math::Radian(static_cast< precision_t >(MostGazeTurn)));
+				m_gaze.tilt = std::min(tilt, Math::Radian(static_cast< precision_t >(MostGazeTilt)));
+				m_gaze.base = static_cast< size_t >(skeleton.joint(m_gaze.joints.front().index).parentIndex);
+				m_gaze.baseRest = jointInCharacter(skeleton, bind, m_gaze.base).rotation.normalized();
+				m_gaze.ahead = jointInCharacter(skeleton, bind, m_gaze.joints.back().index).rotation.normalized().conjugated() * Math::Vector< 3, precision_t >{0, 0, 1};
+
+				return true;
+			}
+
+			/** @brief The most a character turns its head to a side, in degrees: beyond, what is behind it would be on both sides. */
+			static constexpr auto MostGazeTurn{140.0F};
+
+			/** @brief The most it tilts it, in degrees: beyond, up and down have no side. */
+			static constexpr auto MostGazeTilt{70.0F};
+
 			StaticVector< RigLeg< precision_t >, MaxLegs > m_legs;
+			RigGaze< precision_t > m_gaze;
 			size_t m_pelvis{0};
 			size_t m_jointCount{0};
 	};

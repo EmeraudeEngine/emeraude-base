@@ -61,9 +61,11 @@
 #include "Animation/AnimationChannel.hpp"
 #include "Animation/AnimationClip.hpp"
 #include "Animation/ClipCrossFader.hpp"
+#include "Animation/Follower.hpp"
 #include "Animation/FootPlacer.hpp"
 #include "Animation/GaitAnalysis.hpp"
 #include "Animation/GaitBlend.hpp"
+#include "Animation/GazeTurner.hpp"
 #include "Animation/GroundPoint.hpp"
 #include "Animation/Joint.hpp"
 #include "Animation/JointMask.hpp"
@@ -377,6 +379,11 @@ template struct EmEn::Base::Animation::GaitLegs< double >;
 template struct EmEn::Base::Animation::GaitState<>;
 template std::optional< EmEn::Base::Animation::GaitCycle< float > > EmEn::Base::Animation::analyzeGait(const EmEn::Base::Animation::AnimationClip< float > &, const EmEn::Base::Animation::Skeleton< float > &, const EmEn::Base::Animation::FootJoints &) noexcept;
 template std::optional< EmEn::Base::Animation::GaitCycle< double > > EmEn::Base::Animation::analyzeGait(const EmEn::Base::Animation::AnimationClip< double > &, const EmEn::Base::Animation::Skeleton< double > &, const EmEn::Base::Animation::FootJoints &) noexcept;
+template struct EmEn::Base::Animation::GazeAngles<>;
+template struct EmEn::Base::Animation::GazeJoint<>;
+template struct EmEn::Base::Animation::GazeSettings<>;
+template class EmEn::Base::Animation::GazeTurner<>;
+template class EmEn::Base::Animation::GazeTurner< double >;
 template struct EmEn::Base::Animation::Joint<>;
 template struct EmEn::Base::Animation::JointDifference<>;
 template class EmEn::Base::Animation::JointMask<>;
@@ -388,6 +395,7 @@ template struct EmEn::Base::Animation::GroundPoint<>;
 template struct EmEn::Base::Animation::LimbFold<>;
 template struct EmEn::Base::Animation::LimbFold< double >;
 template struct EmEn::Base::Animation::LimbTarget<>;
+template struct EmEn::Base::Animation::RigGaze<>;
 template struct EmEn::Base::Animation::RigLeg<>;
 template class EmEn::Base::Animation::MD5AnimParser<>;
 template struct EmEn::Base::Animation::OverlayPlayback<>;

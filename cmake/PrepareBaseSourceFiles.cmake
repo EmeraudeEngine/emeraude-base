@@ -140,6 +140,7 @@ set(EMERAUDE_BASE_TEST_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationCubicSpline.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationFeet.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationGait.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationGaze.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationLayers.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationLimb.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationSkin.cpp

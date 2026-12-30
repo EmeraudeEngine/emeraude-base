@@ -44,6 +44,7 @@
 #include <gtest/gtest.h>
 
 /* Local inclusions. */
+#include "Animation/Follower.hpp"
 #include "Animation/FootPlacer.hpp"
 #include "Animation/GroundPoint.hpp"
 #include "Animation/Joint.hpp"
@@ -121,7 +122,8 @@ namespace
 			.legs = {
 				{.joints = {.upper = "LeftThigh", .middle = "LeftShin", .end = "LeftFoot"}, .toe = "LeftToe", .leastFold = 0.0F, .mostFold = 150.0F, .side = BodySide::Left},
 				{.joints = {.upper = "RightThigh", .middle = "RightShin", .end = "RightFoot"}, .toe = "RightToe", .leastFold = 0.0F, .mostFold = 150.0F, .side = BodySide::Right}
-			}
+			},
+			.gaze = {}
 		};
 	}
 
