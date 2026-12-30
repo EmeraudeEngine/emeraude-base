@@ -14,6 +14,7 @@
 - `Animation/GazeTurner.hpp`, `Animation/Follower.hpp` - A character looks at something, the values that follow another one ([`49-animation-gaze.md`](49-animation-gaze.md))
 - `Animation/LoopClosing.hpp` - A clip made to end where it starts ([`50-animation-loop-closing.md`](50-animation-loop-closing.md))
 - `Animation/HandPlacer.hpp` - The hands of a character on what they hold ([`51-animation-hands.md`](51-animation-hands.md))
+- `Animation/AimTurner.hpp`, `Animation/PlaceFollower.hpp`, `Animation/AngleCopier.hpp`, `Animation/RangedAngle.hpp`, `Animation/LevelHeading.hpp` - A turret that aims, a camera that follows, a gear that copies ([`52-animation-aim-follow-copy.md`](52-animation-aim-follow-copy.md))
 
 ### Math (critical)
 - `Vector.hpp` - 2D/3D/4D vectors

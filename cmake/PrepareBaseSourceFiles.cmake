@@ -135,6 +135,8 @@ set(EMERAUDE_BASE_TEST_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/main.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/ProcessTestChild.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationAdditive.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationAim.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationAngleCopy.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationChannelSampling.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationCrossFade.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationCubicSpline.cpp
@@ -145,6 +147,7 @@ set(EMERAUDE_BASE_TEST_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationLayers.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationLimb.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationLoopClosing.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationPlaces.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationSkin.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_Any.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_BaseUtility.cpp

@@ -58,6 +58,8 @@
 #include "Algorithms/StreamCourses.hpp"
 #include "Algorithms/VoronoiNoise.hpp"
 #include "Algorithms/WorleyNoise.hpp"
+#include "Animation/AimTurner.hpp"
+#include "Animation/AngleCopier.hpp"
 #include "Animation/AnimationChannel.hpp"
 #include "Animation/AnimationClip.hpp"
 #include "Animation/ClipCrossFader.hpp"
@@ -72,11 +74,14 @@
 #include "Animation/JointMask.hpp"
 #include "Animation/JointPose.hpp"
 #include "Animation/LayeredClipPlayer.hpp"
+#include "Animation/LevelHeading.hpp"
 #include "Animation/LimbReach.hpp"
 #include "Animation/LoopClosing.hpp"
 #include "Animation/MD5AnimParser.hpp"
+#include "Animation/PlaceFollower.hpp"
 #include "Animation/PlaybackWrap.hpp"
 #include "Animation/PoseDifference.hpp"
+#include "Animation/RangedAngle.hpp"
 #include "Animation/Skeleton.hpp"
 #include "Animation/SkeletonRig.hpp"
 #include "Animation/Skin.hpp"
@@ -362,11 +367,23 @@ template class EmEn::Base::Algorithms::Mandelbrot<>;
 template class EmEn::Base::Algorithms::PerlinNoise<>;
 template class EmEn::Base::Algorithms::VoronoiNoise<>;
 template class EmEn::Base::Algorithms::WorleyNoise<>;
+template struct EmEn::Base::Animation::AimSettings<>;
+template class EmEn::Base::Animation::AimTurner<>;
+template class EmEn::Base::Animation::AimTurner< double >;
+template class EmEn::Base::Animation::AngleCopier<>;
+template class EmEn::Base::Animation::AngleCopier< double >;
+template struct EmEn::Base::Animation::AngleCopySettings<>;
+template struct EmEn::Base::Animation::AngleRange<>;
 template struct EmEn::Base::Animation::AnimationChannel<>;
 template class EmEn::Base::Animation::AnimationClip<>;
 template class EmEn::Base::Animation::ClipCrossFader<>;
 template class EmEn::Base::Animation::ClipCrossFader< double >;
 template struct EmEn::Base::Animation::ClipInstant<>;
+template class EmEn::Base::Animation::EasedWeight<>;
+template class EmEn::Base::Animation::EasedWeight< double >;
+template struct EmEn::Base::Animation::Facing<>;
+template struct EmEn::Base::Animation::Fade<>;
+template struct EmEn::Base::Animation::FollowPace<>;
 template struct EmEn::Base::Animation::FollowStep<>;
 template class EmEn::Base::Animation::FootPlacer<>;
 template class EmEn::Base::Animation::FootPlacer< double >;
@@ -398,6 +415,8 @@ template class EmEn::Base::Animation::LayeredClipPlayer<>;
 template class EmEn::Base::Animation::LayeredClipPlayer< double >;
 template struct EmEn::Base::Animation::LayeredPoseBuffers<>;
 template struct EmEn::Base::Animation::GroundPoint<>;
+template class EmEn::Base::Animation::LevelHeading<>;
+template class EmEn::Base::Animation::LevelHeading< double >;
 template struct EmEn::Base::Animation::LimbFold<>;
 template struct EmEn::Base::Animation::LimbFold< double >;
 template struct EmEn::Base::Animation::LimbTarget<>;
@@ -413,8 +432,12 @@ template struct EmEn::Base::Animation::RigLeg<>;
 template class EmEn::Base::Animation::MD5AnimParser<>;
 template struct EmEn::Base::Animation::OverlayPlayback<>;
 template struct EmEn::Base::Animation::Pace<>;
+template class EmEn::Base::Animation::PlaceFollower<>;
+template class EmEn::Base::Animation::PlaceFollower< double >;
 template struct EmEn::Base::Animation::PlaybackPosition<>;
 template struct EmEn::Base::Animation::QuaternionKeyFrame<>;
+template class EmEn::Base::Animation::RangedAngle<>;
+template class EmEn::Base::Animation::RangedAngle< double >;
 template class EmEn::Base::Animation::Skeleton<>;
 template class EmEn::Base::Animation::SkeletonRig<>;
 template class EmEn::Base::Animation::SkeletonRig< double >;
@@ -424,6 +447,9 @@ template class EmEn::Base::Animation::SpringFollower< double >;
 template class EmEn::Base::Animation::SteadyFollower<>;
 template struct EmEn::Base::Animation::SteadyTarget<>;
 template struct EmEn::Base::Animation::VectorKeyFrame<>;
+template struct EmEn::Base::Animation::WeightedPlace<>;
+template std::optional< EmEn::Base::Animation::JointPose< float > > EmEn::Base::Animation::placeBetween(std::span< const EmEn::Base::Animation::WeightedPlace< float > >) noexcept;
+template std::optional< EmEn::Base::Animation::JointPose< double > > EmEn::Base::Animation::placeBetween(std::span< const EmEn::Base::Animation::WeightedPlace< double > >) noexcept;
 template class EmEn::Base::FlagArrayTrait<>;
 template class EmEn::Base::FlagTrait<>;
 template class EmEn::Base::FlatHashMap< uint32_t, int >;

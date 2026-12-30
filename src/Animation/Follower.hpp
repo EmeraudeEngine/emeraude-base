@@ -27,6 +27,8 @@
 #pragma once
 
 /* STL inclusions. */
+#include <algorithm>
+#include <cmath>
 #include <type_traits>
 
 /* Local inclusions. */
@@ -201,5 +203,167 @@ namespace EmEn::Base::Animation
 
 			precision_t m_value{0};
 			precision_t m_speed{0};
+	};
+
+	/**
+	 * @brief How fast something goes to where it is asked to be. By default at once.
+	 * @tparam precision_t Floating point type. Default float.
+	 */
+	template< typename precision_t = float >
+	requires (std::is_floating_point_v< precision_t >)
+	struct FollowPace final
+	{
+		/** @brief How long it takes to cover 63 % of a jump, in seconds (a time constant). 0: at once. */
+		precision_t lag{0};
+		/** @brief The most it goes, per second. 0: no limit. */
+		precision_t fastest{0};
+	};
+
+	/**
+	 * @brief Returns whether a pace can be followed: finite, not negative.
+	 * @param pace The pace.
+	 * @return bool
+	 */
+	template< typename precision_t >
+	requires (std::is_floating_point_v< precision_t >)
+	[[nodiscard]]
+	bool
+	isValid (const FollowPace< precision_t > & pace) noexcept
+	{
+		return std::isfinite(pace.lag) && std::isfinite(pace.fastest) && pace.lag >= precision_t{0} && pace.fastest >= precision_t{0};
+	}
+
+	/**
+	 * @brief Returns which share of the way that is left is covered in a time.
+	 * @note The lag is the exact solution over the time elapsed: the same way whatever the frame rate.
+	 * @param way How long the way is, not negative. In the unit of the pace.
+	 * @param pace The pace, valid.
+	 * @param seconds The time elapsed. Not negative; 0 covers nothing, unless the pace is at once.
+	 * @return precision_t 0 to 1; exactly 1 when it is there.
+	 */
+	template< typename precision_t >
+	requires (std::is_floating_point_v< precision_t >)
+	[[nodiscard]]
+	precision_t
+	shareCovered (precision_t way, const FollowPace< precision_t > & pace, precision_t seconds) noexcept
+	{
+		constexpr precision_t One{1};
+
+		const auto share = pace.lag > precision_t{0} ? One - Math::exponential(-seconds / pace.lag) : One;
+		const auto most = pace.fastest * seconds;
+
+		return pace.fastest > precision_t{0} && way * share > most ? most / way : share;
+	}
+
+	/**
+	 * @brief Where a weight goes, and in how long.
+	 * @tparam precision_t Floating point type. Default float.
+	 */
+	template< typename precision_t = float >
+	requires (std::is_floating_point_v< precision_t >)
+	struct Fade final
+	{
+		precision_t weight{1};
+		/** @brief How long it takes. Not over 0: at once. */
+		precision_t seconds{0};
+	};
+
+	/**
+	 * @brief A weight that goes to another one over a time, leaving and arriving slowly.
+	 * @tparam precision_t Floating point type. Default float.
+	 */
+	template< typename precision_t = float >
+	requires (std::is_floating_point_v< precision_t >)
+	class EasedWeight final
+	{
+		public:
+
+			/**
+			 * @brief Constructs a weight that is there already.
+			 * @param weight The weight. Default 1.
+			 */
+			explicit
+			EasedWeight (precision_t weight = precision_t{1}) noexcept
+				: m_from{weight},
+				m_goal{weight}
+			{
+
+			}
+
+			/**
+			 * @brief Sends it to another weight, from where it is.
+			 * @param fade Where, and in how long. Asked again on the way, it changes nothing.
+			 */
+			void
+			goTo (const Fade< precision_t > & fade) noexcept
+			{
+				const auto [weight, seconds] = fade;
+
+				if ( !(seconds > precision_t{0}) )
+				{
+					m_from = weight;
+					m_goal = weight;
+					m_progress = precision_t{1};
+
+					return;
+				}
+
+				if ( weight == m_goal )
+				{
+					return;
+				}
+
+				m_from = this->value();
+				m_goal = weight;
+				m_progress = precision_t{0};
+				m_duration = seconds;
+			}
+
+			/**
+			 * @brief Moves it on.
+			 * @param seconds The time elapsed.
+			 */
+			void
+			advance (precision_t seconds) noexcept
+			{
+				if ( m_progress < precision_t{1} )
+				{
+					m_progress = std::min(m_progress + (seconds / m_duration), precision_t{1});
+				}
+			}
+
+			/**
+			 * @brief Returns where it is.
+			 * @return precision_t
+			 */
+			[[nodiscard]]
+			precision_t
+			value () const noexcept
+			{
+				if ( m_progress >= precision_t{1} )
+				{
+					return m_goal;
+				}
+
+				return m_from + ((m_goal - m_from) * m_progress * m_progress * (precision_t{3} - (precision_t{2} * m_progress)));
+			}
+
+			/**
+			 * @brief Returns where it goes.
+			 * @return precision_t
+			 */
+			[[nodiscard]]
+			precision_t
+			goal () const noexcept
+			{
+				return m_goal;
+			}
+
+		private:
+
+			precision_t m_from{1};
+			precision_t m_goal{1};
+			precision_t m_progress{1};
+			precision_t m_duration{1};
 	};
 }
