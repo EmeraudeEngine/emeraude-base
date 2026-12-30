@@ -544,7 +544,7 @@ if ( MSVC )
 		$<$<NOT:$<BOOL:${EMERAUDE_DISABLE_EXCEPTIONS}>>:/EHsc>				# Enable C++ exception handling
 		$<$<CONFIG:Debug>:/RTC1>											# Enable basic run-time checks
 		$<$<CONFIG:Debug>:/Od>												# Disable optimizations
-		$<$<CONFIG:Debug>:/Zi>												# Generate debug information (PDB)
+		$<$<AND:$<CONFIG:Debug>,$<NOT:$<BOOL:${_emeraudeUseASAN}>>>:/Zi>	# Generate debug information (PDB); AddressSanitizer brings its own /Z7, and both on one command line is warning D9025 per file
 		$<$<CONFIG:Release>:/O2>											# Optimize for maximum speed
 		$<$<CONFIG:Release>:$<IF:$<BOOL:${EMERAUDE_ENABLE_FP_OPTIMIZATION}>,/fp:fast,/fp:precise>> # Enable fast floating-point optimizations
 		$<$<CONFIG:Release>:$<IF:$<BOOL:${EMERAUDE_ENABLE_AGGRESSIVE_OPTIMIZATION}>,/Ob3,/Ob2>> # Inline expansion level: /Ob2 inlines any suitable function, /Ob3 uses the same inliner more aggressively. MSVC has no /O3, so this is the WHOLE aggressive lever on Windows. MUST stay BELOW /O2, which silently resets the level to /Ob2 (options are processed left to right).
