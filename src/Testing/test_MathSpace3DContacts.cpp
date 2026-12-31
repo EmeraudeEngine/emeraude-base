@@ -1198,6 +1198,49 @@ TEST(MathSpace3DContacts, crossedCapsulesGiveOnePoint)
 	EXPECT_EQ(manifold.points()[0].featureId(), 0x33U);
 }
 
+namespace
+{
+	/** The feature id of the contact of two capsules. 0, which names none, when they do not touch or touch at several points. */
+	uint32_t
+	featureOfTheOnlyContact (const Capsule< float > & capsuleA, const Capsule< float > & capsuleB)
+	{
+		ContactManifold< float > manifold;
+
+		return computeContactManifold(capsuleA, capsuleB, manifold) && manifold.points().size() == 1U ? manifold.points()[0].featureId() : 0U;
+	}
+}
+
+TEST(MathSpace3DContacts, theEndOfACapsuleIsNamedAsSuchWhereverItLies)
+{
+	/* A point of contact is known from one step to the next by its feature id: one that changes though nothing moved starts again without the impulse that
+	 * held the bodies apart. The end of a segment read back from its place falls short of its length by a rounding, one time out of two. */
+	Draw draw{0xE4D5U};
+	size_t acrossTheEnd = 0;
+	size_t endToEnd = 0;
+
+	constexpr size_t Trials{1000};
+
+	for ( size_t trial = 0; trial < Trials; ++trial )
+	{
+		const auto along = draw.unitVector();
+		const auto across = Vec3::crossProduct(along, draw.unitVector()).normalized();
+		const Vec3 start{draw.uniform(-5.0F, 5.0F), draw.uniform(-5.0F, 5.0F), draw.uniform(-5.0F, 5.0F)};
+		const auto end = start + (along * draw.uniform(0.2F, 1.5F));
+		const Capsule< float > capsule{start, end, 0.3F};
+
+		/* Beyond the end, a capsule lying across, then one that goes on at an angle. */
+		const auto beyond = end + (along * 0.4F);
+		const Capsule< float > crossing{beyond - (across * 0.5F), beyond + (across * 0.7F), 0.3F};
+		const Capsule< float > following{beyond, beyond + ((along + across) * 0.5F), 0.3F};
+
+		acrossTheEnd += featureOfTheOnlyContact(capsule, crossing) == 0x23U ? 1U : 0U;
+		endToEnd += featureOfTheOnlyContact(capsule, following) == 0x21U ? 1U : 0U;
+	}
+
+	EXPECT_EQ(acrossTheEnd, Trials);
+	EXPECT_EQ(endToEnd, Trials);
+}
+
 TEST(MathSpace3DContacts, parallelCapsulesGiveTwoPoints)
 {
 	/* B lies 0.5 above A, overlapping it over x in [0, 1]. */

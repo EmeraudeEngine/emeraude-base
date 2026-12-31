@@ -115,7 +115,8 @@ whose normals are within 5° are then ONE manifold (`Contacts/ManifoldMerge.hpp`
   (from A's centre towards B's), coincident centres or coincident parallel axes take +Y — owner decision 2026-10-01:
   a fixed, deterministic answer ("I prefer determinism"), not a caller-supplied direction.
 - Feature ids: sphere ↔ capsule = the capsule region (1 start cap, 2 end cap, 3 cylinder); capsule ↔ capsule =
-  region A << 4 | region B, or 0x100 | end for the parallel pair.
+  region A << 4 | region B, or 0x100 | end for the parallel pair. ⚠️ The regions of a capsule pair come from the clamped
+  parameters, never read back from the points: an end changed its name at random (2026-12-31, `docs/caution-points.md`).
 
 ### Tests (`src/Testing/test_MathSpace3DContacts.cpp`, 67)
 Flat (4 points, depth and positions exact), swapped A/B (normal negated), on an edge (2), on a corner (1), yawed 45°

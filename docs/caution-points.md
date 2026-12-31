@@ -2510,3 +2510,17 @@ UBSan too. Windows: the tests did not build at first (C4459, § *A template's lo
   imported file, a skeleton's root.
 - **What to remember**: a test of a rotation on one orientation proves nothing. Take many, and go THROUGH half a turn by ever smaller steps
   (`FromMatrixKeepsTheAxisNearHalfATurn`).
+
+## Math — the end of a capsule changed its name at random from one step to the next (2026-12-31, FIXED)
+
+- **Symptom**: a heap of bodies made of capsules never comes to rest. Nothing moves to the eye, but a contact loses its impulse every few steps, the body sinks and is pushed back, and the
+  whole island stays awake.
+- **Mechanism**: a contact is known from one step to the next by its feature id. The one of two capsules says whether each closest point is the start, the end or the inside of its segment.
+  `computeContactManifold(Capsule, Capsule)` read that back from the PLACE of the point: `dot(point - centre, direction)` falls short of the half length by a rounding, about one time out of
+  two, and the end was then named "inside". The solver, which finds no contact of that name in the step before, starts again without the impulse that held the bodies.
+- **Fix**: `closestParametersOfSegments()` (`Contacts/BoxBox.hpp`) gives where the points are ALONG the segments; `std::clamp()` leaves an end exactly on it, and the name comes from there.
+  The place, the normal and the depth of the contact are the same to the bit.
+- **Proof**: `MathSpace3DContacts.theEndOfACapsuleIsNamedAsSuchWhereverItLies`, 1000 random capsules, failing before. In the engine, the same thirty heaps of eight bodies of eighteen parts:
+  none sleeps with the name read back, 29 sleep with the name decided.
+- **What to remember**: a feature id is made from what the algorithm DECIDED (a clamped parameter, a branch), never deduced again from the rounded result. A stack that will not sleep: record
+  the ids of its contacts first.

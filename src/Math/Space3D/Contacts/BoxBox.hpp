@@ -137,17 +137,40 @@ namespace EmEn::Base::Math::Space3D
 		}
 
 		/**
-		 * @brief The closest points of two segments given by their centre, unit direction and half length.
+		 * @brief A segment told by its centre, its unit direction and its half length.
+		 */
+		template< typename precision_t >
+		struct CentredSegment final
+		{
+			Vector< 3, precision_t > center;
+			Vector< 3, precision_t > direction;
+			precision_t halfLength{0};
+		};
+
+		/**
+		 * @brief The closest points of two segments, each one told by its distance from the centre of its segment, along it.
+		 */
+		template< typename precision_t >
+		struct SegmentParameters final
+		{
+			/** @brief Within the half length of the segment, exactly it at an end. */
+			precision_t onA{0};
+			precision_t onB{0};
+		};
+
+		/**
+		 * @brief The closest points of two segments, along each of them.
 		 * @note Ericson § 5.1.8, written on centred segments; a parallel pair takes the middle of the overlap.
 		 */
 		template< typename precision_t >
-		void
-		closestPointsOfSegments (const Vector< 3, precision_t > & centerA, const Vector< 3, precision_t > & directionA, precision_t halfLengthA, const Vector< 3, precision_t > & centerB, const Vector< 3, precision_t > & directionB, precision_t halfLengthB, Vector< 3, precision_t > & pointA, Vector< 3, precision_t > & pointB) noexcept
+		[[nodiscard]]
+		SegmentParameters< precision_t >
+		closestParametersOfSegments (const CentredSegment< precision_t > & segmentA, const CentredSegment< precision_t > & segmentB) noexcept
 		{
-			const auto offset = centerB - centerA;
-			const precision_t cosine = Vector< 3, precision_t >::dotProduct(directionA, directionB);
-			const precision_t alongA = Vector< 3, precision_t >::dotProduct(directionA, offset);
-			const precision_t alongB = Vector< 3, precision_t >::dotProduct(directionB, offset);
+			const auto offset = segmentB.center - segmentA.center;
+			const precision_t cosine = Vector< 3, precision_t >::dotProduct(segmentA.direction, segmentB.direction);
+			const precision_t alongA = Vector< 3, precision_t >::dotProduct(segmentA.direction, offset);
+			const precision_t alongB = Vector< 3, precision_t >::dotProduct(segmentB.direction, offset);
 			const precision_t denominator = static_cast< precision_t >(1) - (cosine * cosine);
 
 			precision_t parameterA = 0;
@@ -157,14 +180,26 @@ namespace EmEn::Base::Math::Space3D
 				parameterA = (alongA - cosine * alongB) / denominator;
 			}
 
-			parameterA = std::clamp(parameterA, -halfLengthA, halfLengthA);
+			parameterA = std::clamp(parameterA, -segmentA.halfLength, segmentA.halfLength);
 
-			precision_t parameterB = std::clamp((parameterA * cosine) - alongB, -halfLengthB, halfLengthB);
+			const precision_t parameterB = std::clamp((parameterA * cosine) - alongB, -segmentB.halfLength, segmentB.halfLength);
 
-			parameterA = std::clamp((parameterB * cosine) + alongA, -halfLengthA, halfLengthA);
+			parameterA = std::clamp((parameterB * cosine) + alongA, -segmentA.halfLength, segmentA.halfLength);
 
-			pointA = centerA + (directionA * parameterA);
-			pointB = centerB + (directionB * parameterB);
+			return {.onA = parameterA, .onB = parameterB};
+		}
+
+		/**
+		 * @brief The closest points of two segments given by their centre, unit direction and half length.
+		 */
+		template< typename precision_t >
+		void
+		closestPointsOfSegments (const Vector< 3, precision_t > & centerA, const Vector< 3, precision_t > & directionA, precision_t halfLengthA, const Vector< 3, precision_t > & centerB, const Vector< 3, precision_t > & directionB, precision_t halfLengthB, Vector< 3, precision_t > & pointA, Vector< 3, precision_t > & pointB) noexcept
+		{
+			const auto closest = closestParametersOfSegments< precision_t >({.center = centerA, .direction = directionA, .halfLength = halfLengthA}, {.center = centerB, .direction = directionB, .halfLength = halfLengthB});
+
+			pointA = centerA + (directionA * closest.onA);
+			pointB = centerB + (directionB * closest.onB);
 		}
 	}
 

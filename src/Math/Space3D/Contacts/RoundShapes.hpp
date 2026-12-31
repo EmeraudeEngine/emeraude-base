@@ -304,15 +304,11 @@ namespace EmEn::Base::Math::Space3D
 			}
 		}
 
-		Vec3 onA;
-		Vec3 onB;
+		/* ⚠️ The regions come from the parameters themselves: read back from the points, an end fell inside the segment by a rounding, at random from one step to the
+		 * next, and the solver lost the impulse of the contact (2026-12-31). */
+		const auto closest = BoxBoxDetail::closestParametersOfSegments< precision_t >({.center = centerA, .direction = directionA, .halfLength = halfLengthA}, {.center = centerB, .direction = directionB, .halfLength = halfLengthB});
+		const uint32_t featureId = (segmentRegion(closest.onA, halfLengthA) << 4U) | segmentRegion(closest.onB, halfLengthB);
 
-		BoxBoxDetail::closestPointsOfSegments(centerA, directionA, halfLengthA, centerB, directionB, halfLengthB, onA, onB);
-
-		const precision_t parameterA = Vec3::dotProduct(onA - centerA, directionA);
-		const precision_t parameterB = Vec3::dotProduct(onB - centerB, directionB);
-		const uint32_t featureId = (segmentRegion(parameterA, halfLengthA) << 4U) | segmentRegion(parameterB, halfLengthB);
-
-		return addSpherePair(onA, capsuleA.radius(), onB, capsuleB.radius(), fallback, featureId, manifold);
+		return addSpherePair(centerA + (directionA * closest.onA), capsuleA.radius(), centerB + (directionB * closest.onB), capsuleB.radius(), fallback, featureId, manifold);
 	}
 }
