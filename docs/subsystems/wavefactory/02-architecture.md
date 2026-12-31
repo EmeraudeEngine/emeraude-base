@@ -34,6 +34,10 @@
 - One object per note: `render()` generates it by blocks of 16 samples, `sampleCount()` says how long it sounds
 - See: `InstrumentSynthesizer.hpp`
 
+**SendEffects** - The reverb and the chorus the channels of a MIDI song share (`04-technical-details.md` § The reverb and the chorus)
+- `process()` adds them to a stereo mix, stretch after stretch; it costs nothing while nothing is sent
+- See: `SendEffects.hpp`
+
 **SFXScript<T>** - JSON-based procedural sound effects
 - Parses JSON definitions for multi-track audio generation
 - Creates one mono `Synthesizer` per track, then interleaves for stereo output

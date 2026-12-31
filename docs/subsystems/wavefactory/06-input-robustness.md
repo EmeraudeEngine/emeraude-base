@@ -38,8 +38,8 @@ in Release **and** under ASan/UBSan via `ctest`.
   are sorted STABLY by start (equal starts keep their file order on every standard library). The cost is then bounded by
   256 × the rendered duration — 30 minutes at most, so ~13 minutes of CPU at worst on Linux: a cost a legitimate piece
   never reaches, and which the stop now interrupts. (2) `ReadOptions::stopToken` reaches both renderers: the additive
-  one checks it per note and every 256 samples inside a note, the SoundFont one in its render-chunk loop (4 096 frames,
-  64 under vibrato) and before its tail; a stopped read returns false. Measured (Linux, four notes held 30 min, stop
+  one checks it every 256 samples of the song at most (since 2026-12-31), the SoundFont one in its render-chunk loop (256 frames,
+  64 under vibrato); a stopped read returns false. Measured (Linux, four notes held 30 min, stop
   100 ms in): 16-25 µs (`DISABLED_AdditiveRenderStopLatency`). Tests `WaveFactoryMIDI.aRequestedStopRefusesBothRenderers`,
   `theAdditiveRendererStealsTheOldestVoiceBeyondItsPolyphony`. ⚠️ `fuzz_midi` needs `-timeout` above the worst legitimate
   render under ASan, or every ceiling case is a timeout.

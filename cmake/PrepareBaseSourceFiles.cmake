@@ -124,6 +124,7 @@ set(EMERAUDE_BASE_WAVE_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/src/WaveFactory/DLSSoundBank.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/WaveFactory/DrumSynthesizer.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/WaveFactory/InstrumentSynthesizer.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/WaveFactory/SendEffects.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/WaveFactory/FileFormatSNDFile.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/WaveFactory/Processor.cpp
 )
@@ -261,6 +262,7 @@ set(EMERAUDE_BASE_TEST_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_WaveFactoryProcessor.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_WaveFactoryDrumSynthesizer.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_WaveFactoryInstrumentSynthesizer.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_WaveFactorySendEffects.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_WaveFactorySynthesizer.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_ZipArchive.cpp
 )

@@ -62,7 +62,7 @@
 #include "Logging/Logging.hpp"
 #include "Math/Base.hpp"
 #include "InstrumentSynthesizer.hpp"
-#include "Processor.hpp"
+#include "SendEffects.hpp"
 #include "StaticVector.hpp"
 #include "Synthesizer.hpp"
 #include "Wave.hpp"
@@ -358,7 +358,9 @@ namespace EmEn::Base::WaveFactory
 				static constexpr uint8_t PortamentoSwitch{65};
 				static constexpr uint8_t FilterResonance{71};
 				static constexpr uint8_t FilterCutoff{74};
+				static constexpr uint8_t ReverbSend{91};
 				static constexpr uint8_t TremoloDepth{92};
+				static constexpr uint8_t ChorusSend{93};
 				static constexpr uint8_t NonRegisteredLSB{98};
 				static constexpr uint8_t NonRegisteredMSB{99};
 				static constexpr uint8_t RegisteredLSB{100};
@@ -395,6 +397,8 @@ namespace EmEn::Base::WaveFactory
 				uint8_t filterCutoff{127};	 /* CC#74, fully open. */
 				uint8_t filterResonance{0};	 /* CC#71. */
 				uint8_t tremoloDepth{0};	 /* CC#92. */
+				uint8_t reverbSend{40};		 /* CC#91, the power-on value of General MIDI 2. */
+				uint8_t chorusSend{0};		 /* CC#93, the same. */
 				bool sustainPedal{false};	 /* CC#64. */
 				bool portamentoOn{false};	 /* CC#65. */
 
@@ -520,6 +524,14 @@ namespace EmEn::Base::WaveFactory
 
 							case Controller::TremoloDepth :
 								tremoloDepth = value;
+								break;
+
+							case Controller::ReverbSend :
+								reverbSend = value;
+								break;
+
+							case Controller::ChorusSend :
+								chorusSend = value;
 								break;
 
 							case Controller::NonRegisteredLSB :
@@ -1332,6 +1344,121 @@ namespace EmEn::Base::WaveFactory
 				}
 			}
 
+			/** @brief A sample, on both sides. */
+			struct StereoSample
+			{
+				float left{0.0F};
+				float right{0.0F};
+			};
+
+			/** @brief What a sample sends to the effects. */
+			struct SentSample
+			{
+				float reverb{0.0F};
+				float chorus{0.0F};
+			};
+
+			/** @brief A short stretch of a song being mixed: what is heard, and what the channels send to the effects. */
+			class MixBus final
+			{
+				public:
+
+					/** @brief The longest stretch, in samples: the controls of the channels are read once for each. */
+					static constexpr size_t MaxFrames{256};
+
+					/** @param sampleRate The sample rate in Hz. */
+					explicit
+					MixBus (uint32_t sampleRate) noexcept
+						: m_effects{sampleRate}
+					{
+
+					}
+
+					/**
+					 * @brief Adds a sample to the stretch.
+					 * @param frame Its position in the stretch, below MaxFrames.
+					 * @param sample The sample.
+					 */
+					void
+					add (size_t frame, const StereoSample & sample) noexcept
+					{
+						const std::span< float > dry{m_dry};
+
+						dry[frame * 2] += sample.left;
+						dry[(frame * 2) + 1] += sample.right;
+					}
+
+					/**
+					 * @brief Sends a sample to the effects.
+					 * @param frame Its position in the stretch, below MaxFrames.
+					 * @param sample The sample.
+					 */
+					void
+					send (size_t frame, const SentSample & sample) noexcept
+					{
+						std::span{m_reverbSend}[frame] += sample.reverb;
+						std::span{m_chorusSend}[frame] += sample.chorus;
+					}
+
+					/**
+					 * @brief Ends the stretch: its effects are added, and the next one starts silent.
+					 * @param output Where it is written, stereo interleaved, MaxFrames samples at most. A non-finite sample is silence.
+					 * @return float The highest absolute value written.
+					 */
+					float
+					finish (std::span< float > output) noexcept
+					{
+						const auto frames = output.size() / 2;
+						const auto dry = std::span{m_dry}.first(output.size());
+						const auto reverb = std::span{m_reverbSend}.first(frames);
+						const auto chorus = std::span{m_chorusSend}.first(frames);
+						float peak = 0.0F;
+
+						m_effects.process(reverb, chorus, dry);
+
+						for ( size_t index = 0; index < output.size(); ++index )
+						{
+							output[index] = std::isfinite(dry[index]) ? dry[index] : 0.0F;
+							peak = std::max(peak, std::abs(output[index]));
+						}
+
+						std::ranges::fill(dry, 0.0F);
+						std::ranges::fill(reverb, 0.0F);
+						std::ranges::fill(chorus, 0.0F);
+
+						return peak;
+					}
+
+				private:
+
+					SendEffects m_effects;
+					std::array< float, MaxFrames * 2 > m_dry{};
+					std::array< float, MaxFrames > m_reverbSend{};
+					std::array< float, MaxFrames > m_chorusSend{};
+			};
+
+			/** @brief Closes an instance of TinySoundFont. */
+			struct SoundfontCloser
+			{
+				void
+				operator() (tsf * synthesizer) const noexcept
+				{
+					tsf_close(synthesizer);
+				}
+			};
+
+			/**
+			 * @brief A song being played by TinySoundFont: an instance for each channel, the samples shared.
+			 * @note TinySoundFont mixes its channels, and a channel sends its own part to the effects. An instance uses only the
+			 * channel it is there for.
+			 */
+			struct SoundfontPlayback
+			{
+				PerChannel< std::unique_ptr< tsf, SoundfontCloser > > synthesizers;
+				PerChannel< ChannelState > states{};
+				MixBus bus;
+			};
+
 			/**
 			 * @brief Sends a control event to TinySoundFont.
 			 * @note TinySoundFont keeps two volumes, the one tsf_channel_set_volume() writes and the one its own CC#7 and CC#11
@@ -1403,53 +1530,112 @@ namespace EmEn::Base::WaveFactory
 			}
 
 			/**
-			 * @brief Gives TinySoundFont the state of every channel.
-			 * @param synthesizer The instance rendering.
-			 * @param states The state of each channel.
+			 * @brief Creates the instances of TinySoundFont a song needs, their channels at the General MIDI power-on values.
+			 * @param playback The song.
+			 * @return bool False when one could not be created.
 			 */
-			static
-			void
-			initializeSoundfont (tsf * synthesizer, const PerChannel< ChannelState > & states) noexcept
+			[[nodiscard]]
+			bool
+			createSynthesizers (SoundfontPlayback & playback) const noexcept
 			{
 				for ( uint8_t channel = 0; channel < PerChannel< ChannelState >::Count; ++channel )
 				{
-					const auto & state = states[channel];
+					/* An instance of its own, the samples shared with the SoundFont given. NOTE: The SoundFont itself used to
+					 * render: tsf_reset() only fades its voices, so the end of a song sounded at the start of the next one
+					 * (2026-12-30). tsf_copy() and tsf_close() count the owners without a lock: the caller already keeps two
+					 * renderings of one SoundFont apart. */
+					auto & synthesizer = playback.synthesizers[channel];
+					const auto & state = playback.states[channel];
 
-					tsf_channel_set_presetnumber(synthesizer, channel, state.program, channel == PercussionChannel ? 1 : 0);
-					tsf_channel_set_pan(synthesizer, channel, static_cast< float >(state.pan) / 127.0F);
-					tsf_channel_set_volume(synthesizer, channel, state.gain());
+					synthesizer.reset(tsf_copy(m_soundfont));
+
+					/* The voices grow with the notes (makeRoomForNote()). */
+					if ( synthesizer == nullptr || tsf_set_max_voices(synthesizer.get(), SoundfontVoiceStep) == 0 )
+					{
+						return false;
+					}
+
+					tsf_set_output(synthesizer.get(), TSF_STEREO_INTERLEAVED, static_cast< int >(m_frequency.hz()), 0.0F);
+					tsf_channel_set_presetnumber(synthesizer.get(), channel, state.program, channel == PercussionChannel ? 1 : 0);
+					tsf_channel_set_pan(synthesizer.get(), channel, static_cast< float >(state.pan) / 127.0F);
+					tsf_channel_set_volume(synthesizer.get(), channel, state.gain());
+				}
+
+				return true;
+			}
+
+			/**
+			 * @brief Mixes the next samples of a channel, and sends them to the effects.
+			 * @param playback The song.
+			 * @param channel The channel.
+			 * @param samples Where TinySoundFont writes them, stereo interleaved, MixBus::MaxFrames samples at most.
+			 * @param swing Where the vibrato is, in semitones.
+			 */
+			static
+			void
+			mixChannel (SoundfontPlayback & playback, uint8_t channel, std::span< float > samples, float swing) noexcept
+			{
+				auto * synthesizer = playback.synthesizers[channel].get();
+				const auto & state = playback.states[channel];
+
+				if ( tsf_active_voice_count(synthesizer) == 0 )
+				{
+					return;
+				}
+
+				const auto frames = samples.size() / 2;
+
+				if ( state.vibratoDepth() > 0.0F )
+				{
+					/* The tuning the song asks for: the vibrato swings around it. */
+					const float tuning = tsf_channel_get_tuning(synthesizer, channel);
+
+					tsf_channel_set_tuning(synthesizer, channel, tuning + (swing * state.vibratoDepth()));
+					tsf_render_float(synthesizer, samples.data(), static_cast< int >(frames), 0);
+					tsf_channel_set_tuning(synthesizer, channel, tuning);
+				}
+				else
+				{
+					tsf_render_float(synthesizer, samples.data(), static_cast< int >(frames), 0);
+				}
+
+				const float reverb = static_cast< float >(state.reverbSend) / 127.0F * 0.5F;
+				const float chorus = static_cast< float >(state.chorusSend) / 127.0F * 0.5F;
+
+				for ( size_t frame = 0; frame < frames; ++frame )
+				{
+					const float left = samples[frame * 2];
+					const float right = samples[(frame * 2) + 1];
+
+					playback.bus.add(frame, {.left = left, .right = right});
+					playback.bus.send(frame, {.reverb = (left + right) * reverb, .chorus = (left + right) * chorus});
 				}
 			}
 
 			/**
-			 * @brief Renders a stretch of the song with TinySoundFont, the vibrato of each channel applied to its tuning.
-			 * @param synthesizer The instance rendering.
-			 * @param states The state of each channel over the stretch.
+			 * @brief Renders a stretch of the song with TinySoundFont.
+			 * @param playback The song.
 			 * @param firstSample The position of the stretch in the song.
 			 * @param output The stretch, stereo interleaved.
 			 * @return bool False when a stop was requested.
 			 */
 			[[nodiscard]]
 			bool
-			renderStretch (tsf * synthesizer, const PerChannel< ChannelState > & states, uint32_t firstSample, std::span< float > output) const noexcept
+			renderStretch (SoundfontPlayback & playback, uint32_t firstSample, std::span< float > output) const noexcept
 			{
 				constexpr double VibratoRate = 5.5; /* Hz - typical vibrato speed. */
 				constexpr float VibratoRange = 0.5F; /* 50 cents each way, the default of a SoundFont. */
 				constexpr size_t VibratoChunkSize = 64;
-				constexpr size_t NormalChunkSize = 4096; /* Larger chunks when no vibrato. */
 
+				std::array< float, MixBus::MaxFrames * 2 > buffer{};
 				bool hasVibrato = false;
 
-				/* The tuning the song asks for: the vibrato swings around it. */
-				PerChannel< float > tunings;
-
-				for ( uint8_t channel = 0; channel < PerChannel< float >::Count; ++channel )
+				for ( uint8_t channel = 0; channel < PerChannel< ChannelState >::Count; ++channel )
 				{
-					hasVibrato = hasVibrato || states[channel].vibratoDepth() > 0.0F;
-					tunings[channel] = tsf_channel_get_tuning(synthesizer, channel);
+					hasVibrato = hasVibrato || playback.states[channel].vibratoDepth() > 0.0F;
 				}
 
-				const size_t maxChunk = hasVibrato ? VibratoChunkSize : NormalChunkSize;
+				const size_t maxChunk = hasVibrato ? VibratoChunkSize : MixBus::MaxFrames;
 				const size_t sampleCount = output.size() / 2;
 
 				for ( size_t offset = 0; offset < sampleCount; offset += maxChunk )
@@ -1459,28 +1645,16 @@ namespace EmEn::Base::WaveFactory
 						return false;
 					}
 
-					if ( hasVibrato )
-					{
-						const double time = static_cast< double >(firstSample + offset) / static_cast< double >(m_frequency.hz());
-						const auto swing = static_cast< float >(Math::sine(time * VibratoRate * 2.0 * std::numbers::pi)) * VibratoRange;
+					const double time = static_cast< double >(firstSample + offset) / static_cast< double >(m_frequency.hz());
+					const float swing = hasVibrato ? static_cast< float >(Math::sine(time * VibratoRate * 2.0 * std::numbers::pi)) * VibratoRange : 0.0F;
+					const auto frames = std::min(maxChunk, sampleCount - offset);
 
-						for ( uint8_t channel = 0; channel < PerChannel< float >::Count; ++channel )
-						{
-							tsf_channel_set_tuning(synthesizer, channel, tunings[channel] + (swing * states[channel].vibratoDepth()));
-						}
+					for ( uint8_t channel = 0; channel < PerChannel< ChannelState >::Count; ++channel )
+					{
+						mixChannel(playback, channel, std::span{buffer}.first(frames * 2), swing);
 					}
 
-					const auto chunkSize = std::min(maxChunk, sampleCount - offset);
-
-					tsf_render_float(synthesizer, output.subspan(offset * 2, chunkSize * 2).data(), static_cast< int >(chunkSize), 0);
-				}
-
-				if ( hasVibrato )
-				{
-					for ( uint8_t channel = 0; channel < PerChannel< float >::Count; ++channel )
-					{
-						tsf_channel_set_tuning(synthesizer, channel, tunings[channel]);
-					}
+					playback.bus.finish(output.subspan(offset * 2, frames * 2));
 				}
 
 				return true;
@@ -1546,15 +1720,14 @@ namespace EmEn::Base::WaveFactory
 
 			/**
 			 * @brief Renders a song from the end of what is rendered to a later position.
-			 * @param synthesizer The instance rendering.
-			 * @param states The state of each channel over the stretch.
+			 * @param playback The song.
 			 * @param endSample The position to reach. Nothing is rendered when it is already behind.
 			 * @param rendered What is rendered, stereo interleaved: it grows.
 			 * @return bool False when a stop was requested.
 			 */
 			[[nodiscard]]
 			bool
-			renderUntil (tsf * synthesizer, const PerChannel< ChannelState > & states, uint32_t endSample, std::vector< float > & rendered) const noexcept
+			renderUntil (SoundfontPlayback & playback, uint32_t endSample, std::vector< float > & rendered) const noexcept
 			{
 				const auto firstValue = rendered.size();
 				const auto endValue = static_cast< size_t >(endSample) * 2;
@@ -1566,7 +1739,7 @@ namespace EmEn::Base::WaveFactory
 
 				rendered.resize(endValue, 0.0F);
 
-				if ( !this->renderStretch(synthesizer, states, static_cast< uint32_t >(firstValue / 2), std::span{rendered}.subspan(firstValue)) )
+				if ( !this->renderStretch(playback, static_cast< uint32_t >(firstValue / 2), std::span{rendered}.subspan(firstValue)) )
 				{
 					Logging::info("WaveFactory::FileFormatMIDI", "renderUntil(), stopped.");
 
@@ -1577,34 +1750,67 @@ namespace EmEn::Base::WaveFactory
 			}
 
 			/**
+			 * @brief Gives a channel the voices of its next note, as long as the song sounds fewer than MaxSoundfontVoices.
+			 * @note Beyond, the note takes a voice of its channel that is dying away, as TinySoundFont does. An instance goes
+			 * through all its voices at each stretch, the silent ones too: with 256 voices for each of the 16 channels, a song
+			 * took twice the time to render (2026-12-31).
+			 * @param playback The song.
+			 * @param channel The channel.
+			 */
+			static
+			void
+			makeRoomForNote (SoundfontPlayback & playback, uint8_t channel) noexcept
+			{
+				int sounding = 0;
+
+				for ( uint8_t other = 0; other < PerChannel< ChannelState >::Count; ++other )
+				{
+					sounding += tsf_active_voice_count(playback.synthesizers[other].get());
+				}
+
+				if ( sounding >= MaxSoundfontVoices )
+				{
+					return;
+				}
+
+				auto * synthesizer = playback.synthesizers[channel].get();
+
+				/* NOTE: It never takes voices away. Refused, the instance keeps the ones it has. */
+				if ( tsf_set_max_voices(synthesizer, tsf_active_voice_count(synthesizer) + SoundfontVoiceStep) == 0 )
+				{
+					Logging::warning("WaveFactory::FileFormatMIDI", "makeRoomForNote(), no memory for more voices.");
+				}
+			}
+
+			/**
 			 * @brief Plays an event of a song on TinySoundFont.
-			 * @param synthesizer The instance rendering.
-			 * @param states The state of each channel, the event applied to it.
+			 * @param playback Where. The event is applied to the state of its channel.
 			 * @param song The song.
 			 * @param event The event.
 			 */
 			static
 			void
-			playEvent (tsf * synthesizer, PerChannel< ChannelState > & states, const Song & song, const TimelineEvent & event) noexcept
+			playEvent (SoundfontPlayback & playback, const Song & song, const TimelineEvent & event) noexcept
 			{
 				switch ( event.type )
 				{
 					case TimelineEvent::Type::Control :
 					{
 						const auto & control = song.controlEvents[event.index];
-						auto & state = states[control.channel];
+						auto & state = playback.states[control.channel];
 
 						state.apply(control);
-						sendToSoundfont(synthesizer, control, state);
+						sendToSoundfont(playback.synthesizers[control.channel].get(), control, state);
 					}
 						break;
 
 					case TimelineEvent::Type::NoteOff :
-						tsf_channel_note_off(synthesizer, event.channel, event.noteNumber);
+						tsf_channel_note_off(playback.synthesizers[event.channel].get(), event.channel, event.noteNumber);
 						break;
 
 					case TimelineEvent::Type::NoteOn :
-						tsf_channel_note_on(synthesizer, event.channel, event.noteNumber, static_cast< float >(song.notes[event.index].velocity) / 127.0F);
+						makeRoomForNote(playback, event.channel);
+						tsf_channel_note_on(playback.synthesizers[event.channel].get(), event.channel, event.noteNumber, static_cast< float >(song.notes[event.index].velocity) / 127.0F);
 						break;
 				}
 			}
@@ -1634,8 +1840,7 @@ namespace EmEn::Base::WaveFactory
 			 * @note The controls written after the last note are played at their time (the pedal going up). After the last
 			 * one, a pedal still down goes up: nothing would release an organ held by it. NOTE: The rendering stopped a
 			 * quarter note after the last note until 2026-12-30, and cut the long releases.
-			 * @param synthesizer The instance rendering.
-			 * @param states The state of each channel.
+			 * @param playback The song being played.
 			 * @param song The song.
 			 * @param remaining The events of the song not played yet, all of them after its last note.
 			 * @param tempoMap The time of every tick.
@@ -1644,7 +1849,7 @@ namespace EmEn::Base::WaveFactory
 			 */
 			[[nodiscard]]
 			bool
-			renderRingOut (tsf * synthesizer, PerChannel< ChannelState > & states, const Song & song, std::span< const TimelineEvent > remaining, const TempoMap & tempoMap, std::vector< float > & rendered) const noexcept
+			renderRingOut (SoundfontPlayback & playback, const Song & song, std::span< const TimelineEvent > remaining, const TempoMap & tempoMap, std::vector< float > & rendered) const noexcept
 			{
 				const auto sampleRate = m_frequency.hz();
 				const auto songSamples = static_cast< uint32_t >(rendered.size() / 2);
@@ -1658,7 +1863,7 @@ namespace EmEn::Base::WaveFactory
 					{
 						for ( uint8_t channel = 0; channel < PerChannel< ChannelState >::Count; ++channel )
 						{
-							tsf_channel_set_sustain(synthesizer, channel, 0);
+							tsf_channel_set_sustain(playback.synthesizers[channel].get(), channel, 0);
 						}
 					}
 
@@ -1668,20 +1873,20 @@ namespace EmEn::Base::WaveFactory
 
 					for ( ; !remaining.empty() && tempoMap.samplesAt(remaining.front().tick, sampleRate) < position; remaining = remaining.subspan(1) )
 					{
-						if ( !this->renderUntil(synthesizer, states, tempoMap.samplesAt(remaining.front().tick, sampleRate), rendered) )
+						if ( !this->renderUntil(playback, tempoMap.samplesAt(remaining.front().tick, sampleRate), rendered) )
 						{
 							return false;
 						}
 
-						playEvent(synthesizer, states, song, remaining.front());
+						playEvent(playback, song, remaining.front());
 					}
 
-					if ( !this->renderUntil(synthesizer, states, position, rendered) )
+					if ( !this->renderUntil(playback, position, rendered) )
 					{
 						return false;
 					}
 
-					if ( tsf_active_voice_count(synthesizer) == 0 || peakOf(std::span{rendered}.subspan(static_cast< size_t >(blockStart) * 2)) <= floor )
+					if ( peakOf(std::span{rendered}.subspan(static_cast< size_t >(blockStart) * 2)) <= floor )
 					{
 						return true;
 					}
@@ -1712,27 +1917,15 @@ namespace EmEn::Base::WaveFactory
 			{
 				const auto sampleRate = m_frequency.hz();
 
-				/* An instance of its own, the samples shared with the SoundFont given. NOTE: The SoundFont itself used to
-				 * render: tsf_reset() only fades its voices, so the end of a song sounded at the start of the next one
-				 * (2026-12-30). tsf_copy() and tsf_close() count the owners without a lock: the caller already keeps two
-				 * renderings of one SoundFont apart. */
-				const std::unique_ptr< tsf, decltype(&tsf_close) > synthesizer{tsf_copy(m_soundfont), &tsf_close};
+				SoundfontPlayback playback{.synthesizers = {}, .states = {}, .bus = MixBus{sampleRate}};
 
-				/* 256 voices should be enough for most complex MIDI files, allocated once. */
-				if ( synthesizer == nullptr || tsf_set_max_voices(synthesizer.get(), 256) == 0 )
+				/* The song changes the state of the channels when it says so. */
+				if ( !this->createSynthesizers(playback) )
 				{
 					Logging::error("WaveFactory::FileFormatMIDI", "renderWithSoundfont(), failed to create the synthesizer !");
 
 					return false;
 				}
-
-				/* Configure TSF for stereo interleaved output. */
-				tsf_set_output(synthesizer.get(), TSF_STEREO_INTERLEAVED, static_cast< int >(sampleRate), 0.0F);
-
-				/* The channels at the General MIDI power-on values: the song changes them when it says so. */
-				PerChannel< ChannelState > states{};
-
-				initializeSoundfont(synthesizer.get(), states);
 
 				/* The song, a quarter note after its last note: then what still rings. */
 				const uint32_t songSamples = renderedSampleCount(lastEndTick(song.notes), division, tempoMap, sampleRate);
@@ -1747,24 +1940,37 @@ namespace EmEn::Base::WaveFactory
 
 				for ( ; played < timeline.size() && tempoMap.samplesAt(timeline[played].tick, sampleRate) <= songSamples; ++played )
 				{
-					if ( !this->renderUntil(synthesizer.get(), states, tempoMap.samplesAt(timeline[played].tick, sampleRate), floatAccumulator) )
+					if ( !this->renderUntil(playback, tempoMap.samplesAt(timeline[played].tick, sampleRate), floatAccumulator) )
 					{
 						return false;
 					}
 
-					playEvent(synthesizer.get(), states, song, timeline[played]);
+					playEvent(playback, song, timeline[played]);
 				}
 
 				/* Render any remaining samples after all events, then the ring-out. */
-				if ( !this->renderUntil(synthesizer.get(), states, songSamples, floatAccumulator) || !this->renderRingOut(synthesizer.get(), states, song, std::span{timeline}.subspan(played), tempoMap, floatAccumulator) )
+				if ( !this->renderUntil(playback, songSamples, floatAccumulator) || !this->renderRingOut(playback, song, std::span{timeline}.subspan(played), tempoMap, floatAccumulator) )
 				{
 					return false;
 				}
 
+				return this->writeNormalized(wave, floatAccumulator);
+			}
+
+			/**
+			 * @brief Writes a rendered song to a wave, its peak brought to 95 %.
+			 * @param wave The destination wave (will be stereo).
+			 * @param floatAccumulator The song, stereo interleaved.
+			 * @return bool
+			 */
+			[[nodiscard]]
+			bool
+			writeNormalized (Wave< precision_t > & wave, const std::vector< float > & floatAccumulator) const noexcept
+			{
 				/* Initialize the wave as stereo. */
 				if ( !wave.initialize(floatAccumulator.size() / 2, Channels::Stereo, m_frequency) )
 				{
-					Logging::error("WaveFactory::FileFormatMIDI", "renderWithSoundfont(), failed to initialize wave !");
+					Logging::error("WaveFactory::FileFormatMIDI", "writeNormalized(), failed to initialize wave !");
 
 					return false;
 				}
@@ -1897,8 +2103,13 @@ namespace EmEn::Base::WaveFactory
 				{
 					const float panAngle = static_cast< float >(state.pan) / 127.0F * 1.5707963F;
 
+					/* NOTE: The effects get the sound before its pan, as loud as in the middle. */
+					const float sendGain = state.gain() * std::numbers::sqrt2_v< float > * 0.5F / 127.0F;
+
 					leftGain = state.gain() * Math::cosine(panAngle);
 					rightGain = state.gain() * Math::sine(panAngle);
+					reverbGain = sendGain * static_cast< float >(state.reverbSend);
+					chorusGain = sendGain * static_cast< float >(state.chorusSend);
 				}
 
 				float bendMultiplier;
@@ -1908,6 +2119,8 @@ namespace EmEn::Base::WaveFactory
 				float filterResonance;
 				float leftGain{0.0F};  /* The pan, the volume and the expression. */
 				float rightGain{0.0F};
+				float reverbGain{0.0F}; /* The volume, the expression and the sends. */
+				float chorusGain{0.0F};
 			};
 
 			/** @brief A control event and the sample it applies at. */
@@ -1925,8 +2138,7 @@ namespace EmEn::Base::WaveFactory
 				uint32_t endSample{0};		   /* The time it takes to die away included. */
 				uint32_t portamentoSamples{0}; /* The length of the glide, 0 without one. */
 				float previousFrequency{0.0F}; /* Where the glide starts. */
-				ChannelState state{};		   /* The state of its channel when it starts. */
-				std::span< const TimedControl > controls; /* The control events of its channel after that. */
+				uint8_t channel{0};
 
 				/**
 				 * @brief Returns the frequency of the note at a sample, the glide from the previous note included.
@@ -1949,74 +2161,22 @@ namespace EmEn::Base::WaveFactory
 				}
 			};
 
-			/** @brief The control events of each channel, by time, with the sample each one applies at. */
-			using ChannelControls = PerChannel< std::vector< TimedControl > >;
-
-			/** @brief The channels as the notes of a song find them: the notes come by start, the channels only move forward. */
-			class ChannelWalk final
-			{
-				public:
-
-					/** @param channelControls The control events, which outlive the walk. */
-					explicit
-					ChannelWalk (const ChannelControls & channelControls) noexcept
-						: m_channelControls{&channelControls}
-					{
-
-					}
-
-					/**
-					 * @brief Moves the channel of a note to the start of it. A control on the tick of the note comes first.
-					 * @param note The note, at or after the previous one.
-					 * @return const ChannelState & Until the next call.
-					 */
-					const ChannelState &
-					advanceTo (const MIDINote & note) noexcept
-					{
-						const auto & controls = (*m_channelControls)[note.channel];
-						auto & state = m_states[note.channel];
-						auto & next = m_nextControls[note.channel];
-
-						while ( next < controls.size() && controls[next].event->tick <= note.startTick )
-						{
-							state.apply(*controls[next].event);
-							++next;
-						}
-
-						return state;
-					}
-
-					/** @brief Returns the control events of a channel the walk has not reached. */
-					[[nodiscard]]
-					std::span< const TimedControl >
-					remaining (uint8_t channel) const noexcept
-					{
-						return std::span{(*m_channelControls)[channel]}.subspan(m_nextControls[channel]);
-					}
-
-				private:
-
-					const ChannelControls * m_channelControls;
-					PerChannel< ChannelState > m_states{};
-					PerChannel< size_t > m_nextControls{};
-			};
-
 			/**
 			 * @brief Prepares the notes of a song, the percussion channel left out: their instrument, their pitch, their
 			 * glide, and the time they take to die away.
 			 * @param song The song, sorted by time.
 			 * @param tempoMap The time of every tick.
-			 * @param channelControls The control events of the song. The voices point to them.
 			 * @return std::vector< AdditiveVoice > Sorted by start.
 			 */
 			[[nodiscard]]
 			std::vector< AdditiveVoice >
-			prepareVoices (const Song & song, const TempoMap & tempoMap, const ChannelControls & channelControls) const noexcept
+			prepareVoices (const Song & song, const TempoMap & tempoMap) const noexcept
 			{
 				const auto sampleRate = m_frequency.hz();
 				const auto lastSample = maxSampleCount(sampleRate);
 				std::vector< AdditiveVoice > voices;
-				ChannelWalk channels{channelControls};
+				std::span< const ControlEvent > controls{song.controlEvents};
+				PerChannel< ChannelState > states{};
 
 				/* The frequency of the last note of each channel, for the portamento. */
 				PerChannel< float > lastFrequencies;
@@ -2025,6 +2185,12 @@ namespace EmEn::Base::WaveFactory
 
 				for ( const auto & note : song.notes )
 				{
+					/* A control on the tick of the note comes first. */
+					for ( ; !controls.empty() && controls.front().tick <= note.startTick; controls = controls.subspan(1) )
+					{
+						states[controls.front().channel].apply(controls.front());
+					}
+
 					if ( note.channel == PercussionChannel )
 					{
 						continue;
@@ -2039,13 +2205,14 @@ namespace EmEn::Base::WaveFactory
 					}
 
 					AdditiveVoice voice;
-					voice.state = channels.advanceTo(note);
-					voice.controls = channels.remaining(note.channel);
+					const auto & state = states[note.channel];
+
+					voice.channel = note.channel;
 					voice.startSample = startSample;
 
 					/* NOTE: A program change does not touch a note already sounding. */
 					voice.note = {
-						.program = voice.state.program,
+						.program = state.program,
 						.frequency = Synth::noteToFrequency(note.noteNumber),
 						.velocity = static_cast< float >(note.velocity) / 127.0F,
 						.heldSamples = endSample - startSample,
@@ -2056,10 +2223,10 @@ namespace EmEn::Base::WaveFactory
 					/* Portamento glides from the previous note's frequency to this note's frequency. */
 					auto & lastFrequency = lastFrequencies[note.channel];
 
-					if ( lastFrequency > 0.0F && voice.state.portamentoOn && voice.state.portamentoTime > 0 )
+					if ( lastFrequency > 0.0F && state.portamentoOn && state.portamentoTime > 0 )
 					{
 						voice.previousFrequency = lastFrequency;
-						voice.portamentoSamples = static_cast< uint32_t >(Synth::portamentoTimeToSeconds(voice.state.portamentoTime) * static_cast< float >(sampleRate));
+						voice.portamentoSamples = static_cast< uint32_t >(Synth::portamentoTimeToSeconds(state.portamentoTime) * static_cast< float >(sampleRate));
 					}
 
 					lastFrequency = voice.note.frequency;
@@ -2070,84 +2237,79 @@ namespace EmEn::Base::WaveFactory
 				return voices;
 			}
 
-			/**
-			 * @brief Renders a note with the instrument synthesizer, and its channel as it changes meanwhile.
-			 * @param voice The note.
-			 * @param output The song, stereo interleaved: the note is added to it.
-			 * @return bool False when a stop was requested.
-			 */
-			[[nodiscard]]
-			bool
-			renderVoice (const AdditiveVoice & voice, std::span< precision_t > output) const noexcept
+			/** @brief A note of the additive renderer while it sounds. */
+			struct SoundingVoice
 			{
-				/* Control update interval in samples (update controls every ~5ms). */
-				constexpr uint32_t ControlUpdateInterval = 256;
+				AdditiveVoice voice{};
+				InstrumentSynthesizer instrument;
+				FilterState filterState{};
+			};
+
+			/**
+			 * @brief Mixes the part of a note that falls in a stretch of the song.
+			 * @param sounding The note.
+			 * @param controls The state of its channel over the stretch.
+			 * @param firstSample The position of the stretch in the song.
+			 * @param frames The length of the stretch.
+			 * @param bus The stretch.
+			 */
+			void
+			mixVoice (SoundingVoice & sounding, const AdditiveControls & controls, uint32_t firstSample, uint32_t frames, MixBus & bus) const noexcept
+			{
 				constexpr float VibratoRate = 5.5F; /* Hz - typical vibrato speed. */
 				constexpr float MaxVibratoDepth = 0.02F;
 				constexpr float TremoloRate = 5.0F; /* Hz - a tremolo is typically 4-7 Hz. */
 
-				static_assert(ControlUpdateInterval % InstrumentSynthesizer::BlockSize == 0);
-
+				const auto & voice = sounding.voice;
 				const auto sampleRate = static_cast< float >(m_frequency.hz());
 				const float fadeSize = sampleRate * 0.003F; /* 3 ms. */
 				const float baseAmplitude = voice.note.velocity * VoiceGain;
-				const auto totalSamples = static_cast< uint32_t >(output.size() / 2);
-				const uint32_t endSample = std::min(voice.endSample, totalSamples);
-
-				ChannelState state = voice.state;
-				std::span< const TimedControl > controls = voice.controls;
-				AdditiveControls current{state, sampleRate};
-				FilterState filterState{};
-				InstrumentSynthesizer instrument{voice.note};
+				const uint32_t endSample = std::min(voice.endSample, firstSample + frames);
 				std::array< float, InstrumentSynthesizer::BlockSize > samples{};
 
-				for ( uint32_t blockStart = voice.startSample; blockStart < endSample; blockStart += InstrumentSynthesizer::BlockSize )
+				for ( uint32_t blockStart = std::max(voice.startSample, firstSample); blockStart < endSample; )
 				{
 					const uint32_t localSample = blockStart - voice.startSample;
-
-					/* Update control values periodically (not every block); the stop is checked at the same pace. */
-					if ( localSample % ControlUpdateInterval == 0 )
-					{
-						if ( m_stopToken.stop_requested() )
-						{
-							return false;
-						}
-
-						if ( applyControlsUntil(blockStart, controls, state) )
-						{
-							current = AdditiveControls{state, sampleRate};
-						}
-					}
-
 					const auto block = std::span{samples}.first(std::min< size_t >(samples.size(), endSample - blockStart));
 					const float time = static_cast< float >(localSample) / sampleRate;
 
 					/* Tremolo (amplitude modulation) from CC#92: between (1.0 - depth) and 1.0. */
-					const float tremoloMultiplier = 1.0F - (current.tremoloDepth * 0.5F * (1.0F - Math::sine(2.0F * std::numbers::pi_v< float > * TremoloRate * time)));
+					const float tremoloMultiplier = 1.0F - (controls.tremoloDepth * 0.5F * (1.0F - Math::sine(2.0F * std::numbers::pi_v< float > * TremoloRate * time)));
 
 					/* The frequency: the glide, the bend and the vibrato (CC#1, channel pressure). */
-					const float vibratoMultiplier = 1.0F + (MaxVibratoDepth * current.vibratoDepth * Math::sine(2.0F * std::numbers::pi_v< float > * VibratoRate * time));
+					const float vibratoMultiplier = 1.0F + (MaxVibratoDepth * controls.vibratoDepth * Math::sine(2.0F * std::numbers::pi_v< float > * VibratoRate * time));
 
-					instrument.render(voice.frequencyAt(localSample) * current.bendMultiplier * vibratoMultiplier, block);
+					sounding.instrument.render(voice.frequencyAt(localSample) * controls.bendMultiplier * vibratoMultiplier, block);
 
-					/* Mix into stereo output. A non-finite sample is dropped, a contribution clipped BEFORE its conversion to
-					 * an integer (out of range, the conversion is undefined behaviour). */
 					for ( size_t index = 0; index < block.size(); ++index )
 					{
 						const float left = static_cast< float >(voice.endSample - blockStart) - static_cast< float >(index);
 						const float fade = std::min(left / fadeSize, 1.0F);
-						const float sample = Synth::applyResonantFilterSample(block[index] * baseAmplitude * tremoloMultiplier * fade, current.filterCutoff, current.filterResonance, filterState);
-						const size_t stereoIndex = (blockStart + index) * 2;
+						const float sample = Synth::applyResonantFilterSample(block[index] * baseAmplitude * tremoloMultiplier * fade, controls.filterCutoff, controls.filterResonance, sounding.filterState);
 
-						if ( std::isfinite(sample) ) [[likely]]
-						{
-							mixSample(output[stereoIndex], sample * current.leftGain);
-							mixSample(output[stereoIndex + 1], sample * current.rightGain);
-						}
+						mixSample(bus, (blockStart - firstSample) + index, sample, controls);
 					}
-				}
 
-				return true;
+					blockStart += static_cast< uint32_t >(block.size());
+				}
+			}
+
+			/**
+			 * @brief Mixes a sample of a channel, and sends it to the effects.
+			 * @param bus The stretch.
+			 * @param frame The position of the sample in it.
+			 * @param sample The sample, dropped when it is not finite.
+			 * @param controls The state of the channel.
+			 */
+			static
+			void
+			mixSample (MixBus & bus, size_t frame, float sample, const AdditiveControls & controls) noexcept
+			{
+				if ( std::isfinite(sample) ) [[likely]]
+				{
+					bus.add(frame, {.left = sample * controls.leftGain, .right = sample * controls.rightGain});
+					bus.send(frame, {.reverb = sample * controls.reverbGain, .chorus = sample * controls.chorusGain});
+				}
 			}
 
 			/** @brief A hit of the percussion channel. */
@@ -2202,13 +2364,13 @@ namespace EmEn::Base::WaveFactory
 			 * @param song The song, sorted by time.
 			 * @param tempoMap The time of every tick.
 			 * @param kit The drums of the song. The hits point to them.
-			 * @return std::vector< DrumHit > One per note of the song, silent for a note of another channel.
+			 * @return std::vector< DrumHit > Sorted by start.
 			 */
 			[[nodiscard]]
 			std::vector< DrumHit >
 			placeDrumHits (const Song & song, const TempoMap & tempoMap, const DrumKit & kit) const noexcept
 			{
-				std::vector< DrumHit > hits(song.notes.size());
+				std::vector< DrumHit > hits;
 				std::vector< uint32_t > nextStarts(NoteCount, std::numeric_limits< uint32_t >::max());
 
 				for ( size_t index = song.notes.size(); index-- > 0; )
@@ -2221,93 +2383,202 @@ namespace EmEn::Base::WaveFactory
 					}
 
 					const std::span< const float > sound{kit[note.noteNumber & 0x7FU]};
-					auto & hit = hits[index];
 					auto & nextStart = nextStarts[DrumSynthesizer::voiceOf(note.noteNumber & 0x7FU)];
+					const auto startSample = tempoMap.samplesAt(note.startTick, m_frequency.hz());
+					const auto isCut = nextStart - startSample < sound.size();
 
-					hit.startSample = tempoMap.samplesAt(note.startTick, m_frequency.hz());
-					hit.isCut = nextStart - hit.startSample < sound.size();
-					hit.sound = sound.first(std::min< size_t >(sound.size(), nextStart - hit.startSample));
-					hit.amplitude = static_cast< float >(note.velocity) / 127.0F * DrumGain;
-					nextStart = hit.startSample;
+					hits.push_back({
+						.sound = sound.first(std::min< size_t >(sound.size(), nextStart - startSample)),
+						.startSample = startSample,
+						.amplitude = static_cast< float >(note.velocity) / 127.0F * DrumGain,
+						.isCut = isCut
+					});
+					nextStart = startSample;
 				}
+
+				std::ranges::reverse(hits);
 
 				return hits;
 			}
 
 			/**
-			 * @brief Renders a hit of the percussion channel: its volume, its expression and its pan as they change meanwhile.
+			 * @brief Mixes the part of a hit of the percussion channel that falls in a stretch of the song.
 			 * @param hit The hit.
-			 * @param state The state of the channel when it starts.
-			 * @param controls The control events of the channel after that.
-			 * @param output The song, stereo interleaved: the hit is added to it.
+			 * @param controls The state of the channel over the stretch.
+			 * @param firstSample The position of the stretch in the song.
+			 * @param frames The length of the stretch.
+			 * @param bus The stretch.
+			 */
+			void
+			mixDrumHit (const DrumHit & hit, const AdditiveControls & controls, uint32_t firstSample, uint32_t frames, MixBus & bus) const noexcept
+			{
+				/* The fade of a hit cut by the next one: 3 ms. */
+				const size_t fadeSize = hit.isCut ? std::min< size_t >(hit.sound.size(), (m_frequency.hz() * 3U) / 1000U) : 0;
+				const uint32_t start = std::max(hit.startSample, firstSample);
+				const size_t end = std::min< size_t >(static_cast< size_t >(hit.startSample) + hit.sound.size(), static_cast< size_t >(firstSample) + frames);
+
+				for ( size_t position = start; position < end; ++position )
+				{
+					const size_t index = position - hit.startSample;
+					const size_t left = hit.sound.size() - index;
+					const float fade = left < fadeSize ? static_cast< float >(left) / static_cast< float >(fadeSize) : 1.0F;
+
+					mixSample(bus, position - firstSample, hit.sound[index] * hit.amplitude * fade, controls);
+				}
+			}
+
+			/** @brief A song being played by the additive renderer, stretch after stretch. */
+			struct AdditivePlayback
+			{
+				std::span< const AdditiveVoice > voices; /* The ones to come, sorted by start. */
+				std::span< const DrumHit > hits;		 /* The same. */
+				std::span< const TimedControl > controls; /* The same, of every channel. */
+				std::vector< SoundingVoice > soundingVoices;
+				std::vector< DrumHit > soundingHits;
+				PerChannel< ChannelState > states;
+				std::vector< AdditiveControls > current; /* One per channel. */
+				MixBus bus;
+			};
+
+			/**
+			 * @brief Applies the control events of a song up to a sample.
+			 * @param sample The sample, excluded.
+			 * @param playback The song. The events applied leave it.
+			 */
+			void
+			applyControlsBefore (uint32_t sample, AdditivePlayback & playback) const noexcept
+			{
+				for ( ; !playback.controls.empty() && playback.controls.front().sample < sample; playback.controls = playback.controls.subspan(1) )
+				{
+					const auto & event = *playback.controls.front().event;
+					auto & state = playback.states[event.channel];
+
+					state.apply(event);
+					playback.current[event.channel & 0x0FU] = AdditiveControls{state, static_cast< float >(m_frequency.hz())};
+				}
+			}
+
+			/**
+			 * @brief Returns the length of the next stretch: it ends where a control event comes.
+			 * @note On a grid of 16 samples (a third of a millisecond): an event may be early by that much, and a song full of
+			 * events does not cut the notes to single samples.
+			 * @param position The start of the stretch, on the grid.
+			 * @param playback The song.
+			 * @return uint32_t In samples, MixBus::MaxFrames at most.
+			 */
+			[[nodiscard]]
+			static
+			uint32_t
+			nextStretch (uint32_t position, const AdditivePlayback & playback) noexcept
+			{
+				constexpr auto Grid = static_cast< uint32_t >(InstrumentSynthesizer::BlockSize);
+				constexpr auto Longest = static_cast< uint32_t >(MixBus::MaxFrames);
+
+				static_assert(Longest % Grid == 0);
+
+				if ( playback.controls.empty() )
+				{
+					return Longest;
+				}
+
+				/* NOTE: The events before the next point of the grid are applied: this one is at it, or after. */
+				return std::clamp((playback.controls.front().sample - position) / Grid * Grid, Grid, Longest);
+			}
+
+			/**
+			 * @brief Mixes a stretch of a song: the notes and the drums sounding.
+			 * @param position The start of the stretch.
+			 * @param frames Its length.
+			 * @param playback The song.
+			 */
+			void
+			mixStretch (uint32_t position, uint32_t frames, AdditivePlayback & playback) const noexcept
+			{
+				const uint32_t end = position + frames;
+
+				for ( ; !playback.voices.empty() && playback.voices.front().startSample < end; playback.voices = playback.voices.subspan(1) )
+				{
+					const auto & voice = playback.voices.front();
+
+					playback.soundingVoices.push_back({.voice = voice, .instrument = InstrumentSynthesizer{voice.note}});
+				}
+
+				for ( ; !playback.hits.empty() && playback.hits.front().startSample < end; playback.hits = playback.hits.subspan(1) )
+				{
+					playback.soundingHits.push_back(playback.hits.front());
+				}
+
+				for ( auto & sounding : playback.soundingVoices )
+				{
+					this->mixVoice(sounding, playback.current[sounding.voice.channel & 0x0FU], position, frames, playback.bus);
+				}
+
+				for ( const auto & hit : playback.soundingHits )
+				{
+					this->mixDrumHit(hit, playback.current[PercussionChannel], position, frames, playback.bus);
+				}
+
+				std::erase_if(playback.soundingVoices, [end] (const SoundingVoice & sounding) {
+					return sounding.voice.endSample <= end;
+				});
+				std::erase_if(playback.soundingHits, [end] (const DrumHit & hit) {
+					return static_cast< size_t >(hit.startSample) + hit.sound.size() <= end;
+				});
+			}
+
+			/**
+			 * @brief Renders a song with the additive synthesizer, until its last note and its reverb are inaudible.
+			 * @param playback The song.
+			 * @param songSamples The length of the song, its last note and its last drum included.
+			 * @param rendered What is rendered, stereo interleaved.
 			 * @return bool False when a stop was requested.
 			 */
 			[[nodiscard]]
 			bool
-			renderDrumHit (const DrumHit & hit, ChannelState state, std::span< const TimedControl > controls, std::span< precision_t > output) const noexcept
+			renderAdditive (AdditivePlayback & playback, uint32_t songSamples, std::vector< float > & rendered) const noexcept
 			{
-				constexpr size_t ControlUpdateInterval = 256;
+				const auto sampleRate = m_frequency.hz();
+				const auto longest = static_cast< uint32_t >(std::min< uint64_t >(static_cast< uint64_t >(songSamples) + (static_cast< uint64_t >(MaxRingOutSeconds) * sampleRate), std::max(songSamples, maxSampleCount(sampleRate))));
+				const auto quietEnough = std::max(sampleRate / 10U, 1U);
+				uint32_t lastHeard = 0;
+				float peak = 0.0F;
 
-				/* The fade of a hit cut by the next one: 3 ms. */
-				const size_t fadeSize = hit.isCut ? std::min< size_t >(hit.sound.size(), (m_frequency.hz() * 3U) / 1000U) : 0;
-				const auto sampleRate = static_cast< float >(m_frequency.hz());
-				AdditiveControls current{state, sampleRate};
+				rendered.reserve(static_cast< size_t >(songSamples) * 2);
 
-				for ( size_t index = 0; index < hit.sound.size(); ++index )
+				for ( uint32_t position = 0; position < longest; )
 				{
-					const size_t stereoIndex = (hit.startSample + index) * 2;
+					if ( m_stopToken.stop_requested() )
+					{
+						return false;
+					}
 
-					if ( stereoIndex + 1 >= output.size() )
+					this->applyControlsBefore(position + static_cast< uint32_t >(InstrumentSynthesizer::BlockSize), playback);
+
+					const auto frames = std::min(nextStretch(position, playback), longest - position);
+
+					this->mixStretch(position, frames, playback);
+
+					rendered.resize(rendered.size() + (static_cast< size_t >(frames) * 2));
+
+					const float stretchPeak = playback.bus.finish(std::span{rendered}.last(static_cast< size_t >(frames) * 2));
+
+					position += frames;
+					peak = std::max(peak, stretchPeak);
+
+					if ( stretchPeak > peak * RingOutFloor )
+					{
+						lastHeard = position;
+					}
+					else if ( position >= songSamples && position - lastHeard >= quietEnough )
 					{
 						break;
 					}
-
-					if ( index % ControlUpdateInterval == 0 )
-					{
-						if ( m_stopToken.stop_requested() )
-						{
-							return false;
-						}
-
-						if ( applyControlsUntil(static_cast< uint32_t >(hit.startSample + index), controls, state) )
-						{
-							current = AdditiveControls{state, sampleRate};
-						}
-					}
-
-					const size_t left = hit.sound.size() - index;
-					const float fade = left < fadeSize ? static_cast< float >(left) / static_cast< float >(fadeSize) : 1.0F;
-					const float sample = hit.sound[index] * hit.amplitude * fade;
-
-					mixSample(output[stereoIndex], sample * current.leftGain);
-					mixSample(output[stereoIndex + 1], sample * current.rightGain);
 				}
+
+				/* The song ends where nothing is heard any more, not at the end of a stretch. */
+				rendered.resize(std::min(rendered.size(), static_cast< size_t >(std::max(songSamples, lastHeard)) * 2));
 
 				return true;
-			}
-
-			/**
-			 * @brief Applies the control events up to a sample.
-			 * @param sample The sample, in the song.
-			 * @param controls The control events to come. The ones applied leave it.
-			 * @param state The state of the channel.
-			 * @return bool True when an event was applied.
-			 */
-			[[nodiscard]]
-			static
-			bool
-			applyControlsUntil (uint32_t sample, std::span< const TimedControl > & controls, ChannelState & state) noexcept
-			{
-				bool isChanged = false;
-
-				while ( !controls.empty() && controls.front().sample <= sample )
-				{
-					state.apply(*controls.front().event);
-					controls = controls.subspan(1);
-					isChanged = true;
-				}
-
-				return isChanged;
 			}
 
 			/**
@@ -2336,15 +2607,7 @@ namespace EmEn::Base::WaveFactory
 				const auto kit = this->buildDrumKit(song.notes);
 				const auto drumHits = this->placeDrumHits(song, tempoMap, kit);
 
-				/* The control events of each channel, with the sample each one applies at. */
-				ChannelControls channelControls;
-
-				for ( const auto & event : song.controlEvents )
-				{
-					channelControls[event.channel].push_back({.event = &event, .sample = tempoMap.samplesAt(event.tick, sampleRate)});
-				}
-
-				auto voices = this->prepareVoices(song, tempoMap, channelControls);
+				auto voices = this->prepareVoices(song, tempoMap);
 
 				/* The polyphony bound (owner decision 2026-10-27): the cost is MaxAdditiveVoices × the duration at most. */
 				if ( const auto stolen = stealOldestVoices(voices); stolen > 0 )
@@ -2367,102 +2630,35 @@ namespace EmEn::Base::WaveFactory
 					totalSamples = std::max(totalSamples, voice.endSample);
 				}
 
-				/* Initialize the wave as stereo. */
-				if ( !wave.initialize(totalSamples, Channels::Stereo, m_frequency) )
-				{
-					Logging::error("WaveFactory::FileFormatMIDI", "renderToWave(), failed to initialize wave !");
+				/* The control events, with the sample each one applies at. */
+				std::vector< TimedControl > controls;
+				controls.reserve(song.controlEvents.size());
 
-					return false;
+				for ( const auto & event : song.controlEvents )
+				{
+					controls.push_back({.event = &event, .sample = tempoMap.samplesAt(event.tick, sampleRate)});
 				}
 
-				/* Clear the wave data. */
-				std::fill(wave.data().begin(), wave.data().end(), precision_t{0});
+				AdditivePlayback playback{
+					.voices = voices,
+					.hits = drumHits,
+					.controls = controls,
+					.soundingVoices = {},
+					.soundingHits = {},
+					.states = {},
+					.current = std::vector< AdditiveControls >(PerChannel< ChannelState >::Count, AdditiveControls{ChannelState{}, static_cast< float >(sampleRate)}),
+					.bus = MixBus{sampleRate}
+				};
+				std::vector< float > rendered;
 
-				if ( !this->renderNotes(voices, wave.data()) || !this->renderDrums(song, channelControls, drumHits, wave.data()) )
+				if ( !this->renderAdditive(playback, totalSamples, rendered) )
 				{
 					Logging::info("WaveFactory::FileFormatMIDI", "renderToWave(), stopped.");
 
 					return false;
 				}
 
-				/* Normalize the stereo output. */
-				Processor processor{wave};
-				processor.normalize();
-				processor.toWave(wave);
-
-				return true;
-			}
-
-			/**
-			 * @brief Renders the notes of a song with the additive synthesizer, the percussion channel left out.
-			 * @param voices The notes.
-			 * @param output The song, stereo interleaved: the notes are added to it.
-			 * @return bool False when a stop was requested.
-			 */
-			[[nodiscard]]
-			bool
-			renderNotes (const std::vector< AdditiveVoice > & voices, std::span< precision_t > output) const noexcept
-			{
-				return std::ranges::all_of(voices, [this, output] (const AdditiveVoice & voice) {
-					return this->renderVoice(voice, output);
-				});
-			}
-
-			/**
-			 * @brief Renders the percussion channel of a song.
-			 * @param song The song, sorted by time.
-			 * @param channelControls The control events of each channel, by time.
-			 * @param drumHits The hit of each note of the song.
-			 * @param output The song, stereo interleaved: the hits are added to it.
-			 * @return bool False when a stop was requested.
-			 */
-			[[nodiscard]]
-			bool
-			renderDrums (const Song & song, const ChannelControls & channelControls, const std::vector< DrumHit > & drumHits, std::span< precision_t > output) const noexcept
-			{
-				ChannelWalk channels{channelControls};
-
-				for ( size_t index = 0; index < song.notes.size(); ++index )
-				{
-					const auto & note = song.notes[index];
-
-					if ( note.channel != PercussionChannel )
-					{
-						continue;
-					}
-
-					const auto & state = channels.advanceTo(note);
-
-					if ( !this->renderDrumHit(drumHits[index], state, channels.remaining(note.channel), output) )
-					{
-						return false;
-					}
-				}
-
-				return true;
-			}
-
-			/**
-			 * @brief Adds a contribution to a sample of the output, saturated for an integer format.
-			 * @param destination The sample of the output.
-			 * @param contribution The contribution, finite.
-			 */
-			static
-			void
-			mixSample (precision_t & destination, float contribution) noexcept
-			{
-				if constexpr ( std::is_floating_point_v< precision_t > )
-				{
-					destination += static_cast< precision_t >(contribution);
-				}
-				else
-				{
-					constexpr auto Lowest = static_cast< int32_t >(std::numeric_limits< precision_t >::lowest());
-					constexpr auto Highest = static_cast< int32_t >(std::numeric_limits< precision_t >::max());
-					const auto added = static_cast< int32_t >(std::clamp(contribution, -1.0F, 1.0F) * static_cast< float >(Highest));
-
-					destination = static_cast< precision_t >(std::clamp(static_cast< int32_t >(destination) + added, Lowest, Highest));
-				}
+				return this->writeNormalized(wave, rendered);
 			}
 
 			/** @brief The longest rendering in seconds, both renderers (a 36-byte file can declare any duration;
@@ -2475,7 +2671,13 @@ namespace EmEn::Base::WaveFactory
 			/** @brief The level of the generated drums, beside VoiceGain. */
 			static constexpr float DrumGain{0.45F};
 
-			/** @brief The longest time a SoundFont rings after the song, in seconds. */
+			/** @brief The voices of TinySoundFont a song sounds before a note has to take one from another. */
+			static constexpr int MaxSoundfontVoices{256};
+
+			/** @brief The voices a channel has ready for its next note: a note takes one for each region of its preset. */
+			static constexpr int SoundfontVoiceStep{16};
+
+			/** @brief The longest time a song rings after its last note, in seconds. */
 			static constexpr uint32_t MaxRingOutSeconds{10};
 
 			/** @brief The level under which it is inaudible, against the peak of the song: -80 dB. */

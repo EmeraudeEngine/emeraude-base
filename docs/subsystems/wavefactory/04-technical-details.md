@@ -116,6 +116,27 @@ from the start of the note to its end. The channel 10 is the drum synthesizer.
   calls on a baseline x86-64.
 - Tests `WaveFactoryInstrumentSynthesizer.*`.
 
+**The reverb and the chorus (both renderers, 2026-12-31):** `SendEffects` holds one reverb and one chorus for the whole song; each
+channel sends them the part of its sound that CC#91 and CC#93 say, before its pan.
+- **A song that says nothing has a light reverb** (owner decision): CC#91 = 40 and CC#93 = 0, the power-on values of General MIDI
+  2. CC#121 leaves them as they are (RP-015).
+- The reverb is the plate of J. Dattorro ("Effect Design, Part 1", JAES 45(9), 1997), about 2 s, without what is below 120 Hz.
+  The chorus is two delays that swing in opposition, 1.7 to 5.4 ms at 0.51 Hz, in the manner of a Juno.
+- Level: 13 to 17 dB under the direct sound at 40, measured on three songs and both renderers (`ReverbLevel`). ⚠️ The first value, 1,
+  put it 3 to 6 dB under: measure the wet part (the song with and without the default send), a click says nothing of it.
+- **The additive renderer goes through the song in stretches** of 256 samples at most (`mixStretch()`), every note sounding
+  together, instead of note after note over the whole song: the effects need the channels at the same moment. A stretch
+  ends at the next control event, on a grid of 16 samples.
+- **An instance of TinySoundFont for each channel**, the samples shared: the library mixes its channels, and its implementation is
+  compiled by the consumer, so it cannot be extended here. ⚠️ An instance goes through all its voices at each stretch, the silent ones
+  too: 256 for each channel doubled the time of a song. They grow with the notes, by 16 (`makeRoomForNote()`), as long as the song
+  sounds fewer than 256.
+- The end of a song waits for its reverb, until -80 dB under its peak, 10 s at most, in both renderers.
+- Cost (Linux Release, loaded machine), former code against this one: additive 0.88 s and 1.2 s for a song of 96 s, 2.4 and 3.1 for
+  a piano piece of 154 s; SoundFont 0.5 and 0.8, 1.4 and 1.8.
+- Tests `WaveFactorySendEffects.*`, `theReverbIsTheOneTheSongAsksFor`, `aSongThatSaysNothingHasALightReverb`,
+  `theChorusWidensANote`. The other tests of the songs send nothing to the reverb (`TrackWriter`): their silences are silent.
+
 **Synthesizer effects corrected on 2026-12-30** (owner decision: the former sound is not to be kept). Each one has a test of
 `WaveFactorySynthesizer.*` that fails on the former code:
 
@@ -139,8 +160,8 @@ from the start of the note to its end. The channel 10 is the drum synthesizer.
 **Dynamic Control Events (TSF mode):**
 - Notes and control events in one timeline (`buildTimeline()`), each at its absolute sample
 - **Vibrato**: LFO at 5.5 Hz, ±50 cents at most
-- **Adaptive chunked rendering**: 4096-sample chunks normally, 64-sample when vibrato active
-- Pre-allocated 256 TSF voices for complex MIDI files
+- **Adaptive chunked rendering**: 256-sample chunks normally, 64-sample when vibrato active
+- 256 TSF voices for the song, given to the channels as their notes come (§ The reverb and the chorus)
 - See: `FileFormatMIDI.hpp:renderWithSoundfont()`
 
 **Tempo Map:**
@@ -152,8 +173,8 @@ from the start of the note to its end. The channel 10 is the drum synthesizer.
 **Rendering Pipeline (SF2 mode):**
 - Float accumulator buffer for lossless rendering before normalization
 - Post-rendering normalization with 5% headroom (target peak = 0.95)
-- Adaptive chunk sizes: 4096 samples normally, 64 samples when vibrato active
-- Direct rendering into accumulator (no intermediate buffer allocation)
+- Adaptive chunk sizes: 256 samples normally, 64 samples when vibrato active
+- Each channel rendered into a buffer on the stack, mixed with its sends (`mixChannel()`, `MixBus`)
 - Maximum duration: `MaxDurationSeconds` (30 minutes), shared with the additive renderer — beyond it the rendering is
   truncated with a warning (`renderedSampleCount()`); every tick / sample conversion saturates (`saturatedUInt32()`)
 - See: `FileFormatMIDI.hpp:renderWithSoundfont()`
@@ -166,7 +187,7 @@ from the start of the note to its end. The channel 10 is the drum synthesizer.
 
 **Limitations:**
 - No SMPTE time division
-- No Reverb/Chorus effects (CC#91/93 - TSF limitation)
+- One type of reverb and of chorus: the messages that choose another one (GS, XG, GM2 system exclusive) are ignored
 - Polyphonic Key Pressure read but not applied
 - No streaming mode (full pre-rendering to buffer)
 - A damaged file plays the tracks it holds, with a warning (`06-input-robustness.md`)

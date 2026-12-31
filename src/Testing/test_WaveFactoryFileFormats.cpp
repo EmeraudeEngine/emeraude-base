@@ -760,8 +760,8 @@ namespace EmEn::Base::WaveFactory
 
 	TEST(WaveFactoryMIDI, panHardLeftLeavesTheRightChannelSilent)
 	{
-		/* CC#10 = 0 on channel 0, then a note (additive renderer: right gain = sin(0)). */
-		const auto track = midiBytes({0x00, 0xB0, 0x0A, 0x00}) + heldNoteTrack(480);
+		/* CC#10 = 0 and CC#91 = 0 (no reverb) on channel 0, then a note (additive renderer: right gain = sin(0)). */
+		const auto track = midiBytes({0x00, 0xB0, 0x0A, 0x00,  0x00, 0xB0, 0x5B, 0x00}) + heldNoteTrack(480);
 		Wave< int16_t > wave;
 
 		ASSERT_TRUE(decodeMidi(makeMidi(0, 1, 480, track), wave));
@@ -787,10 +787,19 @@ namespace EmEn::Base::WaveFactory
 		/* One second in ticks, at 480 per quarter and 120 beats per minute. */
 		constexpr uint32_t OneSecond{960};
 
-		/* A track written event by event. */
+		/* A track written event by event. Its channels send nothing to the reverb: a silence, or the empty side of a pan, is
+		 * one. */
 		class TrackWriter final
 		{
 			public:
+
+				TrackWriter () noexcept
+				{
+					for ( int channel = 0; channel < 16; ++channel )
+					{
+						this->add(0, {0xB0 | channel, 91, 0});
+					}
+				}
 
 				/* Adds an event `delta` ticks after the previous one. */
 				TrackWriter &
@@ -940,6 +949,53 @@ namespace EmEn::Base::WaveFactory
 
 		EXPECT_GT(levelBetween(wave, {0.05, 0.45}, 0), 10.0 * levelBetween(wave, {0.05, 0.45}, 1));
 		EXPECT_GT(levelBetween(wave, {2.55, 2.95}, 1), 10.0 * levelBetween(wave, {2.55, 2.95}, 0));
+	}
+
+	TEST_P(WaveFactoryMIDISong, theReverbIsTheOneTheSongAsksFor)
+	{
+		/* A woodblock, short and dry: what is heard half a second later is the reverb. */
+		const auto reverbOf = [this] (std::initializer_list< int > send) {
+			const auto wave = this->render(TrackWriter{}.add(0, {0xC0, 115}).add(0, send).add(0, {0x90, 60, 100}).add(OneSecond / 8, {0x80, 60, 0}).file());
+
+			return levelBetween(wave, {.from = 0.5, .to = 0.8}) / levelBetween(wave, {.from = 0.0, .to = 0.1});
+		};
+		const auto none = reverbOf({0xB0, 91, 0});
+		const auto light = reverbOf({0xB0, 91, 40});
+		const auto full = reverbOf({0xB0, 91, 127});
+
+		/* The note of the SoundFont has a release of its own: 0.007 of the attack is left without any reverb. */
+		EXPECT_LT(none, 0.01);
+		EXPECT_GT(light, 0.01);
+		EXPECT_GT(light, none * 3.0);
+		EXPECT_GT(full, light * 2.0);
+	}
+
+	TEST_P(WaveFactoryMIDISong, aSongThatSaysNothingHasALightReverb)
+	{
+		/* The power-on value of General MIDI 2, 40, that CC#121 leaves as it is: the same song, whether it says it or not. */
+		const auto note = midiBytes({0x00, 0x90, 0x3C, 0x64,  0x83, 0x60, 0x80, 0x3C, 0x00,  0x00, 0xFF, 0x2F, 0x00});
+		const auto silent = this->render(makeMidi(0, 1, 480, note));
+		const auto said = this->render(makeMidi(0, 1, 480, midiBytes({0x00, 0xB0, 0x5B, 0x28,  0x00, 0xB0, 0x79, 0x00}) + note));
+
+		EXPECT_EQ(silent.data(), said.data());
+		EXPECT_GT(levelBetween(silent, {.from = 1.0, .to = 1.2}), 0.0);
+	}
+
+	TEST_P(WaveFactoryMIDISong, theChorusWidensANote)
+	{
+		const auto differenceOf = [this] (int send) {
+			const auto wave = this->render(TrackWriter{}.add(0, {0xC0, 19}).add(0, {0xB0, 93, send}).add(0, {0x90, 60, 100}).add(OneSecond, {0x80, 60, 0}).file());
+			double difference = 0.0;
+
+			for ( size_t index = 0; index < 8000; index += 2 )
+			{
+				difference += std::abs(static_cast< double >(wave.data()[index]) - static_cast< double >(wave.data()[index + 1]));
+			}
+
+			return difference / 4000.0 / levelBetween(wave, {.from = 0.0, .to = 1.0});
+		};
+
+		EXPECT_GT(differenceOf(127), differenceOf(0) + 0.1);
 	}
 
 	TEST_P(WaveFactoryMIDISong, theVolumeOutlivesTheExpressionThePressureAndTheReset)

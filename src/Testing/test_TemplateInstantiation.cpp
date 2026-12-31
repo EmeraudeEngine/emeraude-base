@@ -370,6 +370,7 @@
 #include "WaveFactory/InstrumentSynthesizer.hpp"
 #include "WaveFactory/Processor.hpp"
 #include "WaveFactory/SFXScript.hpp"
+#include "WaveFactory/SendEffects.hpp"
 #include "WaveFactory/StreamIO.hpp"
 #include "WaveFactory/Synthesizer.hpp"
 #include "WaveFactory/Types.hpp"
