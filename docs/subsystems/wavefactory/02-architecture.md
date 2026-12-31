@@ -30,6 +30,10 @@
 - `render(note, sampleRate)`: one hit, mono float
 - See: `DrumSynthesizer.hpp`
 
+**InstrumentSynthesizer** - The 128 instruments of the additive MIDI renderer (`04-technical-details.md` § The instruments)
+- One object per note: `render()` generates it by blocks of 16 samples, `sampleCount()` says how long it sounds
+- See: `InstrumentSynthesizer.hpp`
+
 **SFXScript<T>** - JSON-based procedural sound effects
 - Parses JSON definitions for multi-track audio generation
 - Creates one mono `Synthesizer` per track, then interleaves for stereo output

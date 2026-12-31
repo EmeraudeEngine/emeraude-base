@@ -60,40 +60,6 @@ namespace EmEn::Base::WaveFactory
 		public:
 
 			/**
-			 * @brief General MIDI instrument families for waveform selection.
-			 * @note Each family has a unique harmonic profile for rich synthesis.
-			 */
-			enum class InstrumentFamily : uint8_t
-			{
-				Piano,	   /* 0-7: Soft sine-like tones. */
-				Chromatic,   /* 8-15: Mallet percussion. */
-				Organ,	   /* 16-23: Rich harmonics. */
-				Guitar,	  /* 24-31: Bright plucked strings. */
-				Bass,		/* 32-39: Low-end. */
-				Strings,	 /* 40-47: Bowed strings. */
-				Ensemble,	/* 48-55: String/choir ensembles. */
-				Brass,	   /* 56-63: Bright, punchy. */
-				Reed,		/* 64-71: Woodwinds. */
-				Pipe,		/* 72-79: Flutes, whistles. */
-				SynthLead,   /* 80-87: Electronic leads. */
-				SynthPad,	/* 88-95: Pads, atmospheres. */
-				SynthFX,	 /* 96-103: Effects. */
-				Ethnic,	  /* 104-111: World instruments. */
-				Percussive,  /* 112-119: Melodic percussion. */
-				SoundFX	  /* 120-127: Sound effects. */
-			};
-
-			/**
-			 * @brief Harmonic definition for wavetable synthesis.
-			 * @note Each harmonic has a multiplier (1 = fundamental, 2 = octave, etc.) and amplitude.
-			 */
-			struct Harmonic
-			{
-				float multiplier{1.0F};  /* Frequency multiplier (1, 2, 3, ...). */
-				float amplitude{1.0F};   /* Relative amplitude (0.0 to 1.0). */
-			};
-
-			/**
 			 * @brief Filter state for per-sample resonant low-pass filter.
 			 * @note Use with applyResonantFilterSample() for real-time filtering.
 			 */
@@ -174,6 +140,29 @@ namespace EmEn::Base::WaveFactory
 			}
 
 			/**
+			 * @brief Returns the sine of a count of cycles, from the lookup table.
+			 * @note fastSin() without its two std::floor(), which are function calls on a baseline x86-64: the position in the
+			 * table is a fixed-point integer, whose low bits wrap by themselves. Its error is the one of the table.
+			 * @param cycles The count of cycles, from 0 to 2^34.
+			 * @return float Sine value in range [-1.0, 1.0].
+			 */
+			[[nodiscard]]
+			static float
+			sineOfCycles (double cycles) noexcept
+			{
+				constexpr unsigned int FractionBits{16};
+				constexpr auto One = uint64_t{1} << FractionBits;
+
+				const auto position = static_cast< uint64_t >(static_cast< int64_t >(cycles * static_cast< double >(SinTableSize * One)));
+				const auto index = static_cast< size_t >(position >> FractionBits);
+				const auto fraction = static_cast< float >(static_cast< int32_t >(position & (One - 1))) / static_cast< float >(One);
+				const std::span< const float, SinTableSize > table{SinTable};
+				const float value = table[index & (SinTableSize - 1)];
+
+				return value + (fraction * (table[(index + 1) & (SinTableSize - 1)] - value));
+			}
+
+			/**
 			 * @brief Constructs a synthesizer using an existing wave's parameters.
 			 * @param wave A reference to the wave to synthesize into.
 			 */
@@ -201,18 +190,6 @@ namespace EmEn::Base::WaveFactory
 			/* ======================================================================================== */
 
 			/**
-			 * @brief Returns the instrument family for a GM program number.
-			 * @param program The MIDI program number (0-127).
-			 * @return InstrumentFamily
-			 */
-			[[nodiscard]]
-			static InstrumentFamily
-			getInstrumentFamily (uint8_t program) noexcept
-			{
-				return static_cast< InstrumentFamily >(program / 8);
-			}
-
-			/**
 			 * @brief Converts a MIDI note number to frequency in Hz.
 			 * @note MIDI note 69 = A4 = 440 Hz.
 			 * @param noteNumber The MIDI note number (0-127).
@@ -224,165 +201,6 @@ namespace EmEn::Base::WaveFactory
 			{
 				/* Using exp2f is ~3x faster than pow(2, x) on x86_64. */
 				return 440.0F * std::exp2f((static_cast< float >(noteNumber) - 69.0F) / 12.0F);
-			}
-
-			/**
-			 * @brief Generates a rich waveform sample using additive synthesis with harmonics.
-			 * @note The partials that are not a multiple of the note (a sub-octave, a detuned oscillator) need the whole count
-			 * of cycles: a phase wrapped at each cycle of the note restarted them, and they were not heard (2026-12-30).
-			 * @param family The instrument family.
-			 * @param cycles The cycles of the note elapsed since its start, never wrapped, 0 or more.
-			 * @param relativeFrequency The frequency of the note over the Nyquist frequency. A partial fades out on the last
-			 * tenth below the Nyquist frequency, and is silent above it.
-			 * @return float The sample value (normalized -1.0 to 1.0).
-			 */
-			[[nodiscard]]
-			static float
-			generateWaveformSample (InstrumentFamily family, double cycles, float relativeFrequency) noexcept
-			{
-				/* Define harmonic profiles for each instrument family.
-				 * These are inspired by real instrument spectra and classic DOS game sounds. */
-				switch ( family )
-				{
-					case InstrumentFamily::Piano:
-					{
-						/* Piano: Strong fundamental with decaying upper harmonics. */
-						constexpr std::array< Harmonic, 8 > harmonics{{
-							{1.0F, 1.00F}, {2.0F, 0.50F}, {3.0F, 0.33F}, {4.0F, 0.25F},
-							{5.0F, 0.15F}, {6.0F, 0.10F}, {7.0F, 0.07F}, {8.0F, 0.05F}
-						}};
-						return computeHarmonics(cycles, harmonics, relativeFrequency);
-					}
-
-					case InstrumentFamily::Chromatic:
-					{
-						/* Chromatic percussion: Bell-like with prominent upper partials. */
-						constexpr std::array< Harmonic, 6 > harmonics{{
-							{1.0F, 1.00F}, {2.0F, 0.60F}, {3.0F, 0.40F},
-							{4.0F, 0.80F}, {5.0F, 0.20F}, {6.0F, 0.30F}
-						}};
-						return computeHarmonics(cycles, harmonics, relativeFrequency);
-					}
-
-					case InstrumentFamily::Organ:
-					{
-						/* Organ: Hammond-style drawbar sound. */
-						constexpr std::array< Harmonic, 9 > harmonics{{
-							{0.5F, 0.80F}, {1.0F, 1.00F}, {1.5F, 0.70F}, {2.0F, 0.90F}, {3.0F, 0.60F},
-							{4.0F, 0.70F}, {5.0F, 0.40F}, {6.0F, 0.50F}, {8.0F, 0.30F}
-						}};
-						return computeHarmonics(cycles, harmonics, relativeFrequency);
-					}
-
-					case InstrumentFamily::Guitar:
-					{
-						/* Guitar: Plucked string with bright attack. */
-						constexpr std::array< Harmonic, 10 > harmonics{{
-							{1.0F, 1.00F}, {2.0F, 0.70F}, {3.0F, 0.45F}, {4.0F, 0.35F}, {5.0F, 0.25F},
-							{6.0F, 0.18F}, {7.0F, 0.12F}, {8.0F, 0.08F}, {9.0F, 0.05F}, {10.0F, 0.03F}
-						}};
-						return computeHarmonics(cycles, harmonics, relativeFrequency);
-					}
-
-					case InstrumentFamily::Bass:
-					{
-						/* Bass: Strong fundamental, less upper content. */
-						constexpr std::array< Harmonic, 6 > harmonics{{
-							{1.0F, 1.00F}, {2.0F, 0.55F}, {3.0F, 0.30F},
-							{4.0F, 0.15F}, {5.0F, 0.08F}, {6.0F, 0.04F}
-						}};
-						return computeHarmonics(cycles, harmonics, relativeFrequency);
-					}
-
-					case InstrumentFamily::Strings:
-					case InstrumentFamily::Ensemble:
-					{
-						/* Strings: Bowed with slight detuning for warmth. */
-						constexpr std::array< Harmonic, 12 > harmonics{{
-							{1.000F, 1.00F}, {2.003F, 0.50F}, {2.997F, 0.33F}, {4.002F, 0.25F},
-							{4.998F, 0.20F}, {6.001F, 0.17F}, {6.999F, 0.14F}, {8.003F, 0.12F},
-							{8.997F, 0.11F}, {10.002F, 0.10F}, {10.998F, 0.09F}, {12.001F, 0.08F}
-						}};
-						return computeHarmonics(cycles, harmonics, relativeFrequency);
-					}
-
-					case InstrumentFamily::Brass:
-					{
-						/* Brass: Rich in harmonics, bright and punchy. */
-						constexpr std::array< Harmonic, 10 > harmonics{{
-							{1.0F, 1.00F}, {2.0F, 0.85F}, {3.0F, 0.70F}, {4.0F, 0.55F}, {5.0F, 0.45F},
-							{6.0F, 0.35F}, {7.0F, 0.28F}, {8.0F, 0.22F}, {9.0F, 0.18F}, {10.0F, 0.15F}
-						}};
-						return computeHarmonics(cycles, harmonics, relativeFrequency);
-					}
-
-					case InstrumentFamily::Reed:
-					{
-						/* Reed instruments: Predominantly odd harmonics (clarinet-like). */
-						constexpr std::array< Harmonic, 8 > harmonics{{
-							{1.0F, 1.00F}, {3.0F, 0.75F}, {5.0F, 0.50F}, {7.0F, 0.35F},
-							{9.0F, 0.25F}, {11.0F, 0.18F}, {13.0F, 0.12F}, {15.0F, 0.08F}
-						}};
-						return computeHarmonics(cycles, harmonics, relativeFrequency);
-					}
-
-					case InstrumentFamily::Pipe:
-					{
-						/* Flute/Pipe: Mostly fundamental, pure tone. */
-						constexpr std::array< Harmonic, 4 > harmonics{{
-							{1.0F, 1.00F}, {2.0F, 0.15F}, {3.0F, 0.08F}, {4.0F, 0.03F}
-						}};
-						return computeHarmonics(cycles, harmonics, relativeFrequency);
-					}
-
-					case InstrumentFamily::SynthLead:
-					{
-						/* Synth Lead: Classic sawtooth-like. */
-						constexpr std::array< Harmonic, 12 > harmonics{{
-							{1.0F, 1.00F}, {2.0F, 0.50F}, {3.0F, 0.33F}, {4.0F, 0.25F},
-							{5.0F, 0.20F}, {6.0F, 0.17F}, {7.0F, 0.14F}, {8.0F, 0.12F},
-							{9.0F, 0.11F}, {10.0F, 0.10F}, {11.0F, 0.09F}, {12.0F, 0.08F}
-						}};
-						return computeHarmonics(cycles, harmonics, relativeFrequency);
-					}
-
-					case InstrumentFamily::SynthPad:
-					{
-						/* Synth Pad: Smooth with detuned oscillators. */
-						constexpr std::array< Harmonic, 6 > harmonics{{
-							{1.000F, 1.00F}, {1.005F, 0.80F}, {2.000F, 0.40F},
-							{2.007F, 0.35F}, {3.000F, 0.20F}, {4.000F, 0.10F}
-						}};
-						return computeHarmonics(cycles, harmonics, relativeFrequency);
-					}
-
-					case InstrumentFamily::SynthFX:
-					{
-						/* Synth FX: Metallic/inharmonic partials. */
-						constexpr std::array< Harmonic, 6 > harmonics{{
-							{1.0F, 1.00F}, {1.414F, 0.70F}, {2.0F, 0.50F},
-							{2.828F, 0.40F}, {3.5F, 0.30F}, {5.0F, 0.20F}
-						}};
-						return computeHarmonics(cycles, harmonics, relativeFrequency);
-					}
-
-					case InstrumentFamily::Ethnic:
-					{
-						/* Ethnic: Sitar-like with sympathetic resonance. */
-						constexpr std::array< Harmonic, 8 > harmonics{{
-							{1.0F, 1.00F}, {2.0F, 0.60F}, {3.0F, 0.45F}, {4.0F, 0.35F},
-							{5.0F, 0.50F}, {6.0F, 0.25F}, {7.0F, 0.40F}, {8.0F, 0.15F}
-						}};
-						return computeHarmonics(cycles, harmonics, relativeFrequency);
-					}
-
-					case InstrumentFamily::Percussive:
-					case InstrumentFamily::SoundFX:
-						break;
-				}
-
-				/* NOTE: Percussive, SoundFX, or an out-of-range value (a cast integer): simple sine using fast LUT. */
-				return computeHarmonics(cycles, std::array< Harmonic, 1 >{}, relativeFrequency);
 			}
 
 			/**
@@ -446,50 +264,6 @@ namespace EmEn::Base::WaveFactory
 				state.buf1 += cutoff * (state.buf0 - state.buf1);
 
 				return state.buf1;
-			}
-
-			/**
-			 * @brief Calculates ADSR envelope value at a given sample position.
-			 * @param localSample The sample index relative to note start.
-			 * @param sampleRate The sample rate.
-			 * @param totalSamples Total samples in the note.
-			 * @param attack Attack time in seconds.
-			 * @param decay Decay time in seconds.
-			 * @param sustain Sustain level (0.0 to 1.0).
-			 * @param release Release time in seconds.
-			 * @return float The envelope value (0.0 to 1.0).
-			 */
-			[[nodiscard]]
-			static float
-			calculateEnvelopeSample (uint32_t localSample, uint32_t sampleRate, uint32_t totalSamples, float attack, float decay, float sustain, float release) noexcept
-			{
-				const auto sampleRateF = static_cast< float >(sampleRate);
-				const auto attackSamples = static_cast< uint32_t >(attack * sampleRateF);
-				const auto decaySamples = static_cast< uint32_t >(decay * sampleRateF);
-				const auto releaseSamples = static_cast< uint32_t >(release * sampleRateF);
-				const uint32_t sustainSamples = (totalSamples > attackSamples + decaySamples + releaseSamples)
-					? totalSamples - attackSamples - decaySamples - releaseSamples
-					: 0;
-
-				if ( localSample < attackSamples )
-				{
-					return static_cast< float >(localSample) / static_cast< float >(attackSamples);
-				}
-
-				if ( localSample < attackSamples + decaySamples )
-				{
-					const auto decayProgress = static_cast< float >(localSample - attackSamples) / static_cast< float >(decaySamples);
-					return 1.0F - decayProgress * (1.0F - sustain);
-				}
-
-				if ( localSample < attackSamples + decaySamples + sustainSamples )
-				{
-					return sustain;
-				}
-
-				const auto releaseProgress = static_cast< float >(localSample - attackSamples - decaySamples - sustainSamples) / static_cast< float >(releaseSamples);
-
-				return sustain * std::max(0.0F, 1.0F - releaseProgress);
 			}
 
 			/**
@@ -2787,57 +2561,6 @@ namespace EmEn::Base::WaveFactory
 			fractionOf (double value) noexcept
 			{
 				return static_cast< float >(value - static_cast< double >(static_cast< int64_t >(value)));
-			}
-
-			/**
-			 * @brief Returns the sine of a count of cycles, from the lookup table.
-			 * @note fastSin() without its two std::floor(), which are function calls on a baseline x86-64: the position in the
-			 * table is a fixed-point integer, whose low bits wrap by themselves. Its error is the one of the table.
-			 * @param cycles The count of cycles, from 0 to 2^34.
-			 * @return float Sine value in range [-1.0, 1.0].
-			 */
-			[[nodiscard]]
-			static float
-			sineOfCycles (double cycles) noexcept
-			{
-				constexpr unsigned int FractionBits{16};
-				constexpr auto One = uint64_t{1} << FractionBits;
-
-				const auto position = static_cast< uint64_t >(static_cast< int64_t >(cycles * static_cast< double >(SinTableSize * One)));
-				const auto index = static_cast< size_t >(position >> FractionBits);
-				const auto fraction = static_cast< float >(static_cast< int32_t >(position & (One - 1))) / static_cast< float >(One);
-				const std::span< const float, SinTableSize > table{SinTable};
-				const float value = table[index & (SinTableSize - 1)];
-
-				return value + (fraction * (table[(index + 1) & (SinTableSize - 1)] - value));
-			}
-
-			/**
-			 * @brief Computes the sum of harmonics for additive synthesis.
-			 * @tparam N The number of harmonics.
-			 * @param cycles The cycles of the note elapsed since its start.
-			 * @param harmonics The array of harmonic definitions.
-			 * @param relativeFrequency The frequency of the note over the Nyquist frequency.
-			 * @return float The normalized sample value.
-			 */
-			template< size_t N >
-			[[nodiscard]]
-			static float
-			computeHarmonics (double cycles, const std::array< Harmonic, N > & harmonics, float relativeFrequency) noexcept
-			{
-				float sample = 0.0F;
-				float totalAmp = 0.0F;
-
-				for ( const auto & h : harmonics )
-				{
-					/* 1 up to 90 % of the Nyquist frequency, 0 from it on. */
-					const float audible = std::clamp((1.0F - (h.multiplier * relativeFrequency)) * 10.0F, 0.0F, 1.0F);
-
-					sample += audible * h.amplitude * sineOfCycles(cycles * static_cast< double >(h.multiplier));
-					totalAmp += h.amplitude;
-				}
-
-				return sample / totalAmp;
 			}
 
 			/**

@@ -91,17 +91,30 @@ with them: 186 songs of 397 change program after their first note. The other def
 - **Stereo output** with per-channel pan positioning
 - Constant-power panning for natural sound
 
-**Instrument families (additive renderer):** each family is a sum of sines, `Synthesizer::generateWaveformSample()`: a list
-of partials (multiple of the note, amplitude). Percussive (112-119) and SoundFX (120-127) are one sine; the channel 10 is
-the drum synthesizer below.
-- ⚠️ It takes the count of CYCLES since the start of the note, never a phase wrapped to [0, 1): a partial that is not a
-  multiple of the note (the sub-octave of the organ, the second oscillator of the pad, the metallic partials of the effects)
-  restarted at each cycle and was not heard; the organ had a constant offset of 0.111 instead (2026-12-30).
-- A partial fades out on the last tenth below the Nyquist frequency and is silent above it: on the A7 of a reed, the folded
-  partials used to reach -9 dB; now the residue is under -50 dB.
-- `sineOfCycles()` reads the sine table with a fixed-point position: with `fastSin()`, whose two `std::floor()` are function
-  calls on a baseline x86-64, these partials cost 45 % more render time than the former ones; with it, 25 % less.
-- Tests `WaveFactorySynthesizer.everyPartialOfAnInstrumentIsHeard`, `noPartialFoldsBelowNyquist`.
+**The instruments (additive renderer, 2026-12-31):** `InstrumentSynthesizer` generates the 128 instruments of General MIDI in the
+manner of the synthesizers of the 80s (owner decision, "les deux": frequency modulation, DX7, and subtractive synthesis, Juno and
+Minimoog; the drums below are of the same family). Until then an instrument was one sum of sines for its group of eight, the same
+from the start of the note to its end. The channel 10 is the drum synthesizer.
+- An instrument is a line of its table of recipes, each part being optional: two pairs of operators (a sine whose phase is moved
+  by another one), two detuned oscillators (saw and pulse), a sub-oscillator and a noise in a resonant low-pass filter, the
+  envelopes, a vibrato, a tremolo and a bend.
+- The timbre evolves: the index of the modulation and the filter have their own envelopes. A soft note is darker, a high one dies
+  away faster (`decayScaleOf()`).
+- **The release comes after the key is up.** It used to be taken from the length of the note, which was cut short. A note lasts
+  `InstrumentSynthesizer::sampleCount()`, the song waits for the last one, and the polyphony bound counts that time too: without
+  it, a file of very short notes would cost the release of every one of them.
+- The envelopes, the filter, the pitch and the channel's vibrato and tremolo are computed every 16 samples (`BlockSize`) from the
+  time of the note, never added up; the samples between go in a straight line.
+- Nothing folds from the modulation: its index is limited so that the sidebands (Carson's rule) stay below the Nyquist frequency.
+  The edges of the oscillators are rounded (polyBLEP), which leaves a little on the highest notes.
+- The levels are fitted, the rest was written by hand (the owner approved it by ear, 2026-12-31): each instrument against a C4 of the piano, on C3, C4 and C5
+  (A-weighted, the loudest 200 ms), at the mean of two General MIDI banks, which are 3.7 dB apart themselves (median). Then all of
+  them together, so that the drums keep their place against the piano.
+- Cost (Linux Release, loaded machine): 0.84 s for a song of 96 s against 0.43 s, 2.2 against 1.4 for a piano piece of 154 s,
+  unchanged on two others. A second of a note costs less than before (about 1.1 ms against 1.9); the notes last longer.
+- `Synthesizer::sineOfCycles()` reads the sine table with a fixed-point position: `fastSin()` has two `std::floor()`, function
+  calls on a baseline x86-64.
+- Tests `WaveFactoryInstrumentSynthesizer.*`.
 
 **Synthesizer effects corrected on 2026-12-30** (owner decision: the former sound is not to be kept). Each one has a test of
 `WaveFactorySynthesizer.*` that fails on the former code:
@@ -183,8 +196,7 @@ left, a pedal still down goes up, else an organ would sound for ever.
   `theRingOutFadesAtItsLimit`.
 
 **Note rendering:**
-- Waveform selected by instrument family
-- ADSR envelope adapted to instrument type
+- Instrument selected by the program of the channel when the note starts
 - Polyphony: additive mixing with saturation protection
 - Stereo panning: constant-power pan law based on CC#10 per channel
 - Auto-normalization to prevent clipping

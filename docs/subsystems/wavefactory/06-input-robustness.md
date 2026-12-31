@@ -34,7 +34,7 @@ in Release **and** under ASan/UBSan via `ctest`.
   30 minutes on Linux Release at 48 kHz: 1 note 3.45 s, 4 notes 12.2 s, 16 notes 47.4 s; a 4 KB file of ~1 000 such notes
   ~50 minutes of CPU; `fuzz_midi` reported 81-byte units at 8.4 s). Now: (1) `stealOldestVoices()` bounds the polyphony
   to `MaxAdditiveVoices` (256, as TinySoundFont's `tsf_set_max_voices(256)`): a note starting while 256 sound cuts the
-  oldest at its own start; its envelope is recomputed over the shortened length, so its release still fades. The notes
+  oldest at its own start, faded over 3 ms. The time a note takes to die away counts in it (2026-12-31). The notes
   are sorted STABLY by start (equal starts keep their file order on every standard library). The cost is then bounded by
   256 × the rendered duration — 30 minutes at most, so ~13 minutes of CPU at worst on Linux: a cost a legitimate piece
   never reaches, and which the stop now interrupts. (2) `ReadOptions::stopToken` reaches both renderers: the additive

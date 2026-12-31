@@ -368,22 +368,6 @@ namespace
 
 		return frequencies;
 	}
-
-	/* One second at 48 kHz of a note of the additive synthesizer. */
-	std::vector< float >
-	renderNote (FloatSynth::InstrumentFamily family, float frequency)
-	{
-		std::vector< float > data(48000);
-		double cycles = 0.0;
-
-		for ( auto & sample : data )
-		{
-			sample = FloatSynth::generateWaveformSample(family, cycles, frequency / 24000.0F);
-			cycles += static_cast< double >(frequency) / 48000.0;
-		}
-
-		return data;
-	}
 }
 
 TEST(WaveFactorySynthesizer, blueNoiseRisesByThreeDecibelsPerOctave)
@@ -496,33 +480,6 @@ TEST(WaveFactorySynthesizer, theReverbKeepsTheEnergyOfItsCombs)
 
 	ASSERT_TRUE(synth.applyReverb(0.0F, 0.0F, 1.0F));
 	EXPECT_NEAR(meanSquare(wave.data()) * 96000.0, 0.49, 0.03);
-}
-
-TEST(WaveFactorySynthesizer, everyPartialOfAnInstrumentIsHeard)
-{
-	const auto organ = renderNote(FloatSynth::InstrumentFamily::Organ, 440.0F);
-	const auto fundamental = powerAt(organ, 440.0);
-
-	/* The sub-octave (0.8) and the fifth (0.7) of the drawbars, and no constant offset. */
-	EXPECT_NEAR(std::sqrt(powerAt(organ, 220.0) / fundamental), 0.8, 0.01);
-	EXPECT_NEAR(std::sqrt(powerAt(organ, 660.0) / fundamental), 0.7, 0.01);
-	EXPECT_LT(std::sqrt(powerAt(organ, 0.0)), 0.001);
-
-	/* The second oscillator of the pad, 0.5 % higher: 1005 Hz for a note at 1000 Hz. */
-	const auto pad = renderNote(FloatSynth::InstrumentFamily::SynthPad, 1000.0F);
-
-	EXPECT_NEAR(std::sqrt(powerAt(pad, 1005.0) / powerAt(pad, 1000.0)), 0.8, 0.01);
-}
-
-TEST(WaveFactorySynthesizer, noPartialFoldsBelowNyquist)
-{
-	/* An A7 of a reed: the partials 1, 3 and 5 hold under 24 kHz, the five others would fold. */
-	const auto reed = renderNote(FloatSynth::InstrumentFamily::Reed, 3520.0F);
-	const auto partials = powerAt(reed, 3520.0) + powerAt(reed, 10560.0) + powerAt(reed, 17600.0);
-	const auto total = meanSquare(reed) * 2.0;
-
-	EXPECT_GT(partials, 0.0);
-	EXPECT_LT((total - partials) / total, 1e-5);
 }
 
 TEST(WaveFactorySynthesizer, anSFXScriptWithAnOutOfDomainParameterIsRefused)

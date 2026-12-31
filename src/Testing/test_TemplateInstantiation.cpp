@@ -367,6 +367,7 @@
 #include "WaveFactory/FileFormatMIDI.hpp"
 #include "WaveFactory/FileFormatSNDFile.hpp"
 #include "WaveFactory/FileIO.hpp"
+#include "WaveFactory/InstrumentSynthesizer.hpp"
 #include "WaveFactory/Processor.hpp"
 #include "WaveFactory/SFXScript.hpp"
 #include "WaveFactory/StreamIO.hpp"
