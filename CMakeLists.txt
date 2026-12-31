@@ -365,6 +365,9 @@ if ( MSVC )
 		list(APPEND _emeraudeSanitizerCompileOptions /fsanitize=address /Z7)
 		list(APPEND _emeraudeSanitizerCompileDefinitions _DISABLE_VECTOR_ANNOTATION _DISABLE_STRING_ANNOTATION)
 		list(APPEND _emeraudeSanitizerLinkOptions /DEBUG /INCREMENTAL:NO)
+		# CMake gives every target a debug format of its own (policy CMP0141; ProgramDatabase by default: -Zi), and -Zi
+		# beside /Z7 is warning D9025 on each file. Read when a target is created: it stays before the first one.
+		set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "Embedded")
 		message(STATUS "[EmeraudeBase] AddressSanitizer ENABLED (MSVC: clang_rt.asan_dynamic-x86_64.dll on PATH at run time).")
 	endif ()
 else ()
