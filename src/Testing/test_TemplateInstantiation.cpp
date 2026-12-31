@@ -366,6 +366,7 @@
 #include "WaveFactory/FileFormatInterface.hpp"
 #include "WaveFactory/FileFormatJSON.hpp"
 #include "WaveFactory/FileFormatMIDI.hpp"
+#include "WaveFactory/MIDIRenderer.hpp"
 #include "WaveFactory/FileFormatSNDFile.hpp"
 #include "WaveFactory/FileIO.hpp"
 #include "WaveFactory/InstrumentSynthesizer.hpp"

@@ -101,23 +101,27 @@ All format handlers operate on `IO::ByteStream &` (polymorphic: file or memory).
 - Write not supported (returns false)
 - See: `FileFormatJSON.hpp`
 
-**FileFormatMIDI** - MIDI file parser with synthesized audio output
+**MIDIRenderer** - A MIDI song rendered by pieces, in order, while it plays or in one go (2026-12-31)
+- `open()` reads the song, `render()` gives its next frames, `seek()` goes to any frame, `estimate()` finds its level and its
+  length ahead of time. Not a thing of one thread: a renderer belongs to one caller at a time, and several renderers may use
+  one SoundFont at the same time. See `04-technical-details.md` § A song rendered by pieces.
+
+**FileFormatMIDI** - MIDI file reader with synthesized audio output: a `MIDIRenderer` rendered whole, then normalized
 - Reads ByteStream to memory, reads it in place through a `std::istream` on an `IO::MemoryStreamBuffer` (a
   `std::istringstream` copied the whole buffer, 2026-11-26), processes via `processIStream()`
 - ReadOptions provides `synthesisFrequency` and optional `soundfont` (tsf*)
 - Write not supported (returns false)
-- **RMID unwrap**: detects the Microsoft RIFF/RMID/data 20-byte container that wraps a standard
+- **RMID unwrap** (`MIDIRenderer::open()`): detects the Microsoft RIFF/RMID/data 20-byte container that wraps a standard
   SMF (Tyrian and other mid-1990s game soundtracks). Header signature is `RIFF...RMID...data`;
   when matched, `seekg(20)` skips to the inner SMF without reallocating the buffer.
   Files without the prefix are parsed as-is.
 - **RMID embedded DLS bank (2026-10-27, owner decision: a converter)**: when the RMID carries a nested RIFF 'DLS '
   chunk, `DLS::convertToSoundFont()` (`DLSSoundBank.hpp/.cpp`) turns it into an in-memory SoundFont 2 that
-  `tsf_load_memory()` loads, owned for the call and PREFERRED over `ReadOptions::soundfont` (the application-level SF2 of
+  `tsf_load_memory()` loads, owned by the renderer and PREFERRED over `ReadOptions::soundfont` (the application-level SF2 of
   `Core/Audio/MusicSoundfont`). A malformed or unplayable bank is reported (a warning) and the file renders as before
-  (the global SF2, else the additive synthesizer). `m_soundfont` is reset to the options' at the end of the call: it
-  never outlives the bank. Every caller (the engine's `MusicResource` included) gets it with no change: the engine-side
+  (the global SF2, else the additive synthesizer). The renderer owns the bank: it lives as long as the song. Every caller (the engine's `MusicResource` included) gets it with no change: the engine-side
   per-resource override the former item planned is not needed. See `04-technical-details.md` § The DLS converter.
-- See: `FileFormatMIDI.hpp`
+- See: `FileFormatMIDI.hpp`, `MIDIRenderer.hpp`
 
 **ReadOptions / WriteOptions** — Defined in `Types.hpp`
 - `ReadOptions`: `synthesisFrequency` (for MIDI), `soundfont` (tsf* for SF2)

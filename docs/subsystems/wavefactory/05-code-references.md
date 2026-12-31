@@ -12,4 +12,5 @@
 | `FileFormatInterface.hpp` | Abstract base: `readStream(ByteStream &)` / `writeStream(ByteStream &)` |
 | `FileFormatSNDFile.hpp` | libsndfile via `sf_open_virtual` (ByteStream callbacks) |
 | `FileFormatJSON.hpp` | JSON procedural audio (ByteStream → string → SFXScript) |
-| `FileFormatMIDI.hpp` | MIDI file parser with SF2 support (ByteStream → buffer read in place through `IO::MemoryStreamBuffer`) |
+| `MIDIRenderer.hpp` | MIDI song: its parser and both its renderers (additive, SF2), by pieces, with a seek |
+| `FileFormatMIDI.hpp` | A MIDI file rendered whole into a wave (ByteStream → `MIDIRenderer`) |

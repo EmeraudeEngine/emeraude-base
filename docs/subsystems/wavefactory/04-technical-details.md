@@ -49,7 +49,7 @@ of 1 s quietens the first 50 ms; malformed banks are refused (every size field s
 the end, under ASan); an RMID plays its embedded bank FIRST (a silent bank gives silence even with a global SF2, a
 broken bank falls back to sound).
 
-### FileFormatMIDI Details
+### MIDI Details (`MIDIRenderer`, `FileFormatMIDI`)
 
 **Supported MIDI features:**
 - Format 0 and 1 (single/multi-track)
@@ -153,8 +153,9 @@ channel sends them the part of its sound that CC#91 and CC#93 say, before its pa
 **SoundFont (SF2) Support:**
 - Optional SF2 sample-based rendering via TinySoundFont: `ReadOptions::soundfont` (a `tsf *`, not owned)
 - Falls back to additive synthesis if no SF2 provided
-- ⚠️ `tsf_copy()` and `tsf_close()` count the owners of the samples without a lock: two threads never render with one `tsf`
-  at the same time, the caller sees to it
+- Several threads may render with one `tsf` at the same time (2026-12-31): each renderer works on its own copies.
+  ⚠️ `tsf_copy()` and `tsf_close()` count the owners of the samples without a lock: `MIDIRenderer::soundfontAccess()` covers
+  its own. Whoever else copies or closes that `tsf` meanwhile is outside of it
 - See: `Audio/SoundfontResource` for SF2 loading
 
 **Dynamic Control Events (TSF mode):**
@@ -162,34 +163,33 @@ channel sends them the part of its sound that CC#91 and CC#93 say, before its pa
 - **Vibrato**: LFO at 5.5 Hz, ±50 cents at most
 - **Adaptive chunked rendering**: 256-sample chunks normally, 64-sample when vibrato active
 - 256 TSF voices for the song, given to the channels as their notes come (§ The reverb and the chorus)
-- See: `FileFormatMIDI.hpp:renderWithSoundfont()`
+- See: `MIDIRenderer.hpp:mixSampledStretch()`
 
 **Tempo Map:**
 - Multiple tempo changes during playback properly handled
 - Tempo events (`TempoEvent`) stored and sorted by tick
 - `TempoMap`, built once, gives the sample of any tick by a binary search; both renderers use it for the notes AND the controls
-- See: `FileFormatMIDI.hpp`, `TempoMap`
+- See: `MIDIRenderer.hpp`, `TempoMap`
 
 **Rendering Pipeline (SF2 mode):**
 - Float accumulator buffer for lossless rendering before normalization
-- Post-rendering normalization with 5% headroom (target peak = 0.95)
+- Post-rendering normalization with 5% headroom (target peak = 0.95), or a gain known ahead (`estimate()`) for a song that plays
 - Adaptive chunk sizes: 256 samples normally, 64 samples when vibrato active
 - Each channel rendered into a buffer on the stack, mixed with its sends (`mixChannel()`, `MixBus`)
 - Maximum duration: `MaxDurationSeconds` (30 minutes), shared with the additive renderer — beyond it the rendering is
   truncated with a warning (`renderedSampleCount()`); every tick / sample conversion saturates (`saturatedUInt32()`)
-- See: `FileFormatMIDI.hpp:renderWithSoundfont()`
+- See: `MIDIRenderer.hpp:mixSampledStretch()`
 
 **Robustness:**
 - **EOF protection**: `readVariableLength()` guards against truncated files to prevent infinite loops
 - **NaN guards**: All output samples checked with `std::isfinite()` before writing
 - **Invalid frequency handling**: `Wave::seconds()`/`milliseconds()` and `Processor::getDuration()` return 0.0F when the frequency is Invalid; `Processor::resample()` refuses an Invalid source or target
-- See: `FileFormatMIDI.hpp:readVariableLength()`, `Wave.hpp:seconds()`
+- See: `MIDIRenderer.hpp:readVariableLength()`, `Wave.hpp:seconds()`
 
 **Limitations:**
 - No SMPTE time division
 - One type of reverb and of chorus: the messages that choose another one (GS, XG, GM2 system exclusive) are ignored
 - Polyphonic Key Pressure read but not applied
-- No streaming mode (full pre-rendering to buffer)
 - A damaged file plays the tracks it holds, with a warning (`06-input-robustness.md`)
 
 **The drums (additive renderer, 2026-12-31):** `DrumSynthesizer` generates the 61 percussion notes of General MIDI 2 (27 to 87)
@@ -198,7 +198,7 @@ line of its table of recipes: two tones with a sweep, a filtered noise, the six 
 strikes, a saturation. Until then every drum was the same burst of noise, as long as its note.
 - A hit has its own length, whatever the length of its note, and the song waits for the last ones. It is cut (3 ms) by the
   next hit on its voice (`voiceOf()`): the closed, pedal and open hi-hats share one. That cut bounds the cost.
-- Each drum of a song is generated once (`FileFormatMIDI::buildDrumKit()`), then mixed: the volume, the expression and the pan
+- Each drum of a song is generated once (`MIDIRenderer::buildDrumKit()`), then mixed: the volume, the expression and the pan
   of the channel follow the song; the bend, the tremolo and CC#120 do not touch it.
 - The levels were fitted on two General MIDI banks, each drum against a C4 of the piano (A-weighted, the loudest 200 ms), then
   the bass drums raised on purpose. ⚠️ A test tone alone hides a wrong balance: compare the drums and the music of real songs.
@@ -206,15 +206,25 @@ strikes, a saturation. Until then every drum was the same burst of noise, as lon
 - The same samples at each rendering (the noise was not reproducible before).
 - Tests `WaveFactoryDrumSynthesizer.*`, `WaveFactoryMIDI.aDrumRingsWhateverItsNoteAndIsCutByItsVoice`.
 
-**The end of a song (SoundFont, 2026-12-31):** the rendering goes on after the quarter note that follows the last note until
-nothing is heard, -80 dB under the peak of the song, for 10 s at most, the last of them fading out
-(`FileFormatMIDI::renderRingOut()`). The controls written after the last note are played at their time; once there is none
-left, a pedal still down goes up, else an organ would sound for ever.
-- Before, the rendering stopped after that quarter note. Over 439 songs (`8mbgmsfx.sf2`, 48 kHz), 331 were cut above
-  -60 dBFS and 203 above -40 dBFS, the worst at -11; now none above -80. They last 1.6 s more (median; 8.2 s at most).
-- ⚠️ A song played in a loop has that much more ring-out before it starts again.
+**A song rendered by pieces (`MIDIRenderer`, 2026-12-31, owner decision: a song is rendered while it plays):**
+- `render()` gives the next frames, whatever their number: the pieces make the same samples as one call, to the bit
+  (`aSongRenderedByPiecesIsTheSameSong`).
+- `seek()` starts five seconds before its target and walks through the notes before that without playing them. The song is found again, not its
+  samples: the reverb and the slow waves have another past (under 1 % of the energy, `aSeekFindsTheSongAgain`).
+- **The level**: the peak of the whole song is not known when its first note plays, and one song in ten exceeds by more than
+  8 dB the peak of its first five seconds. `estimate()` renders the song once at 11 025 Hz, for a fifth of the time: over 40
+  songs and both renderers, the peak within 1.9 dB, the length within 0.35 s. `render(int16)` bends what goes over
+  `TargetPeak` instead of clipping it.
+- **The end**: nothing heard for a tenth of a second once the last note and the last control are played, a pedal still down
+  going up then; 10 s at most after the song, the last of them fading out. The song stops at its last sample heard. Both
+  renderers share that rule (a song with a SoundFont is up to 0.34 s shorter than the day before). Before 2026-12-31 a
+  SoundFont song stopped a quarter note after its last note: 331 songs of 439 were cut above -60 dBFS.
+- Measured (Linux Release, 48 kHz, 28 songs, loaded machine): a song opens in under 1 ms with a SoundFont, 4 ms without (36 at
+  most: the drum kit); a second of song takes 5 ms with a SoundFont, 8 ms without; a seek to three quarters of a song 40 ms
+  and 61 ms (103 and 274 at most); `estimate()` 0.16 s and 0.25 s (0.8 and 1.3 s at most).
+- The additive renderer gives the same bytes as before the split on the 28 songs.
 - Tests `theEndOfASongIsNotCut`, `aPedalLeftDownDoesNotHoldTheEndOfASong`, `thePedalWrittenAfterTheLastNoteHoldsItsRingOut`,
-  `theRingOutFadesAtItsLimit`.
+  `theRingOutFadesAtItsLimit`, `theEstimatedPeakGivesTheLevelOfTheWholeSong`, `severalSongsRenderAtTheSameTime`.
 
 **Note rendering:**
 - Instrument selected by the program of the channel when the note starts

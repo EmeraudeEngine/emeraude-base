@@ -119,7 +119,7 @@ split between a library and its application).
     `std::pow`); `Utility::round()` builds `10^precision` by multiplications (exact up to 10^22, stopped once infinite).
   - Decision Q3: `getE()` (deprecated, unused, a double `pow`) is deleted, like `getPi()`.
   - **Not portable, on purpose** (they stay on the C library): the sound — `WaveFactory/Synthesizer` (envelopes,
-    compressor, saturation `tanh`, pitch), `FileFormatMIDI` (pitch bend, portamento), `Processor` (decibels),
+    compressor, saturation `tanh`, pitch), `MIDIRenderer` (pitch bend, portamento; in `FileFormatMIDI` until 2026-12-31), `Processor` (decibels),
     `DLSSoundBank` (an integer result): audio never enters a replayed or hashed state, and the MIDI noise is already
     `std::random_device`; the double sites — `SolarSystem` and `Astronomy` (`exp`, `log`, `log10`), `getE()` until its
     deletion: the wrappers send a double to the standard library by rule. The measurement found wrong results on MSVC

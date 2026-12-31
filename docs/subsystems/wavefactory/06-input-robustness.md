@@ -16,7 +16,7 @@ in Release **and** under ASan/UBSan via `ctest`.
   `WaveFactoryFrequency.fromHzKeepsTheRangeAndTheNamedRates`, `WaveFactoryProcessor.aResampleOutsideTheConverterRatioIsRefused`.
   Green on Linux, macOS and Windows (2026-11-06, base c201227). Not yet seen at runtime: no run has requested a
   22 255 Hz file (`city` loads its door slam only when a door slams).
-- **MIDI — zero time division** (`FileFormatMIDI::parseHeader`): `division == 0` is now rejected.
+- **MIDI — zero time division** (`MIDIRenderer::parseHeader`): `division == 0` is now rejected.
   It is the divisor in the tick→sample tempo conversion; unchecked it produces `+inf` and the cast
   to a `uint32_t` sample count is UB.
 - **MIDI — the rendered duration (2026-10-17, the coverage pass; owner decision: 30 minutes for both renderers)**: a

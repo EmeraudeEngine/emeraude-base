@@ -5,10 +5,10 @@
 - **Region system**: Use `setRegion()`/`resetRegion()` for sub-buffer operations
 - **Type conversion**: Use `dataConversion<>()` for int16_t <-> float conversion
 - **Performance**: Synthesizer methods are optimized for single-channel processing
-- **MIDI End of Track**: Always handle meta event 0x2F to properly terminate parsing. The next chunk starts where the LENGTH of this one says, not after that event. See: `FileFormatMIDI.hpp`, `parseNextTrack()`, `parseTrack()`
-- **MIDI Tempo Map**: Use `TempoMap::samplesAt()` for every position, notes and controls; never add up truncated gaps. See: `FileFormatMIDI.hpp`, `TempoMap`
+- **MIDI End of Track**: Always handle meta event 0x2F to properly terminate parsing. The next chunk starts where the LENGTH of this one says, not after that event. See: `MIDIRenderer.hpp`, `parseNextTrack()`, `parseTrack()`
+- **MIDI Tempo Map**: Use `TempoMap::samplesAt()` for every position, notes and controls; never add up truncated gaps. See: `MIDIRenderer.hpp`, `TempoMap`
 - **MIDI channel state**: a control event has its meaning in `ChannelState::apply()` only, and a renderer reads the state at ITS time, never the state at the end of the file (2026-12-30). See: `04-technical-details.md`
-- **MIDI EOF Safety**: `readVariableLength()` must check for EOF to prevent infinite loops on truncated files. See: `FileFormatMIDI.hpp:readVariableLength()`
+- **MIDI EOF Safety**: `readVariableLength()` must check for EOF to prevent infinite loops on truncated files. See: `MIDIRenderer.hpp:readVariableLength()`
 - **A stopped read is not a failure: it logs an information, never an error (2026-11-27).** The caller gets
   `false`; the format says "stopped" at the Info level (`FileFormatSNDFile`, `Processor::resample()`, both MIDI
   renderers). `FileFormatMIDI::processIStream()` added "failed to render audio !" at the Error level on top of the

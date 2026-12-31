@@ -36,7 +36,10 @@
 #include <cstdint>
 #include <filesystem>
 #include <initializer_list>
+#include <limits>
 #include <memory>
+#include <optional>
+#include <span>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -50,7 +53,9 @@
 #include "IO/MemoryStream.hpp"
 #include "Logging/Severity.hpp"
 #include "WaveFactory/FileFormatJSON.hpp"
+#include "Thread.hpp"
 #include "WaveFactory/FileFormatMIDI.hpp"
+#include "WaveFactory/MIDIRenderer.hpp"
 #include "WaveFactory/FileFormatSNDFile.hpp"
 #include "WaveFactory/Processor.hpp"
 #include "WaveFactory/Types.hpp"
@@ -555,12 +560,12 @@ namespace EmEn::Base::WaveFactory
 
 	TEST(WaveFactoryMIDI, theAdditiveRendererStealsTheOldestVoiceBeyondItsPolyphony)
 	{
-		static_assert(FileFormatMIDI< int16_t >::MaxAdditiveVoices == 256);
+		static_assert(MIDIRenderer::MaxAdditiveVoices == 256);
 
 		/* 300 notes, one per sample, all held to sample 10 000: from the 257th on, each start steals the oldest voice. */
 		auto notes = staggeredHeldNotes(300);
 
-		EXPECT_EQ(FileFormatMIDI< int16_t >::stealOldestVoices(notes), 44U);
+		EXPECT_EQ(MIDIRenderer::stealOldestVoices(notes), 44U);
 		EXPECT_EQ(notes[0].endSample, 256U);
 		EXPECT_EQ(notes[43].endSample, 299U);
 		EXPECT_EQ(notes[44].endSample, 10000U);
@@ -571,7 +576,7 @@ namespace EmEn::Base::WaveFactory
 		/* Notes that do not overlap are never stolen. */
 		auto sequence = backToBackNotes(1000);
 
-		EXPECT_EQ(FileFormatMIDI< int16_t >::stealOldestVoices(sequence), 0U);
+		EXPECT_EQ(MIDIRenderer::stealOldestVoices(sequence), 0U);
 	}
 
 	/* The measured stop latency of the additive renderer: four notes held 30 minutes at 48 kHz (~14 s of CPU unstopped), a
@@ -894,6 +899,94 @@ namespace EmEn::Base::WaveFactory
 			return energyA > 0.0 && energyB > 0.0 ? product / std::sqrt(energyA * energyB) : 0.0;
 		}
 
+		/* Ten seconds: a melody of half seconds over a bass, a drum, a bend, and a pedal. */
+		std::vector< std::byte >
+		phrase () noexcept
+		{
+			TrackWriter track;
+
+			track.add(0, {0xC0, 4}).add(0, {0xC1, 38}).add(0, {0xB0, 91, 40}).add(0, {0xB1, 7, 90});
+
+			for ( int beat = 0; beat < 20; ++beat )
+			{
+				const int note = 60 + ((beat * 5) % 12);
+
+				track.add(0, {0x90, note, 100}).add(0, {0x91, note - 24, 90}).add(0, {0x99, 36, 110}).add(0, {0xE0, 0, 64 + (beat % 3)});
+				track.add(OneSecond / 2, {0x80, note, 0}).add(0, {0x81, note - 24, 0});
+			}
+
+			return track.file();
+		}
+
+		/* Fills the output by pieces of so many frames, and gives the frames written. */
+		size_t
+		renderByPieces (MIDIRenderer & renderer, std::span< float > output, size_t pieceFrames) noexcept
+		{
+			size_t written = 0;
+
+			while ( written * 2 < output.size() )
+			{
+				const auto left = output.subspan(written * 2);
+				const auto count = renderer.render(left.first(std::min(pieceFrames * 2, left.size())));
+
+				if ( count == 0 )
+				{
+					break;
+				}
+
+				written += count;
+			}
+
+			return written;
+		}
+
+		/* How far the half second of the song that follows a seek is from the same one of the whole song: the energy of the
+		 * difference, over its energy. Nothing when the seek or the rendering failed. */
+		std::optional< double >
+		distanceAfterSeek (MIDIRenderer & renderer, const std::vector< float > & song, uint32_t frame) noexcept
+		{
+			std::vector< float > heard(4000);
+
+			if ( !renderer.seek(frame) || renderer.position() != frame || renderer.render(heard) * 2 != heard.size() )
+			{
+				return std::nullopt;
+			}
+
+			const auto expected = std::span{song}.subspan(static_cast< size_t >(frame) * 2, heard.size());
+			double difference = 0.0;
+			double energy = 0.0;
+
+			for ( size_t index = 0; index < heard.size(); ++index )
+			{
+				const auto reference = static_cast< double >(expected[index]);
+				const auto gap = static_cast< double >(heard[index]) - reference;
+
+				difference += gap * gap;
+				energy += reference * reference;
+			}
+
+			return difference / energy;
+		}
+
+		/* Renders the song to its end, and gives its loudest sample. */
+		int
+		loudestSample (MIDIRenderer & renderer, std::vector< int16_t > & samples, float gain) noexcept
+		{
+			int loudest = 0;
+
+			while ( !renderer.isFinished() )
+			{
+				const auto frames = renderer.render(samples, gain);
+
+				for ( const auto sample : std::span{samples}.first(frames * 2) )
+				{
+					loudest = std::max(loudest, std::abs(static_cast< int >(sample)));
+				}
+			}
+
+			return loudest;
+		}
+
 		/* Both renderers: the additive one (no SoundFont), then TinySoundFont. */
 		class WaveFactoryMIDISong : public ::testing::TestWithParam< bool >
 		{
@@ -919,6 +1012,18 @@ namespace EmEn::Base::WaveFactory
 					EXPECT_TRUE(decodeMidi(file, wave, m_soundfont.get()));
 
 					return wave;
+				}
+
+				/* The options of a renderer, at 4 kHz. */
+				[[nodiscard]]
+				ReadOptions
+				options () const noexcept
+				{
+					ReadOptions options;
+					options.synthesisFrequency = Frequency::PCM4000Hz;
+					options.soundfont = m_soundfont.get();
+
+					return options;
 				}
 
 			private:
@@ -949,6 +1054,123 @@ namespace EmEn::Base::WaveFactory
 
 		EXPECT_GT(levelBetween(wave, {0.05, 0.45}, 0), 10.0 * levelBetween(wave, {0.05, 0.45}, 1));
 		EXPECT_GT(levelBetween(wave, {2.55, 2.95}, 1), 10.0 * levelBetween(wave, {2.55, 2.95}, 0));
+	}
+
+	TEST_P(WaveFactoryMIDISong, aSongRenderedByPiecesIsTheSameSong)
+	{
+		const auto file = phrase();
+		std::vector< float > whole(240000);
+		std::vector< float > pieces(240000);
+
+		MIDIRenderer atOnce{this->options()};
+		ASSERT_TRUE(atOnce.open(file));
+		const auto frames = atOnce.render(whole);
+
+		MIDIRenderer byPieces{this->options()};
+		ASSERT_TRUE(byPieces.open(file));
+
+		/* Pieces that fall on no boundary of the renderer. */
+		EXPECT_EQ(renderByPieces(byPieces, std::span{pieces}.first(frames * 2), 37), frames);
+		EXPECT_EQ(byPieces.position(), frames);
+		EXPECT_TRUE(atOnce.isFinished());
+		EXPECT_EQ(whole, pieces);
+		EXPECT_EQ(atOnce.peak(), byPieces.peak());
+	}
+
+	TEST_P(WaveFactoryMIDISong, aSeekFindsTheSongAgain)
+	{
+		/* Ten seconds of notes: the seek goes through the notes before it without playing them. */
+		const auto file = phrase();
+		std::vector< float > whole(80000);
+
+		MIDIRenderer renderer{this->options()};
+		ASSERT_TRUE(renderer.open(file));
+		static_cast< void >(renderer.render(whole));
+
+		for ( const uint32_t frame : {0U, 1000U, 30001U, 34567U} )
+		{
+			/* Not the same samples: the reverb and the slow waves have another past. */
+			EXPECT_LT(distanceAfterSeek(renderer, whole, frame).value_or(1.0), 0.01) << "at the frame " << frame;
+		}
+
+		/* Beyond the end: its end. */
+		EXPECT_TRUE(renderer.seek(std::numeric_limits< uint32_t >::max()));
+		EXPECT_GE(renderer.position(), renderer.songFrames());
+	}
+
+	TEST_P(WaveFactoryMIDISong, theEstimatedPeakGivesTheLevelOfTheWholeSong)
+	{
+		const auto file = phrase();
+		auto options = this->options();
+		options.synthesisFrequency = Frequency::PCM48000Hz;
+
+		MIDIRenderer renderer{options};
+		ASSERT_TRUE(renderer.open(file));
+
+		std::vector< int16_t > samples(48000);
+		const auto estimated = MIDIRenderer::estimate(file, options).value_or(MIDIRenderer::Estimation{});
+
+		ASSERT_GT(estimated.peak, 0.0F);
+
+		const auto loudest = loudestSample(renderer, samples, estimated.gain());
+
+		/* 95 % of the scale, within 2 dB. */
+		EXPECT_GT(loudest, 24700);
+		EXPECT_LE(loudest, 32767);
+		EXPECT_NEAR(static_cast< double >(renderer.peak() / estimated.peak), 1.0, 0.26);
+
+		EXPECT_NEAR(estimated.seconds, static_cast< double >(renderer.heardFrames()) / 48000.0, 0.5);
+
+		/* Four times too loud: bent, never wrapped around. */
+		ASSERT_TRUE(renderer.seek(0));
+		ASSERT_EQ(renderer.render(samples, 4.0F / estimated.peak), 24000U);
+		EXPECT_TRUE(std::ranges::all_of(samples, [] (int16_t sample) { return sample > -32768; }));
+	}
+
+	TEST_P(WaveFactoryMIDISong, severalSongsRenderAtTheSameTime)
+	{
+		/* One SoundFont, four threads: the same song each time (ThreadSanitizer reads this test too). */
+		const auto file = phrase();
+		const auto options = this->options();
+		std::vector< std::vector< float > > songs(4);
+
+		{
+			std::vector< EmEn::Base::Thread > threads(songs.size());
+
+			for ( size_t index = 0; index < threads.size(); ++index )
+			{
+				ASSERT_TRUE(threads[index].start([&file, &options, &song = songs[index]] () {
+					for ( int times = 0; times < 3; ++times )
+					{
+						MIDIRenderer renderer{options};
+
+						song.assign(80000, 0.0F);
+
+						if ( !renderer.open(file) || renderer.render(song) == 0 )
+						{
+							song.clear();
+						}
+					}
+				}));
+			}
+		}
+
+		ASSERT_FALSE(songs.front().empty());
+
+		for ( const auto & song : songs )
+		{
+			EXPECT_EQ(song, songs.front());
+		}
+	}
+
+	TEST_P(WaveFactoryMIDISong, aRendererWithoutASongIsSilent)
+	{
+		std::vector< float > samples(512, 1.0F);
+		MIDIRenderer renderer{this->options()};
+
+		EXPECT_EQ(renderer.render(samples), 0U);
+		EXPECT_FALSE(renderer.seek(0));
+		EXPECT_FALSE(renderer.isFinished());
 	}
 
 	TEST_P(WaveFactoryMIDISong, theReverbIsTheOneTheSongAsksFor)

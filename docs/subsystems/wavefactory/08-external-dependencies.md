@@ -12,6 +12,6 @@ dependencies unconditionally.
     **one** translation unit. The `emeraude_base` **library deliberately does NOT compile it** — the
     host application owns the single instance (emeraude-engine: `Audio/SoundfontResource.cpp`).
     Defining it in the library too would yield duplicate `tsf_*` symbols at the host's final link.
-  - For base's own unit tests (which instantiate `FileFormatMIDI`, whose `renderToWave()` odr-uses
+  - For base's own unit tests (which use `MIDIRenderer`, whose rendering odr-uses
     the SF2 path), the implementation is compiled into the **test binary only** via
     `src/Testing/TinySoundFontImpl.cpp` (added to `EMERAUDE_BASE_TEST_SOURCES`).

@@ -30,9 +30,9 @@ Fixed:
 | `TriangleMesh` hierarchy, the median fallback of the surface area heuristic (`std::nth_element`) | equal centroids, AND the order inside each half (left open even with a total comparator); the mesh keeps its triangles in leaf order | `std::sort` of the range on (centroid, triangle index). Reached only when no bin boundary has a finite cost (an overflowing extent): no test of the suite reaches it (probe, 2026-12-20) |
 | `ShapeDecimator::CollapseCandidate` (the collapse queue) | cost, then a 64-bit hash: two candidates with one hash (a collision) were the only order left to the library | then (v0, v1, generations): the collision case the earlier note left to the library is closed |
 | `FileFormatMDx`, a vertex's weights by bias, the four strongest kept (`std::partial_sort`) | equal biases: which joints survive | ties on the joint index, ascending (owner decision, `vertexfactory/07`) |
-| `FileFormatMIDI`, the tempo and control events by tick | same tick: the final tempo, the controller value | file order (a parse sequence number) (owner decision, `wavefactory/07`) |
-| `FileFormatMIDI`, the rendering timeline by tick | same tick: a retrigger, a controller and its note | explicit priority; the controls in file order, the notes by channel, note, position (owner decision, amended 2026-12-30, `wavefactory/07`) |
-| `FileFormatMIDI`, the notes still active at the end of a track (a hash map walked) | their order in the note list, kept by the stable sort after it | an ordered map (`std::map`): closed by channel, then note |
+| `MIDIRenderer`, the tempo and control events by tick | same tick: the final tempo, the controller value | file order (a parse sequence number) (owner decision, `wavefactory/07`) |
+| `MIDIRenderer`, the rendering timeline by tick | same tick: a retrigger, a controller and its note | explicit priority; the controls in file order, the notes by channel, note, position (owner decision, amended 2026-12-30, `wavefactory/07`) |
+| `MIDIRenderer`, the notes still active at the end of a track (a hash map walked) | their order in the note list, kept by the stable sort after it | an ordered map (`std::map`): closed by channel, then note |
 | `HTTPRequest::toString()` / `HTTPResponse::toString()`, the fields (a hash map walked) | the bytes on the wire | sorted by lowercase name (owner decision, `source-tree/24`) |
 
 Proven harmless:
@@ -41,7 +41,7 @@ Proven harmless:
 |---|---|
 | `ShapeSplitter`, a component's triangle indices (`std::ranges::sort`) | plain distinct integers: a total order |
 | `ShapeDecimator`, the surviving triangles (`std::ranges::stable_sort`) | stable |
-| `FileFormatMIDI`, the notes by start (`std::stable_sort`) | stable, over an input that is now deterministic |
+| `MIDIRenderer`, the notes by start (`std::stable_sort`) | stable, over an input that is now deterministic |
 | `Contacts/HalfSpace`, `ManifoldMerge`, `TriangleMesh` vertex weld and edge sorts | already total (index or triangle as the last key), each one commented |
 | `XRayAnalyzer`, a pixel's depths; `Contacts/CapsuleBox`, the break parameters | plain float sorts: two equal floats are the same value (±0 aside, and what follows only counts `d <= z` or evaluates at the break, the same for both) |
 | `TreeSkinner`, the walk of the crowding counts | a maximum: order-free (commented) |
