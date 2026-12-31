@@ -373,7 +373,8 @@ namespace EmEn::Base::WaveFactory
 				/* NOTE: Never negative: the rounding of a strike's time gave an infinite level. */
 				const float local = std::max(time - (strike * bursts.spacing), 0.0F);
 
-				if ( local < attack )
+				/* NOTE: The first test says nothing new, but MSVC's optimizer sees a division by 0 without it (C4723). */
+				if ( attack > 0.0F && local < attack )
 				{
 					return local / attack;
 				}

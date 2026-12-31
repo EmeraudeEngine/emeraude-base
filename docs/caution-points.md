@@ -239,6 +239,16 @@ instantiation keeps its precision and the rounding is stated.
 **Catch it on Linux before pushing:** compile the translation unit with GCC `-Wfloat-conversion`
 ("conversion from 'double' to 'float' changes value") — it flagged exactly the two lines MSVC did.
 
+### A division guarded by a comparison is a "divide by 0" once its divisor is a constant 0 — MSVC `/WX` C4723 (2026-12-31)
+
+`DrumSynthesizer.cpp` returned `local / attack` under `if ( local < attack )`, `local` being 0 or more: an attack of 0 never
+gets there. One caller sets the attack to the constant 0; MSVC's optimizer inlines the function, sees `x / 0` and reports
+**C4723** "potential divide by 0", an error under `/WX`: the base did not build in Release on Windows, once published. It
+comes from the optimizer: Debug and the ASan tree build without a word, and so do GCC and clang, in every configuration.
+
+**Fix:** test the divisor itself, `if ( attack > 0.0F && local < attack )`. **Before pushing** a division whose divisor may
+be a constant 0 in one of its callers: write that test, even where another condition implies it.
+
 ### A template's local constant shadows a name of the INCLUDING file — MSVC `/WX` C4459 (Sep 2026)
 
 `CurveTessellation::subdivided()` declared a local `constexpr auto Slack`; the unit test that instantiates it has its
