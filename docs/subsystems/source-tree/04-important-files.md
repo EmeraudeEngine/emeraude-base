@@ -15,6 +15,7 @@
 - `Animation/LoopClosing.hpp` - A clip made to end where it starts ([`50-animation-loop-closing.md`](50-animation-loop-closing.md))
 - `Animation/HandPlacer.hpp` - The hands of a character on what they hold ([`51-animation-hands.md`](51-animation-hands.md))
 - `Animation/AimTurner.hpp`, `Animation/PlaceFollower.hpp`, `Animation/AngleCopier.hpp`, `Animation/RangedAngle.hpp`, `Animation/LevelHeading.hpp` - A turret that aims, a camera that follows, a gear that copies ([`52-animation-aim-follow-copy.md`](52-animation-aim-follow-copy.md))
+- `Animation/RagdollRig.hpp` - The bodies of a character that is left to fall ([`54-animation-ragdoll-rig.md`](54-animation-ragdoll-rig.md))
 
 ### Math (critical)
 - `Vector.hpp` - 2D/3D/4D vectors

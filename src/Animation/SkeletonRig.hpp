@@ -110,6 +110,28 @@ namespace EmEn::Base::Animation
 	};
 
 	/**
+	 * @brief A part of the body that has a weight of its own when the physics moves it, by the name of the joint it turns about.
+	 */
+	struct BodyPartDescription final
+	{
+		std::string joint;
+		/** @brief Its weight beside the others, in any unit: their sum is the whole body. */
+		float mass{0.0F};
+		/** @brief How far it leans to any side from the middle of its range, in degrees, up to 180. A knee or an elbow has none: it folds as its limb says. */
+		float swing{0.0F};
+		/** @brief How far it turns about its own length to each side, in degrees, up to 180. */
+		float twist{0.0F};
+		/** @brief Where it points in the middle of its range, in the character in its bind pose. Nothing: where it points there. */
+		std::optional< Math::Vector< 3, float > > middle{std::nullopt};
+		/** @brief What the measured width and depth are multiplied by, when the clothes make the part too large. */
+		float thickness{1.0F};
+		/** @brief The same for the measured length. */
+		float length{1.0F};
+		/** @brief Whether it is something the character holds, a sword, a shield: it is no part of a character without one, whose meshes have no vertex on that joint. */
+		bool isHeld{false};
+	};
+
+	/**
 	 * @brief What the joints of a skeleton are, by their names: shared by all the characters of that skeleton.
 	 */
 	struct SkeletonDescription final
@@ -124,6 +146,8 @@ namespace EmEn::Base::Animation
 		std::vector< GazeDescription > gaze;
 		/** @brief The arms whose hands can hold something, one a side at most. Empty for a character that never holds anything. */
 		std::vector< ArmDescription > arms;
+		/** @brief The parts of the body the physics moves once the character is left to fall, the pelvis among them. Empty for one that never does. */
+		std::vector< BodyPartDescription > parts;
 
 		/**
 		 * @brief Returns the first leg of a side.

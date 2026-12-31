@@ -81,6 +81,7 @@
 #include "Animation/PlaceFollower.hpp"
 #include "Animation/PlaybackWrap.hpp"
 #include "Animation/PoseDifference.hpp"
+#include "Animation/RagdollRig.hpp"
 #include "Animation/RangedAngle.hpp"
 #include "Animation/Skeleton.hpp"
 #include "Animation/SkeletonRig.hpp"
@@ -456,6 +457,14 @@ template class EmEn::Base::Animation::PlaceFollower<>;
 template class EmEn::Base::Animation::PlaceFollower< double >;
 template struct EmEn::Base::Animation::PlaybackPosition<>;
 template struct EmEn::Base::Animation::QuaternionKeyFrame<>;
+template struct EmEn::Base::Animation::BoundVertex<>;
+template struct EmEn::Base::Animation::PartPlace<>;
+template struct EmEn::Base::Animation::PartRange<>;
+template struct EmEn::Base::Animation::PartShape<>;
+template struct EmEn::Base::Animation::RagdollPart<>;
+template class EmEn::Base::Animation::RagdollRig<>;
+template class EmEn::Base::Animation::RagdollRig< double >;
+template void EmEn::Base::Animation::appendBoundVertices(const EmEn::Base::VertexFactory::Shape< float, uint32_t > &, const EmEn::Base::Animation::Skin< float > &, std::vector< EmEn::Base::Animation::BoundVertex< float > > &) noexcept;
 template class EmEn::Base::Animation::RangedAngle<>;
 template class EmEn::Base::Animation::RangedAngle< double >;
 template class EmEn::Base::Animation::Skeleton<>;

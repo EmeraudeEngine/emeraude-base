@@ -45,12 +45,10 @@
 #include "Animation/GazeTurner.hpp"
 #include "Animation/Joint.hpp"
 #include "Animation/JointPose.hpp"
-#include "Animation/LimbReach.hpp"
 #include "Animation/Skeleton.hpp"
 #include "Animation/SkeletonRig.hpp"
 #include "Math/Base.hpp"
 #include "Math/Quaternion.hpp"
-#include "Math/TwistAngle.hpp"
 #include "Math/Vector.hpp"
 
 using namespace EmEn::Base;
@@ -142,7 +140,8 @@ namespace
 				{.joints = {.upper = "RightThigh", .middle = "RightShin", .end = "RightFoot"}, .toe = {}, .side = BodySide::Right}
 			},
 			.gaze = std::move(gaze),
-			.arms = {}
+			.arms = {},
+			.parts = {}
 		};
 	}
 

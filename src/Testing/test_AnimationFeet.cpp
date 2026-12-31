@@ -124,7 +124,8 @@ namespace
 				{.joints = {.upper = "RightThigh", .middle = "RightShin", .end = "RightFoot"}, .toe = "RightToe", .leastFold = 0.0F, .mostFold = 150.0F, .side = BodySide::Right}
 			},
 			.gaze = {},
-			.arms = {}
+			.arms = {},
+			.parts = {}
 		};
 	}
 

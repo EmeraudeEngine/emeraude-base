@@ -79,6 +79,7 @@
 - **LoopClosing** (2026-12-30): a clip that ends where it starts — see [`50-animation-loop-closing.md`](50-animation-loop-closing.md)
 - **HandPlacer** (2026-12-30): the hands on a weapon, a lever — see [`51-animation-hands.md`](51-animation-hands.md)
 - **AimTurner**, **PlaceFollower**, **AngleCopier** (2026-12-30): what aims, follows or copies an angle, no skeleton needed — see [`52-animation-aim-follow-copy.md`](52-animation-aim-follow-copy.md)
+- **RagdollRig** (2026-12-31): the bodies the physics moves a character with, measured on its meshes — see [`54-animation-ragdoll-rig.md`](54-animation-ragdoll-rig.md)
 - No thread, no allocation, no resource: the playback of a named clip and the skinning stay the engine's. Consumed by `src/Animations/` for runtime evaluation and by loaders (GLTF, MD5)
 
 **Math/** - Complete 2D/3D math library

@@ -160,7 +160,8 @@ namespace
 				{.joints = {.upper = "RightThigh", .middle = "RightShin", .end = "RightFoot"}, .toe = {}, .side = BodySide::Right}
 			},
 			.gaze = {},
-			.arms = std::move(arms)
+			.arms = std::move(arms),
+			.parts = {}
 		};
 	}
 

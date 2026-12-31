@@ -151,6 +151,7 @@ set(EMERAUDE_BASE_TEST_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationLimb.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationLoopClosing.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationPlaces.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationRagdoll.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_AnimationSkin.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_Any.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/Testing/test_BaseUtility.cpp
