@@ -26,6 +26,10 @@
 - Utilities: `mix()`, `reverse()`, `normalize()`
 - See: `Synthesizer.hpp`
 
+**DrumSynthesizer** - The percussion of the additive MIDI renderer (`04-technical-details.md` § The drums)
+- `render(note, sampleRate)`: one hit, mono float
+- See: `DrumSynthesizer.hpp`
+
 **SFXScript<T>** - JSON-based procedural sound effects
 - Parses JSON definitions for multi-track audio generation
 - Creates one mono `Synthesizer` per track, then interleaves for stereo output

@@ -1034,6 +1034,24 @@ namespace EmEn::Base::WaveFactory
 		EXPECT_LT(levelBetween(wave, {seconds - 0.05, seconds}), 0.001 * levelBetween(wave, {0.2, 0.9}));
 	}
 
+	TEST(WaveFactoryMIDI, aDrumRingsWhateverItsNoteAndIsCutByItsVoice)
+	{
+		/* A crash held for 1/80 s rings on, and the song waits for it. */
+		Wave< int16_t > crash;
+
+		ASSERT_TRUE(decodeMidi(TrackWriter{}.add(0, {0x99, 49, 127}).add(OneSecond / 80, {0x89, 49, 0}).file(), crash));
+		EXPECT_GT(secondsOf(crash), 1.5);
+		EXPECT_GT(levelBetween(crash, {0.3, 0.4}), 0.1 * levelBetween(crash, {0.0, 0.1}));
+
+		/* An open hi-hat, alone, then closed after 0.1 s. */
+		Wave< int16_t > open;
+		Wave< int16_t > closed;
+
+		ASSERT_TRUE(decodeMidi(TrackWriter{}.add(0, {0x99, 46, 127}).add(OneSecond, {0x89, 46, 0}).file(), open));
+		ASSERT_TRUE(decodeMidi(TrackWriter{}.add(0, {0x99, 46, 127}).add(OneSecond / 10, {0x99, 42, 1}).add(OneSecond, {0x89, 46, 0}).file(), closed));
+		EXPECT_LT(levelBetween(closed, {0.12, 0.2}), 0.1 * levelBetween(open, {0.12, 0.2}));
+	}
+
 	TEST(WaveFactoryMIDI, thePedalWrittenAfterTheLastNoteHoldsItsRingOut)
 	{
 		const std::unique_ptr< tsf, decltype(&tsf_close) > soundfont{tsf_load_filename(TestSoundFont.string().c_str()), &tsf_close};

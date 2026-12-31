@@ -92,8 +92,8 @@ with them: 186 songs of 397 change program after their first note. The other def
 - Constant-power panning for natural sound
 
 **Instrument families (additive renderer):** each family is a sum of sines, `Synthesizer::generateWaveformSample()`: a list
-of partials (multiple of the note, amplitude). Percussive (112-119) and SoundFX (120-127) are one sine; the channel 10 is a
-noise burst.
+of partials (multiple of the note, amplitude). Percussive (112-119) and SoundFX (120-127) are one sine; the channel 10 is
+the drum synthesizer below.
 - ⚠️ It takes the count of CYCLES since the start of the note, never a phase wrapped to [0, 1): a partial that is not a
   multiple of the note (the sub-octave of the organ, the second oscillator of the pad, the metallic partials of the effects)
   restarted at each cycle and was not heard; the organ had a constant offset of 0.111 instead (2026-12-30).
@@ -157,6 +157,20 @@ noise burst.
 - Polyphonic Key Pressure read but not applied
 - No streaming mode (full pre-rendering to buffer)
 - A damaged file plays the tracks it holds, with a warning (`06-input-robustness.md`)
+
+**The drums (additive renderer, 2026-12-31):** `DrumSynthesizer` generates the 61 percussion notes of General MIDI 2 (27 to 87)
+in the manner of the analog rhythm machines, TR-808 and TR-909 (owner decision: that style, not a realistic kit). A drum is a
+line of its table of recipes: two tones with a sweep, a filtered noise, the six square oscillators of a cymbal, a number of
+strikes, a saturation. Until then every drum was the same burst of noise, as long as its note.
+- A hit has its own length, whatever the length of its note, and the song waits for the last ones. It is cut (3 ms) by the
+  next hit on its voice (`voiceOf()`): the closed, pedal and open hi-hats share one. That cut bounds the cost.
+- Each drum of a song is generated once (`FileFormatMIDI::buildDrumKit()`), then mixed: the volume, the expression and the pan
+  of the channel follow the song; the bend, the tremolo and CC#120 do not touch it.
+- The levels were fitted on two General MIDI banks, each drum against a C4 of the piano (A-weighted, the loudest 200 ms), then
+  the bass drums raised on purpose. ⚠️ A test tone alone hides a wrong balance: compare the drums and the music of real songs.
+- A note outside 27-87 is silent, as in a SoundFont without it (the MT-32 songs use 88).
+- The same samples at each rendering (the noise was not reproducible before).
+- Tests `WaveFactoryDrumSynthesizer.*`, `WaveFactoryMIDI.aDrumRingsWhateverItsNoteAndIsCutByItsVoice`.
 
 **The end of a song (SoundFont, 2026-12-31):** the rendering goes on after the quarter note that follows the last note until
 nothing is heard, -80 dB under the peak of the song, for 10 s at most, the last of them fading out
