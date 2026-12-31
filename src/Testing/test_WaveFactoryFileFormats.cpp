@@ -30,6 +30,7 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -55,6 +56,7 @@
 #include "WaveFactory/FileFormatJSON.hpp"
 #include "Thread.hpp"
 #include "WaveFactory/FileFormatMIDI.hpp"
+#include "WaveFactory/MIDILiveControls.hpp"
 #include "WaveFactory/MIDIRenderer.hpp"
 #include "WaveFactory/FileFormatSNDFile.hpp"
 #include "WaveFactory/Processor.hpp"
@@ -1125,6 +1127,335 @@ namespace EmEn::Base::WaveFactory
 		ASSERT_TRUE(renderer.seek(0));
 		ASSERT_EQ(renderer.render(samples, 4.0F / estimated.peak), 24000U);
 		EXPECT_TRUE(std::ranges::all_of(samples, [] (int16_t sample) { return sample > -32768; }));
+	}
+
+	/* A song driven while it is rendered (2026-12-31): its speed, its channels, its instruments. */
+	namespace
+	{
+		/* Renders so many seconds at 4 kHz (fewer at the end of the song), stereo interleaved. */
+		std::vector< float >
+		renderSeconds (MIDIRenderer & renderer, double seconds) noexcept
+		{
+			std::vector< float > samples(static_cast< size_t >(seconds * 4000.0) * 2);
+
+			samples.resize(renderer.render(samples) * 2);
+
+			return samples;
+		}
+
+		/* The level (RMS) of such samples over an interval, both sides. */
+		double
+		levelOf (std::span< const float > samples, Interval interval) noexcept
+		{
+			const auto first = std::min(static_cast< size_t >(interval.from * 4000.0) * 2, samples.size());
+			const auto last = std::min(static_cast< size_t >(interval.to * 4000.0) * 2, samples.size());
+			double sum = 0.0;
+
+			for ( const auto sample : samples.subspan(first, last - first) )
+			{
+				sum += static_cast< double >(sample) * static_cast< double >(sample);
+			}
+
+			return last > first ? std::sqrt(sum / static_cast< double >(last - first)) : 0.0;
+		}
+
+		/* How many times the left side goes above zero over an interval, for each second: the pitch of a lone note. */
+		double
+		risesPerSecond (std::span< const float > samples, Interval interval) noexcept
+		{
+			size_t rises = 0;
+
+			for ( auto frame = static_cast< size_t >(interval.from * 4000.0) + 1; frame < static_cast< size_t >(interval.to * 4000.0); ++frame )
+			{
+				rises += samples[(frame - 1) * 2] <= 0.0F && samples[frame * 2] > 0.0F ? 1U : 0U;
+			}
+
+			return static_cast< double >(rises) / (interval.to - interval.from);
+		}
+
+		MIDIChange
+		speedTo (float speed, float seconds = 0.0F) noexcept
+		{
+			return {.target = MIDIChange::Target::Speed, .value = speed, .seconds = seconds};
+		}
+
+		MIDIChange
+		familyTo (InstrumentFamily family, float level, MIDIMoment moment = MIDIMoment::Now) noexcept
+		{
+			return {.target = MIDIChange::Target::Family, .index = static_cast< uint8_t >(family), .value = level, .moment = moment};
+		}
+
+		/* An organ, eight seconds of one note. */
+		std::vector< std::byte >
+		longOrgan () noexcept
+		{
+			return TrackWriter{}.add(0, {0xC0, 19}).add(0, {0x90, 60, 100}).add(OneSecond * 8, {0x80, 60, 0}).file();
+		}
+
+		/* A woodblock on each beat (half a second), twelve of them, in 3/4 or as the file says nothing: 4/4. */
+		std::vector< std::byte >
+		beats (bool isThreeFour) noexcept
+		{
+			TrackWriter track;
+
+			if ( isThreeFour )
+			{
+				track.add(0, {0xFF, 0x58, 0x04, 3, 2, 24, 8});
+			}
+
+			track.add(0, {0xC0, 115});
+
+			for ( int beat = 0; beat < 12; ++beat )
+			{
+				track.add(0, {0x90, 60, 110}).add(OneSecond / 2, {0x80, 60, 0});
+			}
+
+			return track.file();
+		}
+
+		/* A piano and a drum, with a bass or without. */
+		std::vector< std::byte >
+		trio (bool hasBass) noexcept
+		{
+			TrackWriter track;
+
+			track.add(0, {0xC0, 4}).add(0, {0xC1, 38}).add(0, {0xB0, 91, 40}).add(0, {0xB1, 91, 40});
+
+			for ( int beat = 0; beat < 6; ++beat )
+			{
+				track.add(0, {0x90, 60 + beat, 100}).add(0, {0x91, 36, hasBass ? 100 : 0}).add(0, {0x99, 36, 110});
+				track.add(OneSecond / 2, {0x80, 60 + beat, 0}).add(0, {0x81, 36, 0});
+			}
+
+			return track.file();
+		}
+
+		/* 480 short pads a hundredth of a second apart, a drum with each. */
+		std::vector< std::byte >
+		crowd () noexcept
+		{
+			TrackWriter track;
+
+			track.add(0, {0xC0, 89}).add(0, {0xC1, 95});
+
+			for ( int index = 0; index < 480; ++index )
+			{
+				const int channel = index % 2;
+				const int note = 24 + (index % 80);
+
+				track.add(0, {0x90 | channel, note, 100}).add(0, {0x99, 42 + ((index % 3) * 2), 100}).add(10, {0x80 | channel, note, 0});
+			}
+
+			return track.file();
+		}
+
+		/* The first seconds of a song, with a change asked at its start. Empty when one of them is refused. */
+		std::vector< float >
+		renderChanged (const ReadOptions & options, const std::vector< std::byte > & file, const MIDIChange & change, double seconds) noexcept
+		{
+			MIDIRenderer renderer{options};
+
+			return renderer.open(file) && renderer.change(change) ? renderSeconds(renderer, seconds) : std::vector< float >{};
+		}
+
+		/* The beats of such a song that are heard, one character each. */
+		std::string
+		heardBeats (std::span< const float > samples) noexcept
+		{
+			std::string heard;
+
+			for ( int beat = 0; beat < 12; ++beat )
+			{
+				const auto start = static_cast< double >(beat) * 0.5;
+
+				heard += levelOf(samples, {.from = start, .to = start + 0.02}) > 0.001 ? 'x' : '.';
+			}
+
+			return heard;
+		}
+	}
+
+	TEST_P(WaveFactoryMIDISong, aSongAskedForNothingIsTheSameSong)
+	{
+		const auto file = phrase();
+
+		MIDIRenderer written{this->options()};
+		ASSERT_TRUE(written.open(file));
+
+		MIDIRenderer asked{this->options()};
+		asked.setLive({});
+		ASSERT_TRUE(asked.open(file));
+		ASSERT_TRUE(asked.change(speedTo(1.0F, 2.0F)));
+		ASSERT_TRUE(asked.change(familyTo(InstrumentFamily::Bass, 1.0F, MIDIMoment::NextBar)));
+
+		EXPECT_EQ(renderSeconds(written, 12.0), renderSeconds(asked, 12.0));
+	}
+
+	TEST_P(WaveFactoryMIDISong, aSongTwiceAsFastKeepsItsPitch)
+	{
+		const auto file = longOrgan();
+
+		MIDIRenderer written{this->options()};
+		ASSERT_TRUE(written.open(file));
+		const auto slow = renderSeconds(written, 9.0);
+
+		MIDIRenderer fast{this->options()};
+		ASSERT_TRUE(fast.open(file));
+		ASSERT_TRUE(fast.change(speedTo(2.0F)));
+		const auto samples = renderSeconds(fast, 3.0);
+
+		EXPECT_EQ(fast.position(), 24000U);
+		EXPECT_NEAR(risesPerSecond(samples, {.from = 0.5, .to = 2.5}), risesPerSecond(slow, {.from = 0.5, .to = 2.5}), 5.0);
+
+		/* The note ends after four seconds, not eight. */
+		const auto end = renderSeconds(fast, 3.0);
+
+		EXPECT_GT(levelOf(end, {.from = 0.7, .to = 0.9}), 10.0 * levelOf(end, {.from = 1.8, .to = 2.0}));
+	}
+
+	TEST_P(WaveFactoryMIDISong, aNoteHeldWhenTheSpeedChangesEndsWithItsSong)
+	{
+		MIDIRenderer renderer{this->options()};
+		ASSERT_TRUE(renderer.open(longOrgan()));
+
+		/* Two seconds as written, then four times as fast: the six seconds left last a second and a half. */
+		const auto before = levelOf(renderSeconds(renderer, 2.0), {.from = 1.0, .to = 2.0});
+		ASSERT_TRUE(renderer.change(speedTo(4.0F)));
+		const auto after = renderSeconds(renderer, 3.0);
+
+		EXPECT_GT(levelOf(after, {.from = 1.2, .to = 1.4}), 0.5 * before);
+		EXPECT_LT(levelOf(after, {.from = 2.4, .to = 2.6}), 0.1 * before);
+	}
+
+	TEST_P(WaveFactoryMIDISong, theSpeedGlidesToItsNewValue)
+	{
+		MIDIRenderer renderer{this->options()};
+		ASSERT_TRUE(renderer.open(longOrgan()));
+		ASSERT_TRUE(renderer.change(speedTo(3.0F, 2.0F)));
+
+		/* From 1 to 3 over two seconds: four seconds of song, within a stretch. */
+		static_cast< void >(renderSeconds(renderer, 2.0));
+
+		EXPECT_NEAR(static_cast< double >(renderer.position()), 16000.0, 300.0);
+	}
+
+	TEST_P(WaveFactoryMIDISong, anInstrumentCutLeavesTheOthersAsTheyAre)
+	{
+		/* The bass cut, the song with it is the song without it. */
+		const auto options = this->options();
+		const auto expected = renderChanged(options, trio(false), speedTo(1.0F), 3.0);
+
+		ASSERT_FALSE(expected.empty());
+		EXPECT_NE(renderChanged(options, trio(true), speedTo(1.0F), 3.0), expected);
+		EXPECT_EQ(renderChanged(options, trio(true), familyTo(InstrumentFamily::Bass, 0.0F), 3.0), expected);
+		EXPECT_EQ(renderChanged(options, trio(true), {.target = MIDIChange::Target::Channel, .index = 1, .value = 0.0F}, 3.0), expected);
+	}
+
+	TEST_P(WaveFactoryMIDISong, aChangeWaitsForItsBeatOrItsBar)
+	{
+		/* Asked at 0.7 s: the next beat is at 1.0 s, the next bar at 1.5 s in 3/4 and at 2.0 s in 4/4. */
+		const auto heardAfter = [this] (bool isThreeFour, MIDIMoment moment) {
+			MIDIRenderer renderer{this->options()};
+
+			EXPECT_TRUE(renderer.open(beats(isThreeFour)));
+
+			auto samples = renderSeconds(renderer, 0.7);
+
+			EXPECT_TRUE(renderer.change(familyTo(InstrumentFamily::Percussive, 0.0F, moment)));
+
+			const auto rest = renderSeconds(renderer, 5.2);
+
+			samples.insert(samples.end(), rest.begin(), rest.end());
+
+			return heardBeats(samples);
+		};
+
+		EXPECT_EQ(heardAfter(false, MIDIMoment::NextBeat), "xx..........");
+		EXPECT_EQ(heardAfter(true, MIDIMoment::NextBar), "xxx.........");
+		EXPECT_EQ(heardAfter(false, MIDIMoment::NextBar), "xxxx........");
+	}
+
+	TEST_P(WaveFactoryMIDISong, anInstrumentThatComesBackOnABarHasItsAttack)
+	{
+		MIDIRenderer renderer{this->options()};
+		ASSERT_TRUE(renderer.open(beats(false)));
+
+		MIDILiveSettings silent;
+		ASSERT_TRUE(silent.apply(familyTo(InstrumentFamily::Percussive, 0.0F)));
+		renderer.setLive(silent);
+
+		auto change = familyTo(InstrumentFamily::Percussive, 1.0F, MIDIMoment::NextBar);
+		change.seconds = 0.05F;
+		auto samples = renderSeconds(renderer, 0.7);
+		ASSERT_TRUE(renderer.change(change));
+		const auto rest = renderSeconds(renderer, 5.2);
+		samples.insert(samples.end(), rest.begin(), rest.end());
+
+		EXPECT_EQ(heardBeats(samples), "....xxxxxxxx");
+		EXPECT_NEAR(levelOf(samples, {.from = 2.0, .to = 2.02}) / levelOf(samples, {.from = 3.0, .to = 3.02}), 1.0, 0.1);
+	}
+
+	TEST_P(WaveFactoryMIDISong, whatWasAskedSurvivesASeek)
+	{
+		MIDIRenderer renderer{this->options()};
+		ASSERT_TRUE(renderer.open(beats(false)));
+		ASSERT_TRUE(renderer.change(familyTo(InstrumentFamily::Percussive, 0.0F)));
+		ASSERT_TRUE(renderer.change(speedTo(2.0F)));
+		static_cast< void >(renderSeconds(renderer, 1.0));
+
+		/* The end of the song, then its start again, as a loop does. */
+		ASSERT_TRUE(renderer.seek(0));
+		EXPECT_EQ(heardBeats(renderSeconds(renderer, 2.0)), "............");
+		EXPECT_EQ(renderer.position(), 16000U);
+
+		/* A change that waits finds its bar again from the new place: 4.0 s of song. */
+		ASSERT_TRUE(renderer.change(speedTo(1.0F)));
+		ASSERT_TRUE(renderer.change(familyTo(InstrumentFamily::Percussive, 1.0F, MIDIMoment::NextBar)));
+		ASSERT_TRUE(renderer.seek(8400));
+		EXPECT_EQ(renderer.position(), 8400U);
+		const auto samples = renderSeconds(renderer, 3.0);
+
+		EXPECT_LT(levelOf(samples, {.from = 0.0, .to = 1.8}), 0.0001);
+		EXPECT_GT(levelOf(samples, {.from = 1.9, .to = 1.92}), 0.001);
+	}
+
+	TEST_P(WaveFactoryMIDISong, aChangeOutOfItsRangeIsRefused)
+	{
+		constexpr auto NotANumber = std::numeric_limits< float >::quiet_NaN();
+		constexpr auto Infinity = std::numeric_limits< float >::infinity();
+		using Target = MIDIChange::Target;
+		const std::array refused{
+			speedTo(0.0F), speedTo(0.24F), speedTo(4.1F), speedTo(-1.0F), speedTo(NotANumber), speedTo(Infinity),
+			speedTo(1.0F, NotANumber), speedTo(1.0F, -1.0F), speedTo(1.0F, 61.0F),
+			familyTo(InstrumentFamily::Bass, 1.1F), familyTo(InstrumentFamily::Bass, -0.1F),
+			MIDIChange{.target = Target::Family, .index = 17, .value = 1.0F},
+			MIDIChange{.target = Target::Channel, .index = 16, .value = 1.0F}
+		};
+		MIDIRenderer renderer{this->options()};
+
+		EXPECT_TRUE(std::ranges::none_of(refused, [&renderer] (const MIDIChange & change) { return renderer.change(change); }));
+
+		EXPECT_EQ(toInstrumentFamily("Drums"), InstrumentFamily::Drums);
+		EXPECT_EQ(toInstrumentFamily("Piano"), InstrumentFamily::Piano);
+		EXPECT_FALSE(toInstrumentFamily("drum kit").has_value());
+	}
+
+	TEST_P(WaveFactoryMIDISong, aCrowdedSongEndsAtEverySpeed)
+	{
+		/* Four times as fast, the releases fill the polyphony. */
+		const auto file = crowd();
+
+		for ( const float speed : {0.25F, 0.7F, 4.0F} )
+		{
+			MIDIRenderer renderer{this->options()};
+			ASSERT_TRUE(renderer.open(file) && renderer.change(speedTo(speed, 0.5F)));
+
+			const auto samples = renderSeconds(renderer, 60.0);
+
+			EXPECT_TRUE(renderer.isFinished()) << speed;
+			EXPECT_TRUE(std::ranges::all_of(samples, [] (float sample) { return std::isfinite(sample); }));
+			EXPECT_GE(renderer.position(), renderer.songFrames());
+		}
 	}
 
 	TEST_P(WaveFactoryMIDISong, severalSongsRenderAtTheSameTime)

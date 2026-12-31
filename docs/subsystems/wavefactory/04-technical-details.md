@@ -226,6 +226,27 @@ strikes, a saturation. Until then every drum was the same burst of noise, as lon
 - Tests `theEndOfASongIsNotCut`, `aPedalLeftDownDoesNotHoldTheEndOfASong`, `thePedalWrittenAfterTheLastNoteHoldsItsRingOut`,
   `theRingOutFadesAtItsLimit`, `theEstimatedPeakGivesTheLevelOfTheWholeSong`, `severalSongsRenderAtTheSameTime`.
 
+**A song driven while it is rendered (`MIDIRenderer::change()`, `MIDILiveControls.hpp`, 2026-12-31, owner decision: a mode
+apart, "familles et canaux", "au choix du jeu" for the moment):**
+- What changes: the speed (0.25 to 4, the pitch untouched), the level of a channel, the level of an instrument family (the
+  sixteen groups of General MIDI, then `Drums`, the percussion channel). Each in a straight line over a time, from now, the
+  next beat or the next bar. A value out of its range is refused, never clamped.
+- **Two clocks.** `m_position` is where the song is, as it is written; `m_elapsed` the samples rendered. The notes to come, the
+  controls and the end are placed in the song; a note that sounds lives in samples rendered (its attack, its release, its
+  vibrato last as long at every speed). `m_pace` joins them, in 65536ths, with the rest kept (`m_fraction`): whole numbers, no
+  drift. A change of speed places again the end of what sounds (`placeEnd()`, `InstrumentSynthesizer::hold()`).
+- Nothing asked, both clocks are one: 39 songs × 2 renderers, whole and after a seek, identical to the byte to the code before.
+- After the song (`songFrames()`) the pace is 1: what rings lasts as long at every speed.
+- `seek()` renders its five seconds for nothing at the written speed, the transitions frozen; a change that waits for a beat
+  looks for it again from the new place.
+- The beats come from the time signatures of the file (meta event 0x58, read since that day), 4/4 without one. A beat is the
+  lower number of the signature: the eighth note in 6/8.
+- A level that rises on a beat starts 50 ms before it: from the beat on, the fade ate the attack of the note on it.
+- A family is the one of the program of the NOTE with the additive renderer, of the channel's current program with a SoundFont
+  (one instance per channel): a program change under a held note moves its level there.
+- Faster, the releases pile up beyond `stealOldestVoices()`, which bounds the written song: `makeRoomForVoice()` keeps 256.
+- Tests `aSongAskedForNothingIsTheSameSong` to `aCrowdedSongEndsAtEverySpeed` (10, both renderers).
+
 **Note rendering:**
 - Instrument selected by the program of the channel when the note starts
 - Polyphony: additive mixing with saturation protection

@@ -611,6 +611,15 @@ namespace EmEn::Base::WaveFactory
 	}
 
 	void
+	InstrumentSynthesizer::hold (uint32_t heldSamples) noexcept
+	{
+		if ( m_position <= m_note.heldSamples )
+		{
+			m_note.heldSamples = std::max(heldSamples, m_position);
+		}
+	}
+
+	void
 	InstrumentSynthesizer::addPairs (float frequency, std::span< float > block, float time) noexcept
 	{
 		const auto & recipe = recipeOf(m_note);

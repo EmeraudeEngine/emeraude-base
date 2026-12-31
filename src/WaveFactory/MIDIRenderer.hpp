@@ -42,6 +42,7 @@
 #include <memory>
 #include <mutex>
 #include <numbers>
+#include <numeric>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -62,6 +63,7 @@
 #include "Logging/Logging.hpp"
 #include "Math/Base.hpp"
 #include "InstrumentSynthesizer.hpp"
+#include "MIDILiveControls.hpp"
 #include "SendEffects.hpp"
 #include "StaticVector.hpp"
 #include "Synthesizer.hpp"
@@ -73,6 +75,9 @@ namespace EmEn::Base::WaveFactory
 	 * @brief Reads a MIDI song, then renders it block after block: whole at once, or while it plays.
 	 * @note Two renderers, one reading of the file: a SoundFont through TinySoundFont, or the additive synthesizer when
 	 * there is none. Both follow the state of each channel over time (ChannelState), never its state at the end of the file.
+	 * A song can be driven while it is rendered (change()): its speed, the level of its channels and of its instruments.
+	 * Its positions are always those of the song as it is written: a second of output is two seconds of song at twice the
+	 * speed. Nothing asked, the rendering is the same to the bit.
 	 * Its messages have the name of the file format, FileFormatMIDI. One thread at a time uses an object.
 	 */
 	class MIDIRenderer final
@@ -251,33 +256,81 @@ namespace EmEn::Base::WaveFactory
 					return false;
 				}
 
-				const auto target = std::min(frame, m_songFrames);
-				const auto preRoll = PreRollSeconds * m_frequency.hz();
+				/* NOTE: What is rendered for nothing is at the written speed, and the transitions wait. */
+				m_isSeeking = true;
 
-				/* On the grid of the additive renderer (nextStretch()). */
-				this->skipTo(target > preRoll ? (target - preRoll) / static_cast< uint32_t >(InstrumentSynthesizer::BlockSize) * static_cast< uint32_t >(InstrumentSynthesizer::BlockSize) : 0);
+				const bool isThere = this->goTo(frame);
 
-				std::array< float, MixBus::MaxFrames * 2 > lost{};
+				m_isSeeking = false;
 
-				while ( this->position() < target )
+				this->placeChanges();
+
+				return isThere;
+			}
+
+			/**
+			 * @brief Asks for a change of the song being rendered: from the next stretch, or from the next beat or bar.
+			 * @note A change replaces the one that waits on the same thing. They survive open(), seek() and the end of the song.
+			 * A level that comes back on a beat rises just before it: the note on the beat has its attack.
+			 * @param change The change.
+			 * @return bool False when it is not valid: nothing changes.
+			 */
+			[[nodiscard]]
+			bool
+			change (const MIDIChange & change) noexcept
+			{
+				if ( !change.isValid() )
 				{
-					const auto wanted = std::min< size_t >(MixBus::MaxFrames, target - this->position());
-
-					if ( this->render(std::span{lost}.first(wanted * 2)) < wanted )
-					{
-						return m_isFinished;
-					}
+					return false;
 				}
+
+				auto & value = this->liveValue(change.target, change.index);
+
+				value.ask(change, static_cast< uint32_t >(change.seconds * static_cast< float >(m_frequency.hz())));
+
+				this->placeChange(value);
 
 				return true;
 			}
 
-			/** @brief Returns the position of the next sample rendered. */
+			/**
+			 * @brief Takes settings at once, without a transition. What waited is forgotten.
+			 * @param settings The settings. A value out of its range is ignored.
+			 */
+			void
+			setLive (const MIDILiveSettings & settings) noexcept
+			{
+				const auto take = [this] (MIDIChange::Target target, size_t index, float value) {
+					const MIDIChange change{.target = target, .index = static_cast< uint8_t >(index), .value = value};
+
+					if ( change.isValid() )
+					{
+						this->liveValue(target, change.index).set(value);
+					}
+				};
+
+				take(MIDIChange::Target::Speed, 0, settings.speed);
+
+				for ( size_t index = 0; index < settings.channelLevels.size(); ++index )
+				{
+					take(MIDIChange::Target::Channel, index, std::span{settings.channelLevels}[index]);
+				}
+
+				for ( size_t index = 0; index < settings.familyLevels.size(); ++index )
+				{
+					take(MIDIChange::Target::Family, index, std::span{settings.familyLevels}[index]);
+				}
+			}
+
+			/** @brief Returns the position of the next sample rendered, in the song as it is written. */
 			[[nodiscard]]
 			uint32_t
 			position () const noexcept
 			{
-				return m_position - static_cast< uint32_t >(m_ready.size() / 2);
+				/* What is left of the block, at the speed it was rendered. */
+				const auto left = ((static_cast< uint64_t >(m_ready.size() / 2) * m_pace) + OneSpeed - 1) / OneSpeed;
+
+				return m_position - static_cast< uint32_t >(std::min< uint64_t >(left, m_position));
 			}
 
 			/** @brief Returns the length of the song in samples, without what rings after it. */
@@ -398,6 +451,36 @@ namespace EmEn::Base::WaveFactory
 		private:
 
 			/**
+			 * @brief Goes from the start of the song to a position (seek()).
+			 * @param frame The position.
+			 * @return bool As seek().
+			 */
+			[[nodiscard]]
+			bool
+			goTo (uint32_t frame) noexcept
+			{
+				const auto target = std::min(frame, m_songFrames);
+				const auto preRoll = PreRollSeconds * m_frequency.hz();
+
+				/* On the grid of the additive renderer (nextStretch()). */
+				this->skipTo(target > preRoll ? (target - preRoll) / static_cast< uint32_t >(InstrumentSynthesizer::BlockSize) * static_cast< uint32_t >(InstrumentSynthesizer::BlockSize) : 0);
+
+				std::array< float, MixBus::MaxFrames * 2 > lost{};
+
+				while ( this->position() < target )
+				{
+					const auto wanted = std::min< size_t >(MixBus::MaxFrames, target - this->position());
+
+					if ( this->render(std::span{lost}.first(wanted * 2)) < wanted )
+					{
+						return m_isFinished;
+					}
+				}
+
+				return true;
+			}
+
+			/**
 			 * @brief Finds an RMID's embedded DLS bank (a RIFF 'DLS ' chunk among the RMID's chunks) and loads it as a
 			 * SoundFont (DLS::convertToSoundFont(), then tsf_load_memory()), preferred over the global SoundFont.
 			 * @note A malformed or unplayable bank is reported and the file renders with the global SoundFont (or the
@@ -485,6 +568,18 @@ namespace EmEn::Base::WaveFactory
 				uint32_t tempo{500000};		/* Microseconds per quarter note. */
 				size_t sequence{0};			/* Parse order (track, then position in it): the tie on one tick. */
 			};
+
+			/** @brief A time signature: what a beat and a bar are from a tick on. */
+			struct TimeSignature
+			{
+				uint32_t tick{0};
+				uint8_t beats{4};	  /* In a bar, not 0. */
+				uint8_t beatPower{2}; /* The note that is a beat: 2 for a quarter note, 3 for an eighth. MaxBeatPower at most. */
+				size_t sequence{0};	  /* Parse order (track, then position in it): the tie on one tick. */
+			};
+
+			/** @brief The shortest beat of a time signature: a sixty-fourth note. */
+			static constexpr uint8_t MaxBeatPower{6};
 
 			/**
 			 * @brief Represents a parsed MIDI note with timing.
@@ -868,6 +963,27 @@ namespace EmEn::Base::WaveFactory
 						return saturatedUInt32(this->secondsAt(tick) * static_cast< double >(sampleRate));
 					}
 
+					/**
+					 * @brief Converts a sample position to a tick, the way back.
+					 * @param sample The position.
+					 * @param sampleRate The sample rate in Hz, not 0.
+					 * @return double
+					 */
+					[[nodiscard]]
+					double
+					tickAt (uint32_t sample, uint32_t sampleRate) const noexcept
+					{
+						const auto seconds = static_cast< double >(sample) / static_cast< double >(sampleRate);
+
+						/* The last segment starting at or before that time. */
+						const auto next = std::ranges::upper_bound(m_segments, seconds, {}, &Segment::seconds);
+						const auto & segment = *std::prev(next);
+						const auto first = static_cast< double >(segment.tick);
+
+						/* A tempo of 0 has no way back: its first tick. */
+						return segment.tempo > 0 ? first + ((seconds - segment.seconds) * m_microsecondsDivisor / static_cast< double >(segment.tempo)) : first;
+					}
+
 				private:
 
 					/** @brief A stretch of the song at one tempo. */
@@ -906,6 +1022,7 @@ namespace EmEn::Base::WaveFactory
 				std::vector< MIDINote > notes;
 				std::vector< ControlEvent > controlEvents;
 				std::vector< TempoEvent > tempoEvents;
+				std::vector< TimeSignature > timeSignatures;
 			};
 
 			/** @brief The notes sounding in a track, by channel and note number.
@@ -938,6 +1055,7 @@ namespace EmEn::Base::WaveFactory
 				};
 
 				sortEvents(song.tempoEvents);
+				sortEvents(song.timeSignatures);
 				sortEvents(song.controlEvents);
 
 				std::ranges::stable_sort(song.notes, {}, &MIDINote::startTick);
@@ -1237,6 +1355,19 @@ namespace EmEn::Base::WaveFactory
 							song.tempoEvents.push_back({currentTick, tempo, 0});
 						}
 					}
+					else if ( metaType == 0x58 && metaLength == 4 )
+					{
+						/* Time signature: the beats of a bar, the note that is one, then two bytes nothing here reads. */
+						const auto beats = static_cast< uint8_t >(stream.get());
+						const auto beatPower = static_cast< uint8_t >(stream.get());
+
+						stream.seekg(2, std::ios::cur);
+
+						if ( stream.good() && beats > 0 && beatPower <= MaxBeatPower )
+						{
+							song.timeSignatures.push_back({.tick = currentTick, .beats = beats, .beatPower = beatPower});
+						}
+					}
 					else
 					{
 						/* Skip other meta events. */
@@ -1442,6 +1573,20 @@ namespace EmEn::Base::WaveFactory
 					nextStart = note.startTick;
 				}
 			}
+
+			/** @brief A level over a stretch: from its start to its end in a straight line. */
+			struct Fade
+			{
+				float from{1.0F};
+				float step{0.0F}; /* For each sample. */
+
+				[[nodiscard]]
+				float
+				at (size_t frame) const noexcept
+				{
+					return from + (step * static_cast< float >(frame));
+				}
+			};
 
 			/** @brief A sample, on both sides. */
 			struct StereoSample
@@ -1710,10 +1855,11 @@ namespace EmEn::Base::WaveFactory
 			 * @param channel The channel.
 			 * @param samples Where TinySoundFont writes them, stereo interleaved, MixBus::MaxFrames samples at most.
 			 * @param swing Where the vibrato is, in semitones.
+			 * @param level The level asked for its instrument.
 			 */
 			static
 			void
-			mixChannel (SoundfontPlayback & playback, uint8_t channel, std::span< float > samples, float swing) noexcept
+			mixChannel (SoundfontPlayback & playback, uint8_t channel, std::span< float > samples, float swing, const Fade & level) noexcept
 			{
 				auto * synthesizer = playback.synthesizers[channel].get();
 				const auto & state = playback.states[channel];
@@ -1744,8 +1890,9 @@ namespace EmEn::Base::WaveFactory
 
 				for ( size_t frame = 0; frame < frames; ++frame )
 				{
-					const float left = samples[frame * 2];
-					const float right = samples[(frame * 2) + 1];
+					const float gain = level.at(frame);
+					const float left = samples[frame * 2] * gain;
+					const float right = samples[(frame * 2) + 1] * gain;
 
 					playback.bus.add(frame, {.left = left, .right = right});
 					playback.bus.send(frame, {.reverb = (left + right) * reverb, .chorus = (left + right) * chorus});
@@ -1975,6 +2122,9 @@ namespace EmEn::Base::WaveFactory
 				float chorusGain{0.0F};
 			};
 
+			/** @brief A position no song reaches. */
+			static constexpr uint32_t Never{std::numeric_limits< uint32_t >::max()};
+
 			/** @brief A control event and the sample it applies at. */
 			struct TimedControl
 			{
@@ -1991,6 +2141,7 @@ namespace EmEn::Base::WaveFactory
 				uint32_t portamentoSamples{0}; /* The length of the glide, 0 without one. */
 				float previousFrequency{0.0F}; /* Where the glide starts. */
 				uint8_t channel{0};
+				uint32_t cutAt{Never}; /* Where a note beyond the polyphony stops, in the song. */
 
 				/**
 				 * @brief Returns the frequency of the note at a sample, the glide from the previous note included.
@@ -2092,21 +2243,23 @@ namespace EmEn::Base::WaveFactory
 			/** @brief A note of the additive renderer while it sounds. */
 			struct SoundingVoice
 			{
-				AdditiveVoice voice{};
+				AdditiveVoice voice{};		 /* Its start and its end counted in samples rendered (m_elapsed). */
 				InstrumentSynthesizer instrument;
 				FilterState filterState{};
+				uint32_t releaseAt{0};		 /* When the key goes up, in the song. */
 			};
 
 			/**
 			 * @brief Mixes the part of a note that falls in a stretch of the song.
 			 * @param sounding The note.
 			 * @param controls The state of its channel over the stretch.
-			 * @param firstSample The position of the stretch in the song.
+			 * @param level The level asked for it.
+			 * @param firstSample The start of the stretch, in samples rendered.
 			 * @param frames The length of the stretch.
 			 * @param bus The stretch.
 			 */
 			void
-			mixVoice (SoundingVoice & sounding, const AdditiveControls & controls, uint32_t firstSample, uint32_t frames, MixBus & bus) const noexcept
+			mixVoice (SoundingVoice & sounding, const AdditiveControls & controls, const Fade & level, uint32_t firstSample, uint32_t frames, MixBus & bus) const noexcept
 			{
 				constexpr float VibratoRate = 5.5F; /* Hz - typical vibrato speed. */
 				constexpr float MaxVibratoDepth = 0.02F;
@@ -2139,7 +2292,9 @@ namespace EmEn::Base::WaveFactory
 						const float fade = std::min(left / fadeSize, 1.0F);
 						const float sample = Synth::applyResonantFilterSample(block[index] * baseAmplitude * tremoloMultiplier * fade, controls.filterCutoff, controls.filterResonance, sounding.filterState);
 
-						mixSample(bus, (blockStart - firstSample) + index, sample, controls);
+						const auto frame = (blockStart - firstSample) + index;
+
+						mixSample(bus, frame, sample * level.at(frame), controls);
 					}
 
 					blockStart += static_cast< uint32_t >(block.size());
@@ -2167,10 +2322,12 @@ namespace EmEn::Base::WaveFactory
 			/** @brief A hit of the percussion channel. */
 			struct DrumHit
 			{
-				std::span< const float > sound; /* Mono, in the kit. */
-				uint32_t startSample{0};
+				std::span< const float > sound; /* Mono, in the kit. What is heard of it. */
+				std::span< const float > whole; /* The same, not cut. */
+				uint32_t startSample{0};		/* In the song; in samples rendered once it sounds. */
+				uint32_t nextStart{Never};		/* The next hit on its voice, in the song. */
 				float amplitude{0.0F};
-				bool isCut{false}; /* By the next hit on its voice. */
+				bool isCut{false}; /* By that next hit. */
 			};
 
 			/** @brief The number of notes of a MIDI channel. */
@@ -2223,7 +2380,7 @@ namespace EmEn::Base::WaveFactory
 			placeDrumHits (const Song & song, const TempoMap & tempoMap, const DrumKit & kit) const noexcept
 			{
 				std::vector< DrumHit > hits;
-				std::vector< uint32_t > nextStarts(NoteCount, std::numeric_limits< uint32_t >::max());
+				std::vector< uint32_t > nextStarts(NoteCount, Never);
 
 				for ( size_t index = song.notes.size(); index-- > 0; )
 				{
@@ -2241,7 +2398,9 @@ namespace EmEn::Base::WaveFactory
 
 					hits.push_back({
 						.sound = sound.first(std::min< size_t >(sound.size(), nextStart - startSample)),
+						.whole = sound,
 						.startSample = startSample,
+						.nextStart = nextStart,
 						.amplitude = static_cast< float >(note.velocity) / 127.0F * DrumGain,
 						.isCut = isCut
 					});
@@ -2257,12 +2416,13 @@ namespace EmEn::Base::WaveFactory
 			 * @brief Mixes the part of a hit of the percussion channel that falls in a stretch of the song.
 			 * @param hit The hit.
 			 * @param controls The state of the channel over the stretch.
-			 * @param firstSample The position of the stretch in the song.
+			 * @param level The level asked for the drums.
+			 * @param firstSample The start of the stretch, in samples rendered.
 			 * @param frames The length of the stretch.
 			 * @param bus The stretch.
 			 */
 			void
-			mixDrumHit (const DrumHit & hit, const AdditiveControls & controls, uint32_t firstSample, uint32_t frames, MixBus & bus) const noexcept
+			mixDrumHit (const DrumHit & hit, const AdditiveControls & controls, const Fade & level, uint32_t firstSample, uint32_t frames, MixBus & bus) const noexcept
 			{
 				/* The fade of a hit cut by the next one: 3 ms. */
 				const size_t fadeSize = hit.isCut ? std::min< size_t >(hit.sound.size(), (m_frequency.hz() * 3U) / 1000U) : 0;
@@ -2275,7 +2435,7 @@ namespace EmEn::Base::WaveFactory
 					const size_t left = hit.sound.size() - index;
 					const float fade = left < fadeSize ? static_cast< float >(left) / static_cast< float >(fadeSize) : 1.0F;
 
-					mixSample(bus, position - firstSample, hit.sound[index] * hit.amplitude * fade, controls);
+					mixSample(bus, position - firstSample, hit.sound[index] * hit.amplitude * fade * level.at(position - firstSample), controls);
 				}
 			}
 
@@ -2314,60 +2474,180 @@ namespace EmEn::Base::WaveFactory
 			 * @brief Returns the length of the next stretch: it ends where a control event comes.
 			 * @note On a grid of 16 samples (a third of a millisecond): an event may be early by that much, and a song full of
 			 * events does not cut the notes to single samples.
-			 * @param position The start of the stretch, on the grid.
 			 * @param playback The song.
 			 * @return uint32_t In samples, MixBus::MaxFrames at most.
 			 */
 			[[nodiscard]]
-			static
 			uint32_t
-			nextStretch (uint32_t position, const AdditivePlayback & playback) noexcept
+			nextStretch (const AdditivePlayback & playback) const noexcept
 			{
 				constexpr auto Grid = static_cast< uint32_t >(InstrumentSynthesizer::BlockSize);
 				constexpr auto Longest = static_cast< uint32_t >(MixBus::MaxFrames);
 
 				static_assert(Longest % Grid == 0);
 
-				if ( playback.controls.empty() )
-				{
-					return Longest;
-				}
+				const auto next = std::min(playback.controls.empty() ? Never : playback.controls.front().sample, this->nextChange());
 
 				/* NOTE: The events before the next point of the grid are applied: this one is at it, or after. */
-				return std::clamp((playback.controls.front().sample - position) / Grid * Grid, Grid, Longest);
+				return next == Never ? Longest : std::clamp(this->framesUntil(next) / Grid * Grid, Grid, Longest);
+			}
+
+			/** @brief Returns how much of the song some samples cover, at the speed of the stretch. */
+			[[nodiscard]]
+			uint32_t
+			songFramesOf (uint32_t frames) const noexcept
+			{
+				return static_cast< uint32_t >(((static_cast< uint64_t >(frames) * m_pace) + m_fraction) / OneSpeed);
 			}
 
 			/**
-			 * @brief Mixes a stretch of a song: the notes and the drums sounding.
-			 * @param position The start of the stretch.
+			 * @brief Returns the samples to render before the song reaches a position, at the speed of the stretch.
+			 * @param position The position. Behind: 0.
+			 * @return uint32_t Saturated.
+			 */
+			[[nodiscard]]
+			uint32_t
+			framesUntil (uint32_t position) const noexcept
+			{
+				if ( position <= m_position )
+				{
+					return 0;
+				}
+
+				const auto distance = (static_cast< uint64_t >(position - m_position) * OneSpeed) - m_fraction;
+
+				return static_cast< uint32_t >(std::min< uint64_t >((distance + m_pace - 1) / m_pace, Never));
+			}
+
+			/** @brief Returns when the song reaches a position, in samples rendered, at the speed of the stretch. */
+			[[nodiscard]]
+			uint32_t
+			timeOf (uint32_t position) const noexcept
+			{
+				return static_cast< uint32_t >(std::min< uint64_t >(static_cast< uint64_t >(m_elapsed) + this->framesUntil(position), Never));
+			}
+
+			/**
+			 * @brief Places the end of a sounding note, at the speed of the stretch. What is behind does not move.
+			 * @param sounding The note.
+			 */
+			void
+			placeEnd (SoundingVoice & sounding) const noexcept
+			{
+				auto & voice = sounding.voice;
+
+				if ( sounding.releaseAt > m_position )
+				{
+					voice.note.heldSamples = std::max(this->timeOf(sounding.releaseAt) - voice.startSample, 1U);
+					sounding.instrument.hold(voice.note.heldSamples);
+
+					const auto end = static_cast< uint64_t >(voice.startSample) + InstrumentSynthesizer::sampleCount(voice.note);
+
+					voice.endSample = static_cast< uint32_t >(std::min< uint64_t >(end, Never));
+				}
+
+				if ( voice.cutAt != Never && voice.cutAt > m_position )
+				{
+					voice.endSample = std::min(voice.endSample, this->timeOf(voice.cutAt));
+				}
+			}
+
+			/**
+			 * @brief Places the end of a sounding drum, at the speed of the stretch.
+			 * @param hit The drum.
+			 */
+			void
+			placeEnd (DrumHit & hit) const noexcept
+			{
+				if ( hit.nextStart == Never || hit.nextStart < m_position )
+				{
+					return;
+				}
+
+				const auto length = this->timeOf(hit.nextStart) - hit.startSample;
+
+				hit.isCut = length < hit.whole.size();
+				hit.sound = hit.whole.first(std::min< size_t >(hit.whole.size(), length));
+			}
+
+			/**
+			 * @brief Lets the oldest note go when the polyphony is full.
+			 * @note stealOldestVoices() bounds the song at its written speed: faster, its releases pile up.
+			 * @param sounding The notes, oldest first.
+			 */
+			void
+			makeRoomForVoice (std::vector< SoundingVoice > & sounding) const noexcept
+			{
+				if ( m_pace == OneSpeed || sounding.size() < MaxAdditiveVoices )
+				{
+					return;
+				}
+
+				/* The fade of mixVoice(), 3 ms. */
+				const auto end = m_elapsed + ((m_frequency.hz() * 3U) / 1000U);
+				const auto oldest = std::ranges::find_if(sounding, [end] (const SoundingVoice & candidate) {
+					return candidate.voice.endSample > end;
+				});
+
+				if ( oldest != sounding.end() )
+				{
+					oldest->voice.endSample = end;
+					oldest->voice.cutAt = Never;
+					oldest->releaseAt = 0;
+				}
+			}
+
+			/**
+			 * @brief Mixes the next stretch of a song: the notes and the drums sounding.
 			 * @param frames Its length.
 			 * @param playback The song.
 			 */
 			void
-			mixStretch (uint32_t position, uint32_t frames, AdditivePlayback & playback) const noexcept
+			mixStretch (uint32_t frames, AdditivePlayback & playback) const noexcept
 			{
-				const uint32_t end = position + frames;
+				const uint32_t end = m_elapsed + frames;
+				const uint32_t songEnd = m_position + this->songFramesOf(frames);
 
-				for ( ; !playback.voices.empty() && playback.voices.front().startSample < end; playback.voices = playback.voices.subspan(1) )
+				if ( m_pace != m_previousPace )
 				{
-					const auto & voice = playback.voices.front();
+					for ( auto & sounding : playback.soundingVoices )
+					{
+						this->placeEnd(sounding);
+					}
 
-					playback.soundingVoices.push_back({.voice = voice, .instrument = InstrumentSynthesizer{voice.note}});
+					for ( auto & hit : playback.soundingHits )
+					{
+						this->placeEnd(hit);
+					}
 				}
 
-				for ( ; !playback.hits.empty() && playback.hits.front().startSample < end; playback.hits = playback.hits.subspan(1) )
+				for ( ; !playback.voices.empty() && playback.voices.front().startSample < songEnd; playback.voices = playback.voices.subspan(1) )
 				{
-					playback.soundingHits.push_back(playback.hits.front());
+					this->makeRoomForVoice(playback.soundingVoices);
+					this->startVoice(playback.voices.front(), playback.soundingVoices);
+				}
+
+				for ( ; !playback.hits.empty() && playback.hits.front().startSample < songEnd; playback.hits = playback.hits.subspan(1) )
+				{
+					auto & hit = playback.soundingHits.emplace_back(playback.hits.front());
+
+					hit.startSample = this->timeOf(hit.startSample);
+
+					this->placeEnd(hit);
 				}
 
 				for ( auto & sounding : playback.soundingVoices )
 				{
-					this->mixVoice(sounding, playback.current[sounding.voice.channel & 0x0FU], position, frames, playback.bus);
+					const auto channel = sounding.voice.channel;
+
+					this->mixVoice(sounding, playback.current[channel & 0x0FU], this->levelOf({.channel = channel, .program = sounding.voice.note.program}, frames), m_elapsed, frames, playback.bus);
 				}
+
+				const auto drumLevel = this->levelOf({.channel = PercussionChannel}, frames);
 
 				for ( const auto & hit : playback.soundingHits )
 				{
-					this->mixDrumHit(hit, playback.current[PercussionChannel], position, frames, playback.bus);
+					this->mixDrumHit(hit, playback.current[PercussionChannel], drumLevel, m_elapsed, frames, playback.bus);
 				}
 
 				std::erase_if(playback.soundingVoices, [end] (const SoundingVoice & sounding) {
@@ -2376,6 +2656,202 @@ namespace EmEn::Base::WaveFactory
 				std::erase_if(playback.soundingHits, [end] (const DrumHit & hit) {
 					return static_cast< size_t >(hit.startSample) + hit.sound.size() <= end;
 				});
+			}
+
+			/**
+			 * @brief Starts a note of the song.
+			 * @param voice The note, its times in the song.
+			 * @param sounding Where it goes.
+			 */
+			void
+			startVoice (const AdditiveVoice & voice, std::vector< SoundingVoice > & sounding) const noexcept
+			{
+				auto & started = sounding.emplace_back(SoundingVoice{.voice = voice, .instrument = InstrumentSynthesizer{voice.note}, .releaseAt = voice.startSample + voice.note.heldSamples});
+
+				/* Cut before it has died away: by the polyphony, or at the longest rendering. */
+				started.voice.cutAt = voice.endSample - voice.startSample < InstrumentSynthesizer::sampleCount(voice.note) ? voice.endSample : Never;
+				started.voice.startSample = this->timeOf(voice.startSample);
+
+				this->placeEnd(started);
+			}
+
+			/** @brief Returns the value a change acts on. @pre The change is valid. */
+			[[nodiscard]]
+			MIDILiveValue &
+			liveValue (MIDIChange::Target target, uint8_t index) noexcept
+			{
+				switch ( target )
+				{
+					case MIDIChange::Target::Channel :
+						return std::span{m_channelLevels}[index];
+
+					case MIDIChange::Target::Family :
+						return std::span{m_familyLevels}[index];
+
+					case MIDIChange::Target::Speed :
+						break;
+				}
+
+				return m_speed;
+			}
+
+			/** @brief Does something with each value that can be changed. */
+			template< typename function_t >
+			void
+			forEachLiveValue (const function_t & function) noexcept
+			{
+				function(m_speed);
+
+				std::ranges::for_each(m_channelLevels, function);
+				std::ranges::for_each(m_familyLevels, function);
+			}
+
+			/**
+			 * @brief Returns the next beat or bar of the song, the position itself when it is one.
+			 * @param position The position.
+			 * @param isBar Whether it is a bar.
+			 * @return uint32_t
+			 */
+			[[nodiscard]]
+			uint32_t
+			nextBeat (uint32_t position, bool isBar) const noexcept
+			{
+				const auto sampleRate = m_frequency.hz();
+				const auto tick = m_tempoMap.tickAt(position, sampleRate);
+
+				/* The signature of that tick: four quarter notes until the song says it. */
+				const auto next = std::ranges::upper_bound(m_song.timeSignatures, tick, {}, [] (const TimeSignature & signature) {
+					return static_cast< double >(signature.tick);
+				});
+				const auto signature = next == m_song.timeSignatures.begin() ? TimeSignature{} : *std::prev(next);
+				const auto beat = std::max((static_cast< uint32_t >(m_division) * 4U) >> signature.beatPower, 1U);
+				const auto length = static_cast< double >(isBar ? beat * signature.beats : beat);
+				const auto last = next == m_song.timeSignatures.end() ? Never : next->tick;
+				const auto count = std::floor((tick - static_cast< double >(signature.tick)) / length);
+
+				/* NOTE: A position is a whole sample, the tick it gives may be just before the beat it comes from: the first of
+				 * three beats that is not behind. */
+				for ( int beats = 0; beats < 3; ++beats )
+				{
+					const auto beatTick = static_cast< double >(signature.tick) + ((count + static_cast< double >(beats)) * length);
+					const auto sample = m_tempoMap.samplesAt(std::min(saturatedUInt32(beatTick), last), sampleRate);
+
+					if ( sample >= position )
+					{
+						return sample;
+					}
+				}
+
+				return position;
+			}
+
+			/**
+			 * @brief Finds where a change that waits starts, from the position of the song.
+			 * @param value The value.
+			 */
+			void
+			placeChange (MIDILiveValue & value) const noexcept
+			{
+				if ( !value.isWaiting() )
+				{
+					return;
+				}
+
+				if ( value.moment() == MIDIMoment::Now || !m_isPrepared )
+				{
+					value.setStart(0);
+
+					return;
+				}
+
+				const auto start = this->nextBeat(m_position, value.moment() == MIDIMoment::NextBar);
+
+				/* NOTE: A level that rises does it before the beat: from it on, the fade would eat the attack of its note. */
+				const auto lead = &value != &m_speed && value.isRising() ? (m_frequency.hz() * RiseMilliseconds) / 1000U : 0U;
+
+				value.setStart(start - std::min(start, lead));
+			}
+
+			/** @brief The same for all of them: the song went elsewhere. */
+			void
+			placeChanges () noexcept
+			{
+				this->forEachLiveValue([this] (MIDILiveValue & value) {
+					this->placeChange(value);
+				});
+			}
+
+			/** @brief Returns the position of the next change that waits, Never without one. */
+			[[nodiscard]]
+			uint32_t
+			nextChange () const noexcept
+			{
+				const auto earliest = [] (uint32_t position, const MIDILiveValue & value) {
+					return value.isWaiting() ? std::min(position, value.start()) : position;
+				};
+
+				if ( m_isSeeking )
+				{
+					return Never;
+				}
+
+				return std::accumulate(m_familyLevels.begin(), m_familyLevels.end(), std::accumulate(m_channelLevels.begin(), m_channelLevels.end(), earliest(Never, m_speed), earliest), earliest);
+			}
+
+			/** @brief Starts the changes whose time has come, and reads the speed of the next stretch. */
+			void
+			startChanges () noexcept
+			{
+				m_previousPace = m_pace;
+				m_pace = OneSpeed;
+
+				if ( m_isSeeking )
+				{
+					return;
+				}
+
+				this->forEachLiveValue([this] (MIDILiveValue & value) {
+					value.startAt(m_position);
+				});
+
+				/* NOTE: After the song, what rings lasts as long at every speed. */
+				if ( m_position < m_songFrames )
+				{
+					m_pace = static_cast< uint32_t >(std::lround(m_speed.value() * static_cast< float >(OneSpeed)));
+				}
+			}
+
+			/** @brief An instrument of the song. */
+			struct Instrument final
+			{
+				uint8_t channel{0};
+				uint8_t program{0}; /* Not read for the percussions. */
+			};
+
+			/**
+			 * @brief Returns the level asked for an instrument over the stretch.
+			 * @param instrument Its channel and its program.
+			 * @param frames The length of the stretch, not 0.
+			 * @return Fade
+			 */
+			[[nodiscard]]
+			Fade
+			levelOf (const Instrument & instrument, uint32_t frames) const noexcept
+			{
+				const auto family = instrument.channel == PercussionChannel ? static_cast< size_t >(InstrumentFamily::Drums) : static_cast< size_t >((instrument.program & 0x7FU) / 8U);
+				auto channelLevel = std::span{m_channelLevels}[instrument.channel & 0x0FU];
+				auto familyLevel = std::span{m_familyLevels}[family];
+				const float from = channelLevel.value() * familyLevel.value();
+
+				if ( m_isSeeking )
+				{
+					return {.from = from, .step = 0.0F};
+				}
+
+				channelLevel.advance(frames);
+				familyLevel.advance(frames);
+
+				return {.from = from, .step = ((channelLevel.value() * familyLevel.value()) - from) / static_cast< float >(frames)};
 			}
 
 			/**
@@ -2453,6 +2929,7 @@ namespace EmEn::Base::WaveFactory
 				}
 
 				m_tempoMap = TempoMap{m_song.tempoEvents, division};
+				m_division = division;
 				m_isPrepared = true;
 
 				if ( this->bank() != nullptr )
@@ -2515,6 +2992,10 @@ namespace EmEn::Base::WaveFactory
 
 				m_ready = {};
 				m_position = 0;
+				m_elapsed = 0;
+				m_fraction = 0;
+				m_pace = OneSpeed;
+				m_previousPace = OneSpeed;
 				m_heardFrames = 0;
 				m_isFinished = false;
 
@@ -2522,6 +3003,8 @@ namespace EmEn::Base::WaveFactory
 				{
 					return false;
 				}
+
+				this->placeChanges();
 
 				m_longest = static_cast< uint32_t >(std::min< uint64_t >(static_cast< uint64_t >(m_songFrames) + (static_cast< uint64_t >(MaxRingOutSeconds) * sampleRate), std::max(m_songFrames, maxSampleCount(sampleRate))));
 
@@ -2588,6 +3071,7 @@ namespace EmEn::Base::WaveFactory
 				const auto sampleRate = m_frequency.hz();
 
 				m_position = frame;
+				m_elapsed = frame;
 
 				if ( m_sampled != nullptr )
 				{
@@ -2621,7 +3105,7 @@ namespace EmEn::Base::WaveFactory
 					voice.startSample = frame;
 					voice.portamentoSamples = 0;
 
-					m_additive->soundingVoices.push_back({.voice = voice, .instrument = InstrumentSynthesizer{voice.note}});
+					this->startVoice(voice, m_additive->soundingVoices);
 				}
 
 				while ( !m_additive->hits.empty() && m_additive->hits.front().startSample < frame )
@@ -2660,17 +3144,31 @@ namespace EmEn::Base::WaveFactory
 					return false;
 				}
 
+				this->startChanges();
+
 				const auto frames = m_sampled != nullptr ? this->mixSampledStretch() : this->mixAdditiveStretch();
+				const auto songFrames = this->songFramesOf(frames);
 				const auto output = std::span{m_block}.first(static_cast< size_t >(frames) * 2);
 				const float stretchPeak = (m_sampled != nullptr ? m_sampled->bus : m_additive->bus).finish(output);
 
 				/* Still sounding near the limit. NOTE: Not when the song itself was truncated: nothing is added to it. */
-				if ( m_longest > m_songFrames && m_position + frames > m_longest - std::min(sampleRate, m_longest - m_songFrames) )
+				if ( m_longest > m_songFrames && m_position + songFrames > m_longest - std::min(sampleRate, m_longest - m_songFrames) )
 				{
 					this->fadeOut(output);
 				}
 
-				m_position += frames;
+				/* NOTE: Whole numbers (OneSpeed): nothing is lost, however long the song. */
+				m_fraction = static_cast< uint32_t >(((static_cast< uint64_t >(frames) * m_pace) + m_fraction) % OneSpeed);
+				m_position += songFrames;
+				m_elapsed += frames;
+
+				if ( !m_isSeeking )
+				{
+					this->forEachLiveValue([frames] (MIDILiveValue & value) {
+						value.advance(frames);
+					});
+				}
+
 				m_peak = std::max(m_peak, stretchPeak);
 
 				if ( stretchPeak > m_peak * RingOutFloor )
@@ -2694,7 +3192,7 @@ namespace EmEn::Base::WaveFactory
 
 				for ( size_t index = 0; index < output.size(); ++index )
 				{
-					const auto left = m_longest - m_position - static_cast< uint32_t >(index / 2);
+					const auto left = m_longest - std::min(m_longest, m_position + static_cast< uint32_t >(index / 2));
 
 					output[index] *= std::min(static_cast< float >(left) / static_cast< float >(length), 1.0F);
 				}
@@ -2708,11 +3206,11 @@ namespace EmEn::Base::WaveFactory
 			uint32_t
 			mixAdditiveStretch () noexcept
 			{
-				this->applyControlsBefore(m_position + static_cast< uint32_t >(InstrumentSynthesizer::BlockSize), *m_additive);
+				this->applyControlsBefore(m_position + this->songFramesOf(static_cast< uint32_t >(InstrumentSynthesizer::BlockSize)), *m_additive);
 
-				const auto frames = std::min(nextStretch(m_position, *m_additive), m_longest - m_position);
+				const auto frames = std::min(this->nextStretch(*m_additive), this->framesUntil(m_longest));
 
-				this->mixStretch(m_position, frames, *m_additive);
+				this->mixStretch(frames, *m_additive);
 
 				return frames;
 			}
@@ -2731,7 +3229,7 @@ namespace EmEn::Base::WaveFactory
 
 				const auto sampleRate = m_frequency.hz();
 				auto & playback = *m_sampled;
-				uint32_t next = m_position < m_songFrames ? m_songFrames : m_longest;
+				uint32_t next = std::min(m_position < m_songFrames ? m_songFrames : m_longest, this->nextChange());
 
 				for ( ; !playback.events.empty(); playback.events = playback.events.subspan(1) )
 				{
@@ -2763,14 +3261,14 @@ namespace EmEn::Base::WaveFactory
 					hasVibrato = hasVibrato || playback.states[channel].vibratoDepth() > 0.0F;
 				}
 
-				const auto frames = std::min(hasVibrato ? VibratoChunkSize : static_cast< uint32_t >(MixBus::MaxFrames), next - m_position);
-				const double time = static_cast< double >(m_position) / static_cast< double >(sampleRate);
+				const auto frames = std::min(hasVibrato ? VibratoChunkSize : static_cast< uint32_t >(MixBus::MaxFrames), this->framesUntil(next));
+				const double time = static_cast< double >(m_elapsed) / static_cast< double >(sampleRate);
 				const float swing = hasVibrato ? static_cast< float >(Math::sine(time * VibratoRate * 2.0 * std::numbers::pi)) * VibratoRange : 0.0F;
 				std::array< float, MixBus::MaxFrames * 2 > buffer{};
 
 				for ( uint8_t channel = 0; channel < PerChannel< ChannelState >::Count; ++channel )
 				{
-					mixChannel(playback, channel, std::span{buffer}.first(static_cast< size_t >(frames) * 2), swing);
+					mixChannel(playback, channel, std::span{buffer}.first(static_cast< size_t >(frames) * 2), swing, this->levelOf({.channel = channel, .program = playback.states[channel].program}, frames));
 				}
 
 				return frames;
@@ -2792,6 +3290,12 @@ namespace EmEn::Base::WaveFactory
 
 				return level <= TargetPeak ? sample : std::copysign(TargetPeak + (Room * Math::hyperbolicTangent((level - TargetPeak) / Room)), sample);
 			}
+
+			/** @brief The speed of the song as it is written, in whole numbers. */
+			static constexpr uint32_t OneSpeed{65536};
+
+			/** @brief How long before its beat a level that rises starts, in milliseconds. */
+			static constexpr uint32_t RiseMilliseconds{50};
 
 			/** @brief What seek() renders for nothing before the position asked, in seconds. */
 			static constexpr uint32_t PreRollSeconds{5};
@@ -2835,10 +3339,19 @@ namespace EmEn::Base::WaveFactory
 			std::span< const float > m_ready; /* What is left of the block. */
 			uint32_t m_songFrames{0};
 			uint32_t m_longest{0};	   /* The song, and the longest time it may ring. */
-			uint32_t m_position{0};	   /* The samples rendered, the ones left in the block included. */
+			uint32_t m_position{0};	   /* Where the song is, the samples left in the block included. */
+			uint32_t m_fraction{0};	   /* What is beyond that sample, for OneSpeed. */
+			uint32_t m_elapsed{0};	   /* The samples rendered. The same as m_position at the written speed. */
+			uint32_t m_pace{OneSpeed}; /* The speed of the last stretch. */
+			uint32_t m_previousPace{OneSpeed}; /* Of the one before. */
+			MIDILiveValue m_speed;
+			std::array< MIDILiveValue, MIDIChange::ChannelCount > m_channelLevels{};
+			std::array< MIDILiveValue, InstrumentFamilyCount > m_familyLevels{};
+			uint16_t m_division{480};  /* Ticks per quarter note. */
 			uint32_t m_heardFrames{0};
 			float m_peak{0.0F};
 			bool m_isPrepared{false};
+			bool m_isSeeking{false};
 			bool m_isFinished{false};
 	};
 }

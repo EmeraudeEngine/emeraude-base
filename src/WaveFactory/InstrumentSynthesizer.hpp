@@ -78,6 +78,12 @@ namespace EmEn::Base::WaveFactory
 			 */
 			void render (float frequency, std::span< float > block) noexcept;
 
+			/**
+			 * @brief Changes how long the key is down: the tempo of the song changed. Without effect once it is up.
+			 * @param heldSamples The samples from the start of the note. Never before the samples already generated.
+			 */
+			void hold (uint32_t heldSamples) noexcept;
+
 		private:
 
 			/** @brief The state of a pair of operators. */

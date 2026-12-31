@@ -13,4 +13,5 @@
 | `FileFormatSNDFile.hpp` | libsndfile via `sf_open_virtual` (ByteStream callbacks) |
 | `FileFormatJSON.hpp` | JSON procedural audio (ByteStream → string → SFXScript) |
 | `MIDIRenderer.hpp` | MIDI song: its parser and both its renderers (additive, SF2), by pieces, with a seek |
+| `MIDILiveControls.hpp` | What can be asked to a song while it is rendered: speed, channels, instrument families, moment |
 | `FileFormatMIDI.hpp` | A MIDI file rendered whole into a wave (ByteStream → `MIDIRenderer`) |

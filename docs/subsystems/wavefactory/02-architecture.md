@@ -105,6 +105,8 @@ All format handlers operate on `IO::ByteStream &` (polymorphic: file or memory).
 - `open()` reads the song, `render()` gives its next frames, `seek()` goes to any frame, `estimate()` finds its level and its
   length ahead of time. Not a thing of one thread: a renderer belongs to one caller at a time, and several renderers may use
   one SoundFont at the same time. See `04-technical-details.md` § A song rendered by pieces.
+- `change()` drives the song while it is rendered: speed, channels, instrument families (same file, § A song driven while it
+  is rendered).
 
 **FileFormatMIDI** - MIDI file reader with synthesized audio output: a `MIDIRenderer` rendered whole, then normalized
 - Reads ByteStream to memory, reads it in place through a `std::istream` on an `IO::MemoryStreamBuffer` (a
