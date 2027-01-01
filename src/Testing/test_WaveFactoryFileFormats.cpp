@@ -1129,6 +1129,43 @@ namespace EmEn::Base::WaveFactory
 		EXPECT_TRUE(std::ranges::all_of(samples, [] (int16_t sample) { return sample > -32768; }));
 	}
 
+	TEST(WaveFactoryMIDISongLevel, theSoundVersionFollowsTheSound)
+	{
+		/* The peaks of a note of each instrument, added by family; then those of the drums, and of a note with its
+		 * reverb and its chorus. They are the sound of this version: a program that keeps the level of its songs on disk
+		 * would serve the former ones after a change. */
+		static_assert(MIDIRenderer::SoundVersion == 1, "The version changed: write the expected peaks below again.");
+
+		constexpr std::array< double, 18 > Expected{
+			0.45375, 0.49963, 0.55235, 0.58784, 0.41798, 0.47200, 0.57281, 0.49266, 0.52172,
+			0.57936, 0.58763, 0.41070, 0.43550, 0.51037, 0.41027, 0.72040, 3.05689, 0.06033
+		};
+
+		ReadOptions options;
+		std::array< double, 18 > found{};
+
+		const auto peakOf = [&options] (const TrackWriter & track) {
+			return static_cast< double >(MIDIRenderer::estimate(track.file(), options).value_or(MIDIRenderer::Estimation{}).peak);
+		};
+
+		for ( int program = 0; program < 128; ++program )
+		{
+			std::span{found}[static_cast< size_t >(program) / 8] += peakOf(TrackWriter{}.add(0, {0xC0, program}).add(0, {0x90, 60, 100}).add(OneSecond / 4, {0x80, 60, 0}));
+		}
+
+		for ( int drum = 35; drum <= 81; ++drum )
+		{
+			found[16] += peakOf(TrackWriter{}.add(0, {0x99, drum, 100}).add(OneSecond / 4, {0x89, drum, 0}));
+		}
+
+		found[17] = peakOf(TrackWriter{}.add(0, {0xB0, 91, 127}).add(0, {0xB0, 93, 127}).add(0, {0x90, 60, 100}).add(OneSecond, {0x80, 60, 0}));
+
+		for ( size_t index = 0; index < found.size(); ++index )
+		{
+			EXPECT_NEAR(std::span{found}[index], std::span{Expected}[index], 0.005 * std::span{Expected}[index]) << "The sound of the family " << index << " (16: the drums, 17: the reverb and the chorus) changed: raise MIDIRenderer::SoundVersion, then write the new peaks here.";
+		}
+	}
+
 	/* A song driven while it is rendered (2026-12-31): its speed, its channels, its instruments. */
 	namespace
 	{

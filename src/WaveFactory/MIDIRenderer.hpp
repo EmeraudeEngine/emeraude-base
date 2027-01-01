@@ -91,6 +91,11 @@ namespace EmEn::Base::WaveFactory
 			/** @brief The level a song is brought to: 5 % are left. */
 			static constexpr float TargetPeak{0.95F};
 
+			/** @brief The version of the sound. What estimate() finds can be kept for the next launch: this number, kept beside
+			 * it, tells when it is out of date. Raise it with any change that alters the level or the length of a song (an
+			 * instrument, a drum, the reverb, TargetPeak); the test theSoundVersionFollowsTheSound says when it was forgotten. */
+			static constexpr uint32_t SoundVersion{1};
+
 			/** @brief What estimate() finds. */
 			struct Estimation
 			{

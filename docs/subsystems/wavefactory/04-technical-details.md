@@ -222,6 +222,10 @@ strikes, a saturation. Until then every drum was the same burst of noise, as lon
 - Measured (Linux Release, 48 kHz, 28 songs, loaded machine): a song opens in under 1 ms with a SoundFont, 4 ms without (36 at
   most: the drum kit); a second of song takes 5 ms with a SoundFont, 8 ms without; a seek to three quarters of a song 40 ms
   and 61 ms (103 and 274 at most); `estimate()` 0.16 s and 0.25 s (0.8 and 1.3 s at most).
+- **The sound has a version** (2027-01-01), `MIDIRenderer::SoundVersion`: a program may keep on disk what `estimate()` found, and
+  throws it away when the number changes. Raise it with any change that alters the level or the length of a song. The test
+  `theSoundVersionFollowsTheSound` holds the peaks of the 128 instruments by family, of the drums and of the reverb: it fails
+  when one family moves by 0.5 % (a piano 19 % louder: proven). A change of the lengths alone is not seen.
 - The additive renderer gives the same bytes as before the split on the 28 songs.
 - Tests `theEndOfASongIsNotCut`, `aPedalLeftDownDoesNotHoldTheEndOfASong`, `thePedalWrittenAfterTheLastNoteHoldsItsRingOut`,
   `theRingOutFadesAtItsLimit`, `theEstimatedPeakGivesTheLevelOfTheWholeSong`, `severalSongsRenderAtTheSameTime`.
