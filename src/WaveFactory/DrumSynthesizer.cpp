@@ -90,13 +90,16 @@ namespace EmEn::Base::WaveFactory
 		{
 			float level{0.0F}; /* The peak of the hit. */
 			float drive{0.0F}; /* The saturation. 0: none. */
-			std::array< Tone, 2 > tones{};
+			std::array< Tone, 4 > tones{};
 			Noise noise{};
 			Metal metal{};
 			Bursts bursts{};
 		};
 
-		constexpr size_t RecipeCount{static_cast< size_t >(DrumSynthesizer::LastNote) - DrumSynthesizer::FirstNote + 1};
+		/** @brief The last note of the standard kit. */
+		constexpr uint8_t LastStandardNote{87};
+
+		constexpr size_t RecipeCount{static_cast< size_t >(LastStandardNote) - DrumSynthesizer::FirstNote + 1};
 
 		constexpr std::array< Recipe, RecipeCount > Recipes{{
 			/* 27: High Q. */
@@ -222,6 +225,113 @@ namespace EmEn::Base::WaveFactory
 			/* 87: Open surdo. */
 			{.level = 0.64F, .tones = {{{.frequency = 68.0F, .sweepRatio = 1.4F, .sweepTime = 0.02F, .decay = 0.22F, .level = 1.0F}}}, .noise = {.frequency = 500.0F, .decay = 0.01F, .level = 0.1F}}
 		}};
+
+		/** @brief The note of the lowest timpani (F2) and of the highest one (F3). */
+		constexpr uint8_t FirstTimpani{41};
+		constexpr uint8_t LastTimpani{53};
+
+		/** @brief The pitch of each timpani, in Hz: the one of its note. */
+		constexpr std::array< float, LastTimpani - FirstTimpani + 1 > TimpaniFrequencies{
+			87.307F, 92.499F, 97.999F, 103.826F, 110.0F, 116.541F, 123.471F, 130.813F, 138.591F, 146.832F, 155.563F, 164.814F, 174.614F
+		};
+
+		/**
+		 * @brief Returns a timpani: the modes of its skin near the ratios 1, 3/2, 2 and 5/2 that give it a pitch, which a
+		 * membrane alone has not: T. D. Rossing, "The Physics of Kettledrums", Scientific American 247(5), 1982. The fall at
+		 * the strike and the saturation are those of the electronic drums of the 80s.
+		 */
+		[[nodiscard]]
+		Recipe
+		timpani (uint8_t note) noexcept
+		{
+			const auto step = static_cast< size_t >(note) - FirstTimpani;
+			const float frequency = std::span{TimpaniFrequencies}[step];
+			/* The high ones are damped sooner. */
+			const float decay = 0.43F - (0.013F * static_cast< float >(step));
+
+			return {
+				.level = 0.42F - (0.0145F * static_cast< float >(step)),
+				.drive = 1.3F,
+				.tones = {{
+					{.frequency = frequency, .sweepRatio = 1.25F, .sweepTime = 0.018F, .decay = decay, .level = 1.0F},
+					{.frequency = frequency * 1.5F, .sweepRatio = 1.25F, .sweepTime = 0.018F, .decay = decay * 0.9F, .level = 0.7F},
+					{.frequency = frequency * 1.98F, .sweepRatio = 1.2F, .sweepTime = 0.018F, .decay = decay * 0.65F, .level = 0.45F},
+					{.frequency = frequency * 2.44F, .decay = decay * 0.4F, .level = 0.3F}
+				}},
+				.noise = {.frequency = 480.0F, .resonance = 0.8F, .decay = 0.025F, .level = 1.5F}
+			};
+		}
+
+		/** @brief Returns what a drum of the standard kit is made of, nothing for a note without one. */
+		[[nodiscard]]
+		Recipe
+		standardRecipe (uint8_t note) noexcept
+		{
+			if ( note < DrumSynthesizer::FirstNote || note > LastStandardNote )
+			{
+				return {};
+			}
+
+			return std::span{Recipes}[static_cast< size_t >(note) - DrumSynthesizer::FirstNote];
+		}
+
+		/** @brief Returns what a drum of the orchestra is made of: the notes of the kit "Orchestra" of Roland GS. */
+		[[nodiscard]]
+		Recipe
+		orchestraRecipe (uint8_t note) noexcept
+		{
+			if ( note >= FirstTimpani && note <= LastTimpani )
+			{
+				return timpani(note);
+			}
+
+			switch ( note )
+			{
+				/* The hi-hats and the ride, which the timpani put out of their place. */
+				case 27 :
+					return standardRecipe(42);
+
+				case 28 :
+					return standardRecipe(44);
+
+				case 29 :
+					return standardRecipe(46);
+
+				case 30 :
+					return standardRecipe(51);
+
+				/* Concert bass drum 2, then 1: wide, without a click. */
+				case 35 :
+					return {.level = 0.68F, .drive = 2.0F, .tones = {{{.frequency = 41.0F, .sweepRatio = 1.6F, .sweepTime = 0.03F, .decay = 0.4F, .level = 1.0F}, {.frequency = 66.0F, .sweepRatio = 1.4F, .sweepTime = 0.03F, .decay = 0.3F, .level = 0.75F}}}, .noise = {.frequency = 190.0F, .attack = 0.004F, .decay = 0.06F, .level = 2.0F}};
+
+				case 36 :
+					return {.level = 0.62F, .drive = 2.2F, .tones = {{{.frequency = 46.0F, .sweepRatio = 1.7F, .sweepTime = 0.028F, .decay = 0.33F, .level = 1.0F}, {.frequency = 74.0F, .sweepRatio = 1.5F, .sweepTime = 0.028F, .decay = 0.25F, .level = 0.75F}}}, .noise = {.frequency = 240.0F, .attack = 0.002F, .decay = 0.05F, .level = 2.0F}};
+
+				/* Concert snare drums: near each other, the two hands of a roll. */
+				case 38 :
+					return {.level = 0.5F, .tones = {{{.frequency = 200.0F, .sweepRatio = 1.25F, .sweepTime = 0.01F, .decay = 0.04F, .level = 0.8F}, {.frequency = 335.0F, .decay = 0.03F, .level = 0.5F}}}, .noise = {.frequency = 2600.0F, .resonance = 0.6F, .decay = 0.075F, .level = 1.6F}};
+
+				case 40 :
+					return {.level = 0.5F, .tones = {{{.frequency = 206.0F, .sweepRatio = 1.25F, .sweepTime = 0.01F, .decay = 0.04F, .level = 0.8F}, {.frequency = 345.0F, .decay = 0.03F, .level = 0.5F}}}, .noise = {.frequency = 2850.0F, .resonance = 0.6F, .decay = 0.07F, .level = 1.6F}};
+
+				case 39 :
+					return standardRecipe(85);
+
+				/* Concert cymbals 2, then 1: the pair struck, it opens then rings. */
+				case 57 :
+					return {.level = 0.38F, .noise = {.frequency = 2800.0F, .attack = 0.012F, .decay = 0.5F, .level = 1.0F, .isHighPass = true}, .metal = {.frequency = 2600.0F, .decay = 0.52F, .level = 0.5F}};
+
+				case 59 :
+					return {.level = 0.4F, .noise = {.frequency = 3600.0F, .attack = 0.008F, .decay = 0.38F, .level = 1.0F, .isHighPass = true}, .metal = {.frequency = 3400.0F, .decay = 0.42F, .level = 0.5F}};
+
+				/* Applause. */
+				case 88 :
+					return {.level = 0.3F, .noise = {.frequency = 1500.0F, .resonance = 0.8F, .attack = 0.06F, .decay = 0.5F, .level = 1.0F}};
+
+				default :
+					return standardRecipe(note);
+			}
+		}
 
 		/** @brief The frequencies of the metal, in Hz. Inharmonic, near the ones of the TR-808's cymbal: K. J. Werner,
 		 * J. S. Abel, J. O. Smith, "The TR-808 Cymbal: a Physically-Informed, Circuit-Bendable, Digital Model", ICMC 2014. */
@@ -438,23 +548,38 @@ namespace EmEn::Base::WaveFactory
 		float
 		secondsOf (const Recipe & recipe) noexcept
 		{
-			const auto & [first, second] = recipe.tones;
 			const float bursts = static_cast< float >(recipe.bursts.count - 1) * recipe.bursts.spacing;
 			const float struck = bursts + recipe.noise.attack + (DecaysToSilence * std::max(recipe.noise.decay, recipe.metal.decay));
 
-			return std::min(std::max(struck, DecaysToSilence * std::max(first.decay, second.decay)), DrumSynthesizer::MaxSeconds);
+			float seconds = struck;
+
+			for ( const auto & tone : recipe.tones )
+			{
+				seconds = std::max(seconds, DecaysToSilence * tone.decay);
+			}
+
+			return std::min(seconds, DrumSynthesizer::MaxSeconds);
 		}
 	}
 
+	DrumSynthesizer::Kit
+	DrumSynthesizer::kitOf (uint8_t program) noexcept
+	{
+		/* The first program of the orchestra, and of its group of eight. */
+		constexpr uint8_t Orchestra{48};
+
+		return (program & 0x78U) == Orchestra ? Kit::Orchestra : Kit::Standard;
+	}
+
 	std::vector< float >
-	DrumSynthesizer::render (uint8_t note, uint32_t sampleRate) noexcept
+	DrumSynthesizer::render (uint8_t note, uint32_t sampleRate, Kit kit) noexcept
 	{
 		if ( note < FirstNote || note > LastNote || sampleRate == 0 )
 		{
 			return {};
 		}
 
-		const auto & recipe = std::span{Recipes}[static_cast< size_t >(note) - FirstNote];
+		const Recipe recipe = kit == Kit::Orchestra ? orchestraRecipe(note) : standardRecipe(note);
 		const auto rate = static_cast< float >(sampleRate);
 		std::vector< float > hit(static_cast< size_t >(secondsOf(recipe) * rate), 0.0F);
 
@@ -495,8 +620,22 @@ namespace EmEn::Base::WaveFactory
 	}
 
 	uint8_t
-	DrumSynthesizer::voiceOf (uint8_t note) noexcept
+	DrumSynthesizer::voiceOf (uint8_t note, Kit kit) noexcept
 	{
+		if ( kit == Kit::Orchestra )
+		{
+			/* The hi-hats: closed, pedal, open. */
+			if ( note == 28 || note == 29 )
+			{
+				return 27;
+			}
+
+			if ( note >= FirstTimpani && note <= LastTimpani )
+			{
+				return note;
+			}
+		}
+
 		switch ( note )
 		{
 			/* The hi-hats. */

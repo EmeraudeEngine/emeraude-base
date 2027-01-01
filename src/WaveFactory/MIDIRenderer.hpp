@@ -94,7 +94,7 @@ namespace EmEn::Base::WaveFactory
 			/** @brief The version of the sound. What estimate() finds can be kept for the next launch: this number, kept beside
 			 * it, tells when it is out of date. Raise it with any change that alters the level or the length of a song (an
 			 * instrument, a drum, the reverb, TargetPeak); the test theSoundVersionFollowsTheSound says when it was forgotten. */
-			static constexpr uint32_t SoundVersion{1};
+			static constexpr uint32_t SoundVersion{2};
 
 			/** @brief What estimate() finds. */
 			struct Estimation
@@ -2338,38 +2338,91 @@ namespace EmEn::Base::WaveFactory
 			/** @brief The number of notes of a MIDI channel. */
 			static constexpr size_t NoteCount{128};
 
-			/** @brief The sound of each percussion note a song plays (NoteCount), the others empty. */
+			/** @brief The sound of each percussion note a song plays, NoteCount per kit, one kit after the other. The others empty. */
 			using DrumKit = std::vector< std::vector< float > >;
+
+			/** @brief The kit of each note of a song, in their order. Without a meaning for the other channels. */
+			using KitOfNotes = std::vector< DrumSynthesizer::Kit >;
+
+			/**
+			 * @brief Returns the place of a percussion note in a DrumKit.
+			 * @param kit The kit.
+			 * @param note The note.
+			 * @return size_t Under NoteCount x DrumSynthesizer::KitCount.
+			 */
+			[[nodiscard]]
+			static
+			size_t
+			drumIndex (DrumSynthesizer::Kit kit, uint8_t note) noexcept
+			{
+				return (static_cast< size_t >(kit) * NoteCount) + (note & 0x7FU);
+			}
+
+			/**
+			 * @brief Finds the kit each percussion note is played with: the one of the last program change of the channel.
+			 * @param song The song, sorted by time.
+			 * @return KitOfNotes
+			 */
+			[[nodiscard]]
+			static
+			KitOfNotes
+			findKits (const Song & song) noexcept
+			{
+				KitOfNotes kits;
+				std::span< const ControlEvent > controls{song.controlEvents};
+				auto kit = DrumSynthesizer::Kit::Standard;
+
+				kits.reserve(song.notes.size());
+
+				for ( const auto & note : song.notes )
+				{
+					/* A control on the tick of the note comes first. */
+					for ( ; !controls.empty() && controls.front().tick <= note.startTick; controls = controls.subspan(1) )
+					{
+						const auto & event = controls.front();
+
+						if ( event.channel == PercussionChannel && event.type == ControlEvent::Type::ProgramChange )
+						{
+							kit = DrumSynthesizer::kitOf(static_cast< uint8_t >(event.value));
+						}
+					}
+
+					kits.push_back(kit);
+				}
+
+				return kits;
+			}
 
 			/**
 			 * @brief Generates the drums a song plays.
 			 * @param notes The notes of the song.
+			 * @param kits The kit of each one.
 			 * @return DrumKit
 			 */
 			[[nodiscard]]
 			DrumKit
-			buildDrumKit (const std::vector< MIDINote > & notes) const noexcept
+			buildDrumKit (const std::vector< MIDINote > & notes, const KitOfNotes & kits) const noexcept
 			{
-				std::vector< bool > isPlayed(NoteCount, false);
-				DrumKit kit(NoteCount);
+				std::vector< bool > isKnown(NoteCount * DrumSynthesizer::KitCount, false);
+				DrumKit drums(isKnown.size());
 
-				for ( const auto & note : notes )
+				for ( size_t index = 0; index < notes.size(); ++index )
 				{
-					if ( note.channel == PercussionChannel )
+					const auto & note = notes[index];
+
+					if ( note.channel != PercussionChannel )
 					{
-						isPlayed[note.noteNumber & 0x7FU] = true;
+						continue;
+					}
+
+					if ( const auto place = drumIndex(kits[index], note.noteNumber); !isKnown[place] )
+					{
+						isKnown[place] = true;
+						drums[place] = DrumSynthesizer::render(note.noteNumber & 0x7FU, m_frequency.hz(), kits[index]);
 					}
 				}
 
-				for ( uint8_t note = 0; note < NoteCount; ++note )
-				{
-					if ( isPlayed[note] )
-					{
-						kit[note] = DrumSynthesizer::render(note, m_frequency.hz());
-					}
-				}
-
-				return kit;
+				return drums;
 			}
 
 			/**
@@ -2377,15 +2430,16 @@ namespace EmEn::Base::WaveFactory
 			 * @note The cut bounds the cost to the voices of the kit, whatever the number of notes.
 			 * @param song The song, sorted by time.
 			 * @param tempoMap The time of every tick.
-			 * @param kit The drums of the song. The hits point to them.
+			 * @param kits The kit of each note.
+			 * @param drums The drums of the song. The hits point to them.
 			 * @return std::vector< DrumHit > Sorted by start.
 			 */
 			[[nodiscard]]
 			std::vector< DrumHit >
-			placeDrumHits (const Song & song, const TempoMap & tempoMap, const DrumKit & kit) const noexcept
+			placeDrumHits (const Song & song, const TempoMap & tempoMap, const KitOfNotes & kits, const DrumKit & drums) const noexcept
 			{
 				std::vector< DrumHit > hits;
-				std::vector< uint32_t > nextStarts(NoteCount, Never);
+				std::vector< uint32_t > nextStarts(drums.size(), Never);
 
 				for ( size_t index = song.notes.size(); index-- > 0; )
 				{
@@ -2396,8 +2450,8 @@ namespace EmEn::Base::WaveFactory
 						continue;
 					}
 
-					const std::span< const float > sound{kit[note.noteNumber & 0x7FU]};
-					auto & nextStart = nextStarts[DrumSynthesizer::voiceOf(note.noteNumber & 0x7FU)];
+					const std::span< const float > sound{drums[drumIndex(kits[index], note.noteNumber)]};
+					auto & nextStart = nextStarts[drumIndex(kits[index], DrumSynthesizer::voiceOf(note.noteNumber & 0x7FU, kits[index]))];
 					const auto startSample = tempoMap.samplesAt(note.startTick, m_frequency.hz());
 					const auto isCut = nextStart - startSample < sound.size();
 
@@ -2948,8 +3002,10 @@ namespace EmEn::Base::WaveFactory
 
 				applyPedalAndChannelOffs(m_song);
 
-				m_kit = this->buildDrumKit(m_song.notes);
-				m_drumHits = this->placeDrumHits(m_song, m_tempoMap, m_kit);
+				const auto kits = findKits(m_song);
+
+				m_drums = this->buildDrumKit(m_song.notes, kits);
+				m_drumHits = this->placeDrumHits(m_song, m_tempoMap, kits, m_drums);
 				m_voices = this->prepareVoices(m_song, m_tempoMap);
 
 				/* The polyphony bound (owner decision 2026-10-27): the cost is MaxAdditiveVoices × the duration at most. */
@@ -3334,7 +3390,7 @@ namespace EmEn::Base::WaveFactory
 			Song m_song;
 			TempoMap m_tempoMap{{}, 1};
 			std::vector< TimelineEvent > m_timeline; /* With a SoundFont. */
-			DrumKit m_kit;							 /* The next ones, with the additive synthesizer. */
+			DrumKit m_drums;						 /* The next ones, with the additive synthesizer. */
 			std::vector< DrumHit > m_drumHits;
 			std::vector< AdditiveVoice > m_voices;
 			std::vector< TimedControl > m_controls;

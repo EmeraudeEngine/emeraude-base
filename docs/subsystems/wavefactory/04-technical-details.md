@@ -202,9 +202,28 @@ strikes, a saturation. Until then every drum was the same burst of noise, as lon
   of the channel follow the song; the bend, the tremolo and CC#120 do not touch it.
 - The levels were fitted on two General MIDI banks, each drum against a C4 of the piano (A-weighted, the loudest 200 ms), then
   the bass drums raised on purpose. ⚠️ A test tone alone hides a wrong balance: compare the drums and the music of real songs.
-- A note outside 27-87 is silent, as in a SoundFont without it (the MT-32 songs use 88).
+- A note outside 27-87 is silent in the standard kit, as in a SoundFont without it (the MT-32 songs use 88).
 - The same samples at each rendering (the noise was not reproducible before).
 - Tests `WaveFactoryDrumSynthesizer.*`, `WaveFactoryMIDI.aDrumRingsWhateverItsNoteAndIsCutByItsVoice`.
+
+**The kits of drums (additive renderer, 2027-01-01, owner decision, approved by ear):** a program change of the percussion channel
+chooses `DrumSynthesizer::Kit`, `Standard` (the machines above, unchanged) or `Orchestra`. Until then it was ignored.
+- `kitOf()`: the programs 48 to 55 (from 0) are the orchestra, every other one the standard kit. The group of eight is the rule of
+  Roland GS: the program 49 takes the kit of 48. ⚠️ With a SoundFont the choice is TinySoundFont's: a kit it lacks is its
+  standard one, 49 included (one song of the testbed, 2 notes).
+- The kit is the one in force at each note (`MIDIRenderer::findKits()`): a song may change it. A hit cuts the ones of its kit alone.
+- The notes of the orchestra are those of Roland GS: 41 to 53 are **timpani, tuned from F2 to F3**, where the standard kit has toms,
+  hi-hats and cymbals; the hi-hats and the ride move to 27-30; concert bass drums 35 and 36, snares 38 and 40, castanets 39,
+  cymbals 57 and 59, applause 88. The other notes are the standard ones.
+- The timpani: four modes near 1, 3/2, 2 and 5/2, with the fall at the strike and the saturation of the electronic drums of the 80s.
+- Levels fitted on three banks (`FluidR3`, `MuseScore144`, `8realgs20`), each drum against a C4 of the piano, as for the standard kit:
+  timpani -4 to -2 dBA, bass drums -5 and -3, snares -2, cymbals 0.
+- Measured on the 439 songs of the testbed: 293 have drums; they ask for the orchestra (23), Power (5), Room (3), TR-808 (1), never for
+  Jazz, Brush nor Electronic. 31 songs that ask for no kit are identical to the bit to the code before; of the 35 that ask for one
+  22 change (20 of Warcraft 1 and 2).
+- NOT generated: Power, Room, TR-808 (the standard kit answers). The parameters of one drum (NRPN, 18 songs) are not read.
+- Tests `aProgramGivesItsKit`, `everyDrumOfTheOrchestraSounds`, `aNoteTheOrchestraLacksIsSilent`, `theTimpaniPlayTheirNotes`,
+  `theOrchestraKeepsWhatItDoesNotChange`, `WaveFactoryMIDI.aProgramChangeOfThePercussionChangesItsKit`.
 
 **A song rendered by pieces (`MIDIRenderer`, 2026-12-31, owner decision: a song is rendered while it plays):**
 - `render()` gives the next frames, whatever their number: the pieces make the same samples as one call, to the bit
@@ -224,8 +243,9 @@ strikes, a saturation. Until then every drum was the same burst of noise, as lon
   and 61 ms (103 and 274 at most); `estimate()` 0.16 s and 0.25 s (0.8 and 1.3 s at most).
 - **The sound has a version** (2027-01-01), `MIDIRenderer::SoundVersion`: a program may keep on disk what `estimate()` found, and
   throws it away when the number changes. Raise it with any change that alters the level or the length of a song. The test
-  `theSoundVersionFollowsTheSound` holds the peaks of the 128 instruments by family, of the drums and of the reverb: it fails
+  `theSoundVersionFollowsTheSound` holds the peaks of the 128 instruments by family, of the two kits of drums and of the reverb: it fails
   when one family moves by 0.5 % (a piano 19 % louder: proven). A change of the lengths alone is not seen.
+  Version 2 (2027-01-01): the kits of drums.
 - The additive renderer gives the same bytes as before the split on the 28 songs.
 - Tests `theEndOfASongIsNotCut`, `aPedalLeftDownDoesNotHoldTheEndOfASong`, `thePedalWrittenAfterTheLastNoteHoldsItsRingOut`,
   `theRingOutFadesAtItsLimit`, `theEstimatedPeakGivesTheLevelOfTheWholeSong`, `severalSongsRenderAtTheSameTime`.

@@ -27,6 +27,7 @@
 #pragma once
 
 /* STL inclusions. */
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -35,6 +36,7 @@ namespace EmEn::Base::WaveFactory
 	/**
 	 * @brief Generates the percussion of General MIDI in the manner of the analog rhythm machines of the 80s (TR-808, TR-909).
 	 * @note Owner decision, 2026-12-31: that style, not a realistic kit. A drum is one hit, whatever the length of its note.
+	 * The orchestra (2027-01-01) has the same colour.
 	 */
 	class DrumSynthesizer final
 	{
@@ -43,30 +45,52 @@ namespace EmEn::Base::WaveFactory
 			/** @brief The first percussion note known (High Q, General MIDI 2). */
 			static constexpr uint8_t FirstNote{27};
 
-			/** @brief The last percussion note known (Open Surdo, General MIDI 2). */
-			static constexpr uint8_t LastNote{87};
+			/** @brief The last percussion note known (Applause, the orchestra alone; Open Surdo, 87, for General MIDI 2). */
+			static constexpr uint8_t LastNote{88};
 
 			/** @brief The longest hit, in seconds. */
 			static constexpr float MaxSeconds{4.0F};
+
+			/** @brief The drums a note is looked for in. */
+			enum class Kit : uint8_t
+			{
+				Standard, /* The rhythm machines. */
+				Orchestra /* Timpani tuned by semitones, concert drums and cymbals: program 49 on a numbering from 1, in General MIDI 2 and Roland GS. */
+			};
+
+			/** @brief The number of kits. */
+			static constexpr size_t KitCount{2};
+
+			/**
+			 * @brief Returns the kit a program change of the percussion channel asks for.
+			 * @note The kits go by groups of eight programs: one of a group without a kit of its own takes the first of the
+			 * group, as Roland GS does. A group not generated takes the standard kit.
+			 * @param program The program, from 0.
+			 * @return Kit
+			 */
+			[[nodiscard]]
+			static Kit kitOf (uint8_t program) noexcept;
 
 			/**
 			 * @brief Generates a hit. The same samples at each call, on every platform with the portable floating point.
 			 * @param note The note of the percussion channel.
 			 * @param sampleRate The sample rate in Hz.
+			 * @param kit The kit. A note the orchestra does not change is the one of the standard kit.
 			 * @return std::vector< float > Mono samples, their peak the level of this drum in the kit (1 at most). Empty for a
 			 * note without a drum, or whose sound is entirely above what the sample rate can hold.
 			 */
 			[[nodiscard]]
-			static std::vector< float > render (uint8_t note, uint32_t sampleRate) noexcept;
+			static std::vector< float > render (uint8_t note, uint32_t sampleRate, Kit kit = Kit::Standard) noexcept;
 
 			/**
 			 * @brief Returns the voice a note plays on: a hit cuts the one still sounding on its voice.
 			 * @note A drum has one voice; the closed, pedal and open hi-hats share theirs, as the pairs of General MIDI
 			 * (whistle, guiro, cuica, triangle) do.
 			 * @param note The note of the percussion channel.
+			 * @param kit The kit: each timpani has its own voice, and the hi-hats of the orchestra are other notes.
 			 * @return uint8_t The first note of those sharing the voice.
 			 */
 			[[nodiscard]]
-			static uint8_t voiceOf (uint8_t note) noexcept;
+			static uint8_t voiceOf (uint8_t note, Kit kit = Kit::Standard) noexcept;
 	};
 }
