@@ -230,6 +230,7 @@ then it was ignored.
 - **Analog**: the long bass drum on 35 and 36, a thinner snare, dry toms, one cymbal; the rest was the TR-808's already.
 - Their levels against a C4 of the piano: snare -1.5 (Room), +2.5 (Power), -3.7 dBA (Analog), -3.3 for the standard one; the three banks
   give +0 to +3 for Power.
+- macOS, Windows and a Raspberry Pi 5 give the same levels within 0.5 % (run `2027-01-02-multi-generated-drum-kits-validation`).
 - NOT generated: Electronic, Jazz, Brush (no song of the testbed asks for them). The parameters of one drum (NRPN, 18 songs) are not read.
 - Tests `aProgramGivesItsKit`, `everyDrumOfTheOrchestraSounds`, `aNoteTheOrchestraLacksIsSilent`, `theTimpaniPlayTheirNotes`,
   `theOrchestraKeepsWhatItDoesNotChange`, `everyDrumOfTheOtherMachinesSounds`, `theOtherMachinesChangeTheSkins`,
