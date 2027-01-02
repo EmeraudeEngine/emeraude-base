@@ -27,6 +27,7 @@
 #pragma once
 
 /* STL inclusions. */
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -253,6 +254,32 @@ namespace EmEn::Base::PixelFactory
 				dimension_t penX{0};
 			};
 
+			/** @brief A character read from a text. */
+			struct ReadCharacter final
+			{
+				char32_t codePoint{NoCharacter};
+				/** @brief The offset of the character after it. */
+				size_t next{0};
+			};
+
+			/** @brief A character found in a font. */
+			struct FoundGlyph final
+			{
+				Glyph< pixel_data_t > glyph;
+				/** @brief The fallback font that gave it, null when the font of the text did. */
+				const Font< pixel_data_t > * fallbackFont{nullptr};
+			};
+
+			/** @brief Consecutive characters one fallback font gives, all lowered (or raised) by as much. */
+			struct FallbackRun final
+			{
+				const Font< pixel_data_t > * font{nullptr};
+				/** @brief The offset of the first character after them. */
+				size_t end{0};
+				/** @brief How much lower they are drawn to stay inside the line, in rows (negative: higher). */
+				int32_t lowering{0};
+			};
+
 			/**
 			 * @brief Writes one row of a text.
 			 * @note The pen advances in PIXELS: a proportional font by each glyph's own width plus the font's letter spacing,
@@ -274,11 +301,11 @@ namespace EmEn::Base::PixelFactory
 				/* The character drawn before on this row: its pair adjustment, and the place a combining mark takes. */
 				char32_t previous = NoCharacter;
 				PlacedGlyph base;
+				FallbackRun run;
 
 				while ( offset < text.size() )
 				{
-					auto next = offset;
-					const auto codePoint = String::decodeUTF8(text, next);
+					const auto [codePoint, next] = this->readCharacter(text, offset);
 
 					if ( codePoint == U'\n' )
 					{
@@ -305,19 +332,29 @@ namespace EmEn::Base::PixelFactory
 						}
 					}
 
-					const auto found = this->findGlyph(codePoint);
+					auto found = this->findGlyph(codePoint);
+
+					if ( found.has_value() && found->fallbackFont != nullptr )
+					{
+						if ( offset >= run.end || found->fallbackFont != run.font )
+						{
+							run = this->fallbackRun(text, offset, areaWidth);
+						}
+
+						found->glyph = found->glyph.lowered(run.lowering);
+					}
 
 					/* NOTE: A mark no font has is a box of its own: drawn over its character, it would hide it. */
 					if ( found.has_value() && previous != NoCharacter && Unicode::isCombiningMark(codePoint) )
 					{
-						this->blitMark(*found, base, row);
+						this->blitMark(found->glyph, base, row);
 
 						offset = next;
 
 						continue;
 					}
 
-					const auto & glyph = found.has_value() ? *found : m_selectedFont->missingGlyph();
+					const auto & glyph = found.has_value() ? found->glyph : m_selectedFont->missingGlyph();
 
 					/* NOTE: The pair adjustment with the character before (2026-10-27: "AV" closes up). */
 					const auto kernedX = this->kernedPen(penX, previous, codePoint);
@@ -338,6 +375,109 @@ namespace EmEn::Base::PixelFactory
 				}
 
 				return offset;
+			}
+
+			/**
+			 * @brief Reads one character of a text, a letter and the accents after it as the one character they make (é
+			 * written e then U+0301), when a font has that one.
+			 * @note A text and its decomposed form give the same picture: the accent of a font is made for a capital, over
+			 * a small letter it floats (2027-01-02).
+			 * @pre offset < text.size(). A font is selected.
+			 * @param text The text, in UTF-8.
+			 * @param offset The offset of the character.
+			 * @return ReadCharacter
+			 */
+			[[nodiscard]]
+			ReadCharacter
+			readCharacter (std::string_view text, size_t offset) const noexcept
+			{
+				/* NOTE: The first byte of U+0300, the first mark: what starts below is never the end of a composition. */
+				constexpr uint8_t FirstMarkByte{0xCC};
+
+				ReadCharacter character{.codePoint = String::decodeUTF8(text, offset), .next = offset};
+
+				while ( offset < text.size() && static_cast< uint8_t >(text[offset]) >= FirstMarkByte )
+				{
+					const auto composed = Unicode::compose(character.codePoint, String::decodeUTF8(text, offset));
+
+					if ( composed == NoCharacter || !this->findGlyph(composed).has_value() )
+					{
+						break;
+					}
+
+					character = {.codePoint = composed, .next = offset};
+				}
+
+				return character;
+			}
+
+			/**
+			 * @brief Measures the characters one fallback font gives from an offset on, and how much lower they must be drawn
+			 * to stay inside the line.
+			 * @note Another font may rise higher above its baseline than the font of the text: its tallest characters lost
+			 * their first row, or overlapped the line above (2027-01-02). The whole run moves together, a word keeps one
+			 * baseline. What is taller than the line keeps its top.
+			 * @pre The character at the offset comes from a fallback font. A font is selected.
+			 * @param text The text, in UTF-8.
+			 * @param offset The offset of the first character.
+			 * @param areaWidth The width of a row, in pixels: the run is measured no further.
+			 * @return FallbackRun
+			 */
+			[[nodiscard]]
+			FallbackRun
+			fallbackRun (std::string_view text, size_t offset, dimension_t areaWidth) const noexcept
+			{
+				const auto above = static_cast< int32_t >(m_selectedFont->baseline());
+				const auto below = static_cast< int32_t >(m_selectedFont->height()) - above;
+
+				FallbackRun run{.end = offset};
+				dimension_t width = 0;
+				/* What passes the top of the line, and its bottom (negative: the room left). */
+				auto over = std::numeric_limits< int32_t >::min();
+				auto under = std::numeric_limits< int32_t >::min();
+
+				while ( run.end < text.size() && width <= areaWidth )
+				{
+					const auto [codePoint, next] = this->readCharacter(text, run.end);
+
+					if ( codePoint == U'\n' )
+					{
+						break;
+					}
+
+					/* NOTE: A space does not part two words of one script. */
+					if ( !TextProcessor::isInvisible(codePoint) && !Unicode::isSpace(codePoint) )
+					{
+						const auto found = this->findGlyph(codePoint);
+
+						if ( !found.has_value() || found->fallbackFont == nullptr || (run.font != nullptr && found->fallbackFont != run.font) )
+						{
+							break;
+						}
+
+						run.font = found->fallbackFont;
+						width += static_cast< dimension_t >(found->glyph.advance());
+
+						if ( const auto * pixels = found->glyph.pixmap(); pixels != nullptr )
+						{
+							over = std::max(over, found->glyph.top() - above);
+							under = std::max(under, static_cast< int32_t >(pixels->height()) - found->glyph.top() - below);
+						}
+					}
+
+					run.end = next;
+				}
+
+				if ( over > 0 )
+				{
+					run.lowering = over;
+				}
+				else if ( under > 0 )
+				{
+					run.lowering = -std::min(under, -over);
+				}
+
+				return run;
 			}
 
 			/**
@@ -371,11 +511,11 @@ namespace EmEn::Base::PixelFactory
 			 * has it.
 			 * @pre A font is selected.
 			 * @param codePoint The character.
-			 * @return std::optional< Glyph< pixel_data_t > > Nothing when no font has it, and for U+FFFD (a damaged
+			 * @return std::optional< FoundGlyph > Nothing when no font has it, and for U+FFFD (a damaged
 			 * sequence): the box of a missing character stands for it.
 			 */
 			[[nodiscard]]
-			std::optional< Glyph< pixel_data_t > >
+			std::optional< FoundGlyph >
 			findGlyph (char32_t codePoint) const noexcept
 			{
 				const auto size = m_selectedFont->height();
@@ -384,7 +524,7 @@ namespace EmEn::Base::PixelFactory
 				/* NOTE: A control code is a blank as wide as the space. */
 				if ( Unicode::isControl(codePoint) )
 				{
-					return this->space();
+					return FoundGlyph{.glyph = this->space()};
 				}
 
 				if ( codePoint == Unicode::ReplacementCharacter )
@@ -392,28 +532,28 @@ namespace EmEn::Base::PixelFactory
 					return std::nullopt;
 				}
 
-				if ( auto glyph = m_selectedFont->find(codePoint); glyph.has_value() )
+				if ( const auto glyph = m_selectedFont->find(codePoint); glyph.has_value() )
 				{
-					return glyph;
+					return FoundGlyph{.glyph = *glyph};
 				}
 
 				if ( const auto glyph = m_font->findGlyph(codePoint, size); glyph.has_value() )
 				{
-					return glyph->onGrid(cellWidth);
+					return FoundGlyph{.glyph = glyph->onGrid(cellWidth)};
 				}
 
 				/* NOTE: A typographic space the font lacks is its space, the ideographic one is as wide as the line is high:
 				 * no other font is searched for a blank. */
 				if ( Unicode::isSpace(codePoint) )
 				{
-					return codePoint == IdeographicSpace ? Glyph< pixel_data_t >{size}.onGrid(cellWidth) : this->space();
+					return FoundGlyph{.glyph = codePoint == IdeographicSpace ? Glyph< pixel_data_t >{size}.onGrid(cellWidth) : this->space()};
 				}
 
 				for ( const auto * font : m_fallbackFonts )
 				{
 					if ( const auto glyph = font->findGlyph(codePoint, size); glyph.has_value() )
 					{
-						return glyph->onGrid(cellWidth);
+						return FoundGlyph{.glyph = glyph->onGrid(cellWidth), .fallbackFont = font};
 					}
 				}
 
@@ -472,12 +612,14 @@ namespace EmEn::Base::PixelFactory
 
 				while ( offset < text.size() )
 				{
-					const auto codePoint = String::decodeUTF8(text, offset);
+					const auto [codePoint, next] = this->readCharacter(text, offset);
 
 					if ( codePoint == U' ' || codePoint == U'\n' )
 					{
 						break;
 					}
+
+					offset = next;
 
 					if ( TextProcessor::isInvisible(codePoint) )
 					{
@@ -492,7 +634,7 @@ namespace EmEn::Base::PixelFactory
 						continue;
 					}
 
-					const auto & glyph = found.has_value() ? *found : m_selectedFont->missingGlyph();
+					const auto & glyph = found.has_value() ? found->glyph : m_selectedFont->missingGlyph();
 
 					penX = this->kernedPen(penX, previous, codePoint);
 					width = penX + static_cast< dimension_t >(glyph.width());

@@ -90,3 +90,41 @@ TEST(Unicode, combiningMarks)
 		EXPECT_FALSE(Unicode::isCombiningMark(codePoint)) << codePoint;
 	}
 }
+
+TEST(Unicode, aLetterAndItsMarkAreOneCharacter)
+{
+	/* é, Å, two steps of Vietnamese (ệ), a Greek letter, the first and the last mark of the table (À, U+11938). */
+	EXPECT_EQ(Unicode::compose(U'e', 0x0301), 0x00E9U);
+	EXPECT_EQ(Unicode::compose(U'A', 0x030A), 0x00C5U);
+	EXPECT_EQ(Unicode::compose(Unicode::compose(U'e', 0x0323), 0x0302), 0x1EC7U);
+	EXPECT_EQ(Unicode::compose(0x03B1, 0x0301), 0x03ACU);
+	EXPECT_EQ(Unicode::compose(U'A', 0x0300), 0x00C0U);
+	EXPECT_EQ(Unicode::compose(0x11935, 0x11930), 0x11938U);
+
+	/* No such letter, two letters, a mark alone, nothing. */
+	EXPECT_EQ(Unicode::compose(U'q', 0x0301), 0U);
+	EXPECT_EQ(Unicode::compose(U'f', U'i'), 0U);
+	EXPECT_EQ(Unicode::compose(0x0301, U'e'), 0U);
+	EXPECT_EQ(Unicode::compose(0, 0), 0U);
+	EXPECT_EQ(Unicode::compose(0x10FFFF, 0x10FFFF), 0U);
+
+	/* U+0958 decomposes, and NFC never composes it back: the composition exclusions are left out of the table. */
+	EXPECT_EQ(Unicode::compose(0x0915, 0x093C), 0U);
+}
+
+TEST(Unicode, thePartsOfAKoreanSyllableAreOneCharacter)
+{
+	/* The first syllable, the last one, and one of each step. */
+	EXPECT_EQ(Unicode::compose(0x1100, 0x1161), 0xAC00U);
+	EXPECT_EQ(Unicode::compose(0x1112, 0x1175), 0xD788U);
+	EXPECT_EQ(Unicode::compose(0xD788, 0x11C2), 0xD7A3U);
+	EXPECT_EQ(Unicode::compose(0xAC00, 0x11A8), 0xAC01U);
+
+	/* Past each end, and a syllable that has its final consonant already. */
+	EXPECT_EQ(Unicode::compose(0x1113, 0x1161), 0U);
+	EXPECT_EQ(Unicode::compose(0x1100, 0x1176), 0U);
+	EXPECT_EQ(Unicode::compose(0xAC00, 0x11A7), 0U);
+	EXPECT_EQ(Unicode::compose(0xAC00, 0x11C3), 0U);
+	EXPECT_EQ(Unicode::compose(0xAC01, 0x11A8), 0U);
+	EXPECT_EQ(Unicode::compose(0xD7A4, 0x11A8), 0U);
+}

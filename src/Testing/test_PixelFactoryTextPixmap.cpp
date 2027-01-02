@@ -446,12 +446,12 @@ namespace
 	/** @brief Draws a text in white over the whole of a picture, with fallback fonts. */
 	[[nodiscard]]
 	Pixmap< uint8_t >
-	writeWithFallback (const Font< uint8_t > & font, const std::vector< const Font< uint8_t > * > & fallbackFonts, const std::string & text)
+	writeWithFallback (const Font< uint8_t > & font, const std::vector< const Font< uint8_t > * > & fallbackFonts, const std::string & text, uint32_t size = 32U)
 	{
 		auto target = blackPicture();
 
 		TextProcessor< uint8_t > processor{target};
-		processor.setFont(font, 32U);
+		processor.setFont(font, size);
 		processor.setFallbackFonts(fallbackFonts);
 		processor.setFontColor(White);
 		static_cast< void >(processor.write(text));
@@ -636,7 +636,7 @@ TEST(PixelFactoryTextProcessor, aMissingOrDamagedCharacterIsOneBox)
 	stamp(expected, *glyphs, letter, letter.advance() + box.advance());
 
 	/* An ideograph the font lacks, a cut sequence (two bytes of three), a stray byte, U+FFFD itself, a mark no font has. */
-	for ( const std::string & text : {std::string{"A\xE6\x97\xA5" "A"}, std::string{"A\xE2\x82" "A"}, std::string{"A\xFF" "A"}, std::string{"A\xEF\xBF\xBD" "A"}, std::string{"A\xCC\x81" "A"}} )
+	for ( const std::string & text : {std::string{"A\xE6\x97\xA5" "A"}, std::string{"A\xE2\x82" "A"}, std::string{"A\xFF" "A"}, std::string{"A\xEF\xBF\xBD" "A"}, std::string{"A\xCC\x96" "A"}} )
 	{
 		EXPECT_TRUE(writeText(font, 32U, text, 0, 256).data() == expected.data()) << text;
 	}
@@ -693,18 +693,97 @@ TEST(PixelFactoryTextProcessor, aCombiningMarkIsDrawnOverItsLetter)
 	Font< uint8_t > font;
 	ASSERT_TRUE(font.readFile(UnicodeFont, 16U, false));
 
-	/* "eA", then "e" + U+0301 + "A": the same letters at the same places, and the accent over the first one. */
-	const auto change = compareInk(writeText(font, 16U, "eA", 0, 256), writeText(font, 16U, "e\xCC\x81" "A", 0, 256));
+	/* "Ae", then "A" + U+0301 + "e" (the font has no Á): the same letters at the same places, and the accent over the first one. */
+	const auto change = compareInk(writeText(font, 16U, "Ae", 0, 256), writeText(font, 16U, "A\xCC\x81" "e", 0, 256));
 
 	EXPECT_EQ(change.lost, 0U);
 	EXPECT_GT(change.added, 0U);
 	EXPECT_LT(change.lastColumn, 8U) << "the accent is not over its letter";
 
-	/* It takes no place in the width of a word either: "ee" accented fits the area of "ee". */
-	const auto target = writeText(font, 16U, "A e\xCC\x81" "e\xCC\x81", 0, 32);
+	/* It takes no place in the width of a word either: "AA" accented fits the area of "AA". */
+	const auto target = writeText(font, 16U, "e A\xCC\x81" "A\xCC\x81", 0, 32);
 
 	EXPECT_TRUE(hasInk(target, 0U, 15U, 16U));
 	EXPECT_FALSE(hasInk(target, 16U, 127U, 0U));
+}
+
+/* macOS gives its file names decomposed (2027-01-02: the accent floated three rows above a small letter). */
+TEST(PixelFactoryTextProcessor, aDecomposedTextIsDrawnAsTheComposedOne)
+{
+	Font< uint8_t > unicodeFont;
+	ASSERT_TRUE(unicodeFont.readFile(UnicodeFont, 16U, false));
+
+	EXPECT_TRUE(writeText(unicodeFont, 16U, "e\xCC\x81" "A", 0, 256).data() == writeText(unicodeFont, 16U, "\xC3\xA9" "A", 0, 256).data());
+
+	/* The width of a word is that of its composed form too: it wraps at the same place. */
+	EXPECT_TRUE(writeText(unicodeFont, 16U, "A e\xCC\x81" "e\xCC\x81", 0, 32).data() == writeText(unicodeFont, 16U, "A \xC3\xA9\xC3\xA9", 0, 32).data());
+
+	/* A font without the mark but with the letter gives the letter, and no fallback font is asked. */
+	Font< uint8_t > font;
+	ASSERT_TRUE(font.readFile(TrueTypeFont, 32U, false));
+
+	EXPECT_TRUE(writeWithFallback(font, {&unicodeFont}, "e\xCC\x81").data() == writeWithFallback(font, {}, "\xC3\xA9").data());
+}
+
+/* 2027-01-02: what rises above the line lost its first rows on the first line of a text, and covered the line above elsewhere. */
+TEST(PixelFactoryTextProcessor, aFallbackCharacterStaysInsideItsLine)
+{
+	constexpr uint32_t Size{36U};
+
+	Font< uint8_t > font;
+	ASSERT_TRUE(font.readFile(TrueTypeFont, Size, false));
+
+	Font< uint8_t > unicodeFont;
+	ASSERT_TRUE(unicodeFont.readFile(UnicodeFont, Size, false));
+
+	const auto * glyphs = font.glyphs(Size);
+	ASSERT_NE(glyphs, nullptr);
+
+	const auto baseline = static_cast< int32_t >(glyphs->baseline());
+	const auto ideograph = glyphOf(unicodeFont, 0x65E5, Size);
+	const auto thai = glyphOf(unicodeFont, 0x0E01, Size);
+	const auto letter = glyphOf(font, U'A', Size);
+
+	/* The ideograph rises above the line of the font, the Thai letter does not. */
+	const auto over = ideograph.top() - baseline;
+	ASSERT_GT(over, 0);
+	ASSERT_LT(thai.top(), baseline);
+
+	/* Side by side, they are lowered by as much: they keep one baseline. A letter of the font ends the run: it stays on
+	 * the baseline of the line, and so does the Thai letter after it. */
+	auto expected = blackPicture();
+	stamp(expected, *glyphs, thai.lowered(over), 0U);
+	stamp(expected, *glyphs, ideograph.lowered(over), thai.advance());
+	stamp(expected, *glyphs, letter, thai.advance() + ideograph.advance());
+	stamp(expected, *glyphs, thai, thai.advance() + ideograph.advance() + letter.advance());
+
+	EXPECT_TRUE(writeWithFallback(font, {&unicodeFont}, "\xE0\xB8\x81\xE6\x97\xA5" "A\xE0\xB8\x81", Size).data() == expected.data());
+}
+
+TEST(PixelFactoryTextProcessor, aFallbackCharacterTooLowIsRaised)
+{
+	Font< uint8_t > font;
+	ASSERT_TRUE(font.readFile(UnicodeFont, 32U, false));
+
+	Font< uint8_t > otherFont;
+	ASSERT_TRUE(otherFont.readFile(TrueTypeFont, 32U, false));
+
+	const auto * glyphs = font.glyphs(32U);
+	ASSERT_NE(glyphs, nullptr);
+
+	/* The cedilla of Ç goes below the line, and there is room above it. */
+	const auto letter = glyphOf(otherFont, 0x00C7, 32U);
+	ASSERT_NE(letter.pixmap(), nullptr);
+
+	const auto below = static_cast< int32_t >(glyphs->height()) - static_cast< int32_t >(glyphs->baseline());
+	const auto under = static_cast< int32_t >(letter.pixmap()->height()) - letter.top() - below;
+	ASSERT_GT(under, 0);
+	ASSERT_LE(letter.top() + under, static_cast< int32_t >(glyphs->baseline()));
+
+	auto expected = blackPicture();
+	stamp(expected, *glyphs, letter.lowered(-under), 0U);
+
+	EXPECT_TRUE(writeWithFallback(font, {&otherFont}, "\xC3\x87").data() == expected.data());
 }
 
 TEST(PixelFactoryTextProcessor, invisibleCharactersLeaveNoTrace)

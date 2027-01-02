@@ -79,4 +79,16 @@ namespace EmEn::Base::Unicode
 	 */
 	[[nodiscard]]
 	bool isCombiningMark (char32_t codePoint) noexcept;
+
+	/**
+	 * @brief Returns the one character two consecutive ones stand for: a letter and its accent (e then U+0301: é), the
+	 * parts of a Korean syllable. The composition of the normalization form NFC, one step of it.
+	 * @note A text comes decomposed from some file systems and programs, macOS above all. A letter with two marks takes two
+	 * steps: compose(compose(letter, first), second).
+	 * @param first The character, or what a first step gave.
+	 * @param second The character after it.
+	 * @return char32_t 0 when nothing stands for the two.
+	 */
+	[[nodiscard]]
+	char32_t compose (char32_t first, char32_t second) noexcept;
 }

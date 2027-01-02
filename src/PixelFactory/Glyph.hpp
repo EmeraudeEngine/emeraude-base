@@ -174,6 +174,21 @@ namespace EmEn::Base::PixelFactory
 				return glyph;
 			}
 
+			/**
+			 * @brief Returns the same character drawn lower.
+			 * @param rows How much lower, in rows (negative: higher).
+			 * @return Glyph
+			 */
+			[[nodiscard]]
+			Glyph
+			lowered (int32_t rows) const noexcept
+			{
+				auto glyph = *this;
+				glyph.m_top -= rows;
+
+				return glyph;
+			}
+
 		private:
 
 			std::shared_ptr< const Pixmap< precision_t > > m_pixmap;
