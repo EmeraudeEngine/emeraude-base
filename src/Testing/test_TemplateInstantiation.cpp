@@ -279,6 +279,8 @@
 #include "PixelFactory/FileFormatWebP.hpp"
 #include "PixelFactory/FileIO.hpp"
 #include "PixelFactory/Font.hpp"
+#include "PixelFactory/Glyph.hpp"
+#include "PixelFactory/GlyphCache.hpp"
 #include "PixelFactory/Gradient.hpp"
 #include "PixelFactory/IOCommon.hpp"
 #include "PixelFactory/Margin.hpp"
@@ -288,6 +290,7 @@
 #include "PixelFactory/StreamIO.hpp"
 #include "PixelFactory/TextProcessor.hpp"
 #include "PixelFactory/TextureName.hpp"
+#include "PixelFactory/TrueTypeFace.hpp"
 #include "PixelFactory/Types.hpp"
 #include "PortableRandom.hpp"
 #include "Process.hpp"
@@ -318,6 +321,7 @@
 #include "Time/TimedEvent.hpp"
 #include "Time/Types.hpp"
 #include "TokenFormatter.hpp"
+#include "Unicode.hpp"
 #include "Variant.hpp"
 #include "Version.hpp"
 #include "VertexFactory/CapUVMapping.hpp"
@@ -613,6 +617,8 @@ template class EmEn::Base::PixelFactory::FileFormatPFM<>;
 template class EmEn::Base::PixelFactory::FileFormatPFM< uint8_t >;
 template class EmEn::Base::PixelFactory::FileFormatInterface<>;
 template class EmEn::Base::PixelFactory::FileFormatTarga<>;
+template class EmEn::Base::PixelFactory::Glyph<>;
+template class EmEn::Base::PixelFactory::GlyphCache<>;
 template class EmEn::Base::PixelFactory::Gradient<>;
 template class EmEn::Base::PixelFactory::Margin<>;
 template class EmEn::Base::PixelFactory::Pixmap<>;

@@ -363,9 +363,21 @@ namespace EmEn::Base::String
 	std::string unicodeToUTF8 (unsigned int unicode) noexcept;
 
 	/**
-	 * @brief Converts UTF-8 to UTF-16, never failing: every invalid sequence becomes U+FFFD.
+	 * @brief Decodes one character of a UTF-8 text, never failing: an invalid sequence gives U+FFFD.
 	 * @note Strict decoding (RFC 3629): an overlong form, an encoded surrogate (CESU-8), a code point past U+10FFFF, a
-	 * stray continuation byte and a truncated sequence are invalid; each maximal invalid subpart gives one U+FFFD.
+	 * stray continuation byte and a truncated sequence are invalid; each maximal invalid subpart gives one U+FFFD, and the
+	 * next call resumes right after it. The one decoder of the cascade: utf8ToUTF16() is built on it.
+	 * @pre offset < utf8.size().
+	 * @param utf8 The UTF-8 bytes (an embedded NUL is a character).
+	 * @param offset The offset of the character's first byte, moved to the next character (always forward).
+	 * @return char32_t
+	 */
+	[[nodiscard]]
+	char32_t decodeUTF8 (std::string_view utf8, size_t & offset) noexcept;
+
+	/**
+	 * @brief Converts UTF-8 to UTF-16, never failing: every invalid sequence becomes U+FFFD.
+	 * @note Strict decoding: the rules of decodeUTF8(), one U+FFFD for each maximal invalid subpart.
 	 * Behind IO::u8path() on Windows, where MSVC's char8_t path conversion throws on invalid UTF-8 (an abort).
 	 * @param utf8 The UTF-8 bytes (an embedded NUL is kept).
 	 * @return std::u16string

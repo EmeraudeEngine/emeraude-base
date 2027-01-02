@@ -25,9 +25,14 @@
  */
 
 /* STL inclusions. */
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <initializer_list>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -42,10 +47,14 @@
 #include "PixelFactory/Color.hpp"
 #include "PixelFactory/FileIO.hpp"
 #include "PixelFactory/Font.hpp"
+#include "PixelFactory/Glyph.hpp"
+#include "PixelFactory/GlyphCache.hpp"
 #include "PixelFactory/Pixmap.hpp"
 #include "PixelFactory/Processor.hpp"
 #include "PixelFactory/TextProcessor.hpp"
 #include "PixelFactory/Types.hpp"
+#include "Randomizer.hpp"
+#include "Thread.hpp"
 #include "Time/Elapsed/PrintScopeRealTime.hpp"
 
 using namespace EmEn::Base;
@@ -339,57 +348,474 @@ TEST(PixelFactoryTextProcessor, wordsWrapByTheirPixelWidth)
 	EXPECT_FALSE(hasInk(narrow, 64U, 127U, 0U));
 }
 
-/* The kerning (2026-10-27, caution-points § PixelFactory): a TrueType font's 'kern' pairs move the pen ("AV" closes up). */
-TEST(PixelFactoryFont, trueTypeFontReadsItsKerningPairs)
+/* The text is UTF-8 (2027-01-02, caution-points § PixelFactory): one character, one cell, whatever its byte count. */
+namespace
 {
-	Font< uint8_t > proportional;
-	ASSERT_TRUE(proportional.readFile(TrueTypeFont, 32U, false));
+	/** @brief Draws cells of a font one after another on the first row, by their codes: what a text must come out as. */
+	[[nodiscard]]
+	Pixmap< uint8_t >
+	drawCells (const ASCIIGlyphArray< uint8_t > & glyphs, const std::vector< uint8_t > & codes)
+	{
+		Pixmap< uint8_t > target{256U, 128U, ChannelMode::Grayscale};
+		static_cast< void >(target.fill(Black));
 
-	const auto * glyphs = proportional.glyphs(32U);
-	ASSERT_NE(glyphs, nullptr);
+		uint32_t pen = 0;
 
-	/* The test font's 'kern' table: AV -407 / 2048 em, nothing for HH. */
-	EXPECT_LT(glyphs->kerning(static_cast< uint8_t >('A'), static_cast< uint8_t >('V')), 0);
-	EXPECT_EQ(glyphs->kerning(static_cast< uint8_t >('H'), static_cast< uint8_t >('H')), 0);
-	EXPECT_GT(glyphs->kerningPairCount(), 0U);
+		for ( const auto code : codes )
+		{
+			const auto & glyph = glyphs.glyph(code);
 
-	/* A fixed-width font keeps its grid, and a pixmap font has no pair data. */
-	Font< uint8_t > fixed;
-	ASSERT_TRUE(fixed.readFile(TrueTypeFont, 32U, true));
-	ASSERT_NE(fixed.glyphs(32U), nullptr);
-	EXPECT_EQ(fixed.glyphs(32U)->kerningPairCount(), 0U);
+			for ( uint32_t row = 0; row < glyph.height(); ++row )
+			{
+				for ( uint32_t column = 0; column < glyph.width() && pen + column < target.width(); ++column )
+				{
+					target.data()[(static_cast< size_t >(row) * target.width()) + pen + column] = glyph.pixelElement(column, row, Channel::Red);
+				}
+			}
 
+			pen += (glyphs.isFixedWidth() ? glyphs.widestChar() : glyph.width()) + glyphs.letterSpacing();
+		}
+
+		return target;
+	}
+}
+
+TEST(PixelFactoryTextProcessor, anAccentedLetterIsOneCharacter)
+{
 	const auto charsMap = loadCharsMap();
 	ASSERT_TRUE(charsMap.isValid());
 
-	Font< uint8_t > pixmapFont;
-	ASSERT_TRUE(pixmapFont.parsePixmap(charsMap, 32U, false));
-	ASSERT_NE(pixmapFont.glyphs(32U), nullptr);
-	EXPECT_EQ(pixmapFont.glyphs(32U)->kerningPairCount(), 0U);
+	for ( const bool fixedWidth : {false, true} )
+	{
+		Font< uint8_t > font;
+		ASSERT_TRUE(font.parsePixmap(charsMap, 32U, fixedWidth));
+
+		const auto * glyphs = font.glyphs(32U);
+		ASSERT_NE(glyphs, nullptr);
+
+		/* "é" (C3 A9) is the cell E9, and the next letter follows it directly: it used to be drawn as the cells C3 and A9. */
+		const auto written = writeText(font, 32U, "\xC3\xA9" "a", 0, 256);
+		const auto expected = drawCells(*glyphs, {0xE9U, static_cast< uint8_t >('a')});
+
+		EXPECT_TRUE(written.data() == expected.data()) << "fixed width: " << fixedWidth;
+	}
 }
 
-TEST(PixelFactoryTextProcessor, aKernedPairMovesThePen)
+TEST(PixelFactoryTextProcessor, accentedWordsWrapByTheirCharacters)
 {
-	/* "AV" equals 'A' at the area's left plus 'V' one 'A' width and one (negative) pair adjustment further. */
+	const auto charsMap = loadCharsMap();
+	ASSERT_TRUE(charsMap.isValid());
+
+	Font< uint8_t > font;
+	ASSERT_TRUE(font.parsePixmap(charsMap, 32U, false));
+
+	const auto * glyphs = font.glyphs(32U);
+	ASSERT_NE(glyphs, nullptr);
+
+	/* An area as wide as "ééé" holds it on one row: the word used to be measured with six characters. */
+	const auto wordWidth = (3U * glyphs->glyph(0xE9U).width()) + (2U * glyphs->letterSpacing());
+	const auto target = writeText(font, 32U, "\xC3\xA9\xC3\xA9\xC3\xA9 \xC3\xA9\xC3\xA9\xC3\xA9", 0, static_cast< int32_t >(wordWidth));
+
+	EXPECT_TRUE(hasInk(target, 0U, 31U, 0U));
+	EXPECT_TRUE(hasInk(target, 32U, 63U, 0U)) << "the second word did not go to the second row";
+	EXPECT_FALSE(hasInk(target, 64U, 127U, 0U)) << "a word was cut";
+}
+
+/* What the tests of the characters beyond the cells share. */
+namespace
+{
+	/** @brief Returns a character of a font, a blank of no width when it has none. */
+	[[nodiscard]]
+	Glyph< uint8_t >
+	glyphOf (const Font< uint8_t > & font, char32_t codePoint, uint32_t size)
+	{
+		return font.findGlyph(codePoint, size).value_or(Glyph< uint8_t >{});
+	}
+
+	/** @brief Returns a black picture of the size writeText() gives. */
+	[[nodiscard]]
+	Pixmap< uint8_t >
+	blackPicture ()
+	{
+		Pixmap< uint8_t > target{256U, 128U, ChannelMode::Grayscale};
+		static_cast< void >(target.fill(Black));
+
+		return target;
+	}
+
+	/** @brief Draws a text in white over the whole of a picture, with fallback fonts. */
+	[[nodiscard]]
+	Pixmap< uint8_t >
+	writeWithFallback (const Font< uint8_t > & font, const std::vector< const Font< uint8_t > * > & fallbackFonts, const std::string & text)
+	{
+		auto target = blackPicture();
+
+		TextProcessor< uint8_t > processor{target};
+		processor.setFont(font, 32U);
+		processor.setFallbackFonts(fallbackFonts);
+		processor.setFontColor(White);
+		static_cast< void >(processor.write(text));
+
+		return target;
+	}
+
+	/** @brief Copies a glyph on the first row of a picture, its pen at a column, on the baseline of the font: what a text
+	 * must come out as. */
+	void
+	stamp (Pixmap< uint8_t > & target, const ASCIIGlyphArray< uint8_t > & font, const Glyph< uint8_t > & glyph, uint32_t penX)
+	{
+		const auto * pixels = glyph.pixmap();
+
+		if ( pixels == nullptr )
+		{
+			return;
+		}
+
+		for ( uint32_t row = 0; row < pixels->height(); ++row )
+		{
+			const auto targetRow = static_cast< int64_t >(font.baseline()) - glyph.top() + row;
+
+			for ( uint32_t column = 0; targetRow >= 0 && column < pixels->width(); ++column )
+			{
+				const auto targetColumn = static_cast< size_t >(static_cast< int64_t >(penX) + glyph.left() + column);
+
+				target.data()[(static_cast< size_t >(targetRow) * target.width()) + targetColumn] = pixels->pixelElement(column, row, Channel::Red);
+			}
+		}
+	}
+
+	/** @brief What changed between two pictures. */
+	struct InkChange
+	{
+		uint32_t lost{0};
+		uint32_t added{0};
+		/** @brief The last column with more ink. */
+		uint32_t lastColumn{0};
+	};
+
+	/** @brief Compares the ink of two pictures of one size. */
+	[[nodiscard]]
+	InkChange
+	compareInk (const Pixmap< uint8_t > & before, const Pixmap< uint8_t > & after)
+	{
+		InkChange change;
+
+		for ( size_t index = 0; index < before.data().size(); ++index )
+		{
+			if ( before.data()[index] > after.data()[index] )
+			{
+				++change.lost;
+			}
+			else if ( before.data()[index] < after.data()[index] )
+			{
+				++change.added;
+				change.lastColumn = std::max(change.lastColumn, static_cast< uint32_t >(index % before.width()));
+			}
+		}
+
+		return change;
+	}
+
+	/** @brief Returns the cells whose character is not found back in them. */
+	[[nodiscard]]
+	std::vector< uint32_t >
+	cellsWithoutCharacter ()
+	{
+		using Cells = ASCIIGlyphArray< uint8_t >;
+
+		std::vector< uint32_t > cells;
+
+		for ( uint32_t cell = 0; cell < ASCIICount; ++cell )
+		{
+			if ( Cells::cellOf(Cells::characterOf(static_cast< uint8_t >(cell))) != static_cast< uint8_t >(cell) )
+			{
+				cells.push_back(cell);
+			}
+		}
+
+		return cells;
+	}
+
+	/** @brief Renders the printable ASCII characters of a font at a size. @return size_t The bytes of their pixels. */
+	size_t
+	renderCharacters (const Font< uint8_t > & font, uint32_t size)
+	{
+		size_t bytes = 0;
+
+		for ( char32_t codePoint = U'!'; codePoint <= U'~'; ++codePoint )
+		{
+			if ( const auto glyph = glyphOf(font, codePoint, size); glyph.pixmap() != nullptr )
+			{
+				bytes += glyph.pixmap()->bytes< size_t >();
+			}
+		}
+
+		return bytes;
+	}
+
+	/** @brief Draws and measures an ideograph at thirty-two sizes. @return uint32_t The wrong results. */
+	[[nodiscard]]
+	uint32_t
+	countWrongDrawings (const Font< uint8_t > & font, const std::string & text, const Pixmap< uint8_t > & expected)
+	{
+		uint32_t wrong = 0;
+
+		for ( uint32_t size = 16U; size < 48U; ++size )
+		{
+			if ( glyphOf(font, 0x65E5, size).advance() != size || writeText(font, 24U, text, 0, 256).data() != expected.data() )
+			{
+				++wrong;
+			}
+		}
+
+		return wrong;
+	}
+
+	/** @brief Returns up to two hundred random bytes, half of them those of multi-byte sequences. */
+	[[nodiscard]]
+	std::string
+	randomBytes (Randomizer< int32_t > & randomizer)
+	{
+		std::string text(static_cast< size_t >(randomizer.value(0, 200)), '\0');
+
+		for ( auto & character : text )
+		{
+			const auto high = randomizer.value(0, 1) * 128;
+
+			character = static_cast< char >(static_cast< uint8_t >(high + randomizer.value(0, 127)));
+		}
+
+		return text;
+	}
+}
+
+/* The cells 80 to 9F are those of Windows-1252: the punctuation a French or an English text needs beside Latin-1. */
+TEST(PixelFactoryFont, everyCellKnowsItsCharacter)
+{
+	using Cells = ASCIIGlyphArray< uint8_t >;
+
+	/* Windows-1252 leaves these five undefined. */
+	EXPECT_EQ(cellsWithoutCharacter(), (std::vector< uint32_t >{0x81U, 0x8DU, 0x8FU, 0x90U, 0x9DU}));
+	EXPECT_EQ(Cells::cellOf(0x20AC), 0x80U);
+	EXPECT_EQ(Cells::cellOf(0x0153), 0x9CU);
+	/* A C1 control code has no cell: it never shows the character of its number. */
+	EXPECT_EQ(Cells::cellOf(0x80), std::nullopt);
+	EXPECT_EQ(Cells::cellOf(0x65E5), std::nullopt);
+}
+
+TEST(PixelFactoryTextProcessor, aCharsMapIsReadAsWindows1252)
+{
+	const auto charsMap = loadCharsMap();
+	ASSERT_TRUE(charsMap.isValid());
+
+	Font< uint8_t > font;
+	ASSERT_TRUE(font.parsePixmap(charsMap, 32U, false));
+
+	/* "œ€" in UTF-8. */
+	EXPECT_TRUE(writeText(font, 32U, "\xC5\x93\xE2\x82\xAC", 0, 256).data() == drawCells(*font.glyphs(32U), {0x9CU, 0x80U}).data());
+}
+
+/* Owner decision, 2027-01-02: an empty box for a character no font has, one for each damaged sequence, and the text goes on. */
+TEST(PixelFactoryTextProcessor, aMissingOrDamagedCharacterIsOneBox)
+{
 	Font< uint8_t > font;
 	ASSERT_TRUE(font.readFile(TrueTypeFont, 32U, false));
 
 	const auto * glyphs = font.glyphs(32U);
 	ASSERT_NE(glyphs, nullptr);
 
-	const auto widthA = static_cast< int32_t >(glyphs->glyph(static_cast< uint8_t >('A')).width());
-	const auto pair = glyphs->kerning(static_cast< uint8_t >('A'), static_cast< uint8_t >('V'));
-	ASSERT_LT(pair, 0);
+	const auto & box = glyphs->missingGlyph();
+	ASSERT_NE(box.pixmap(), nullptr);
+	EXPECT_EQ(box.top(), static_cast< int32_t >(box.pixmap()->height())) << "the box does not stand on the baseline";
 
-	const auto both = writeText(font, 32U, "AV", 0, 256);
-	auto expected = writeText(font, 32U, "A", 0, 256);
+	/* 'A', the box, 'A'. */
+	const auto letter = glyphOf(font, U'A', 32U);
+	auto expected = blackPicture();
+	stamp(expected, *glyphs, letter, 0U);
+	stamp(expected, *glyphs, box, letter.advance());
+	stamp(expected, *glyphs, letter, letter.advance() + box.advance());
+
+	/* An ideograph the font lacks, a cut sequence (two bytes of three), a stray byte, U+FFFD itself, a mark no font has. */
+	for ( const std::string & text : {std::string{"A\xE6\x97\xA5" "A"}, std::string{"A\xE2\x82" "A"}, std::string{"A\xFF" "A"}, std::string{"A\xEF\xBF\xBD" "A"}, std::string{"A\xCC\x81" "A"}} )
 	{
-		TextProcessor< uint8_t > processor{expected};
-		processor.setFont(font, 32U);
-		processor.setFontColor(White);
-		processor.setRectangle({widthA + pair, 0, 256 - (widthA + pair), 128});
-		ASSERT_TRUE(processor.write("V"));
+		EXPECT_TRUE(writeText(font, 32U, text, 0, 256).data() == expected.data()) << text;
+	}
+}
+
+TEST(PixelFactoryTextProcessor, aFallbackFontGivesTheMissingCharacter)
+{
+	Font< uint8_t > font;
+	ASSERT_TRUE(font.readFile(TrueTypeFont, 32U, false));
+
+	Font< uint8_t > unicodeFont;
+	ASSERT_TRUE(unicodeFont.readFile(UnicodeFont, 16U, false));
+
+	/* The fallback font is asked at the size of the text, whatever the size it was read at. */
+	const auto ideograph = glyphOf(unicodeFont, 0x65E5, 32U);
+	ASSERT_NE(ideograph.pixmap(), nullptr);
+	EXPECT_EQ(ideograph.advance(), 32U);
+
+	/* Its pixels, on the baseline of the text's font. */
+	auto expected = blackPicture();
+	stamp(expected, *font.glyphs(32U), ideograph, 0U);
+
+	EXPECT_TRUE(writeWithFallback(font, {&font, &unicodeFont}, "\xE6\x97\xA5").data() == expected.data());
+}
+
+TEST(PixelFactoryTextProcessor, aFixedWidthFontGivesAnIdeographTwoCells)
+{
+	Font< uint8_t > font;
+	ASSERT_TRUE(font.readFile(TrueTypeFont, 32U, true));
+
+	Font< uint8_t > unicodeFont;
+	ASSERT_TRUE(unicodeFont.readFile(UnicodeFont, 32U, false));
+
+	const auto * glyphs = font.glyphs(32U);
+	const auto cell = glyphs->widestChar();
+	const auto ideograph = glyphOf(unicodeFont, 0x65E5, 32U);
+	const auto onGrid = ideograph.onGrid(cell);
+
+	EXPECT_EQ(onGrid.advance(), 2U * cell);
+	EXPECT_EQ(onGrid.left(), ideograph.left() + static_cast< int32_t >(((2U * cell) - 32U) / 2U)) << "not centred";
+
+	/* The letter after it is still on the grid. */
+	const auto letter = glyphs->find(U'A').value_or(Glyph< uint8_t >{});
+	auto expected = blackPicture();
+	stamp(expected, *glyphs, letter, 0U);
+	stamp(expected, *glyphs, onGrid, cell);
+	stamp(expected, *glyphs, letter, 3U * cell);
+
+	EXPECT_TRUE(writeWithFallback(font, {&unicodeFont}, "A\xE6\x97\xA5" "A").data() == expected.data());
+}
+
+TEST(PixelFactoryTextProcessor, aCombiningMarkIsDrawnOverItsLetter)
+{
+	Font< uint8_t > font;
+	ASSERT_TRUE(font.readFile(UnicodeFont, 16U, false));
+
+	/* "eA", then "e" + U+0301 + "A": the same letters at the same places, and the accent over the first one. */
+	const auto change = compareInk(writeText(font, 16U, "eA", 0, 256), writeText(font, 16U, "e\xCC\x81" "A", 0, 256));
+
+	EXPECT_EQ(change.lost, 0U);
+	EXPECT_GT(change.added, 0U);
+	EXPECT_LT(change.lastColumn, 8U) << "the accent is not over its letter";
+
+	/* It takes no place in the width of a word either: "ee" accented fits the area of "ee". */
+	const auto target = writeText(font, 16U, "A e\xCC\x81" "e\xCC\x81", 0, 32);
+
+	EXPECT_TRUE(hasInk(target, 0U, 15U, 16U));
+	EXPECT_FALSE(hasInk(target, 16U, 127U, 0U));
+}
+
+TEST(PixelFactoryTextProcessor, invisibleCharactersLeaveNoTrace)
+{
+	Font< uint8_t > font;
+	ASSERT_TRUE(font.readFile(UnicodeFont, 16U, false));
+
+	/* A byte order mark, a zero-width space, a variation selector, a soft hyphen, a Windows end of line. */
+	EXPECT_TRUE(writeText(font, 16U, "\xEF\xBB\xBF" "A\xE2\x80\x8B\xEF\xB8\x8F\xC2\xAD" "A\r\nA", 0, 256).data() == writeText(font, 16U, "AA\nA", 0, 256).data());
+
+	/* A narrow no-break space the font lacks is its space, never a box. */
+	EXPECT_TRUE(writeText(font, 16U, "A\xE2\x80\xAF" "A", 0, 256).data() == writeText(font, 16U, "A A", 0, 256).data());
+}
+
+TEST(PixelFactoryFont, aCharacterIsRenderedOnce)
+{
+	Font< uint8_t > font;
+	ASSERT_TRUE(font.readFile(UnicodeFont, 16U, false));
+
+	const auto first = glyphOf(font, 0x65E5, 24U);
+
+	EXPECT_NE(first.pixmap(), nullptr);
+	EXPECT_EQ(first.pixmap(), glyphOf(font, 0x65E5, 24U).pixmap());
+
+	/* The space has a width and no pixel; a character out of the font, nothing. */
+	EXPECT_EQ(glyphOf(font, U' ', 16U).pixmap(), nullptr);
+	EXPECT_EQ(glyphOf(font, U' ', 16U).advance(), 8U);
+	EXPECT_FALSE(font.findGlyph(U'B', 16U).has_value());
+}
+
+TEST(PixelFactoryFont, theKeptCharactersAreBounded)
+{
+	Font< uint8_t > font;
+	ASSERT_TRUE(font.readFile(TrueTypeFont, 16U, false));
+
+	const auto before = font.bytes< size_t >();
+	const auto first = glyphOf(font, U'A', 256U);
+	ASSERT_NE(first.pixmap(), nullptr);
+
+	const auto firstPixels = first.pixmap()->data();
+
+	/* The characters of the font at a hundred large sizes: several times the bound. */
+	size_t rendered = 0;
+
+	for ( uint32_t size = 157U; size <= 256U; ++size )
+	{
+		rendered += renderCharacters(font, size);
+
+		ASSERT_LE(font.bytes< size_t >(), before + GlyphCache< uint8_t >::MaxBytes) << size;
 	}
 
-	EXPECT_TRUE(both.data() == expected.data());
+	EXPECT_GT(rendered, 3U * GlyphCache< uint8_t >::MaxBytes);
+	/* The cache started again empty meanwhile: a glyph already given keeps its pixels. */
+	EXPECT_TRUE(first.pixmap()->data() == firstPixels);
+}
+
+/* Two writers share a font (the engine's notifier runs on a timer thread): run under ThreadSanitizer. */
+TEST(PixelFactoryFont, severalThreadsShareAFont)
+{
+	/* NOTE: The thread is declared last: it is joined before the count it writes goes. */
+	struct Worker
+	{
+		std::atomic_uint32_t wrong{0};
+		Thread thread;
+	};
+
+	Font< uint8_t > font;
+	ASSERT_TRUE(font.readFile(UnicodeFont, 16U, false));
+
+	/* "A日é". */
+	const std::string text{"A\xE6\x97\xA5\xC3\xA9"};
+	const auto expected = writeText(font, 24U, text, 0, 256);
+
+	std::array< Worker, 4 > workers;
+
+	for ( auto & worker : workers )
+	{
+		ASSERT_TRUE(worker.thread.start([&font, &text, &expected, &worker] {
+			worker.wrong = countWrongDrawings(font, text, expected);
+		}));
+	}
+
+	for ( auto & worker : workers )
+	{
+		worker.thread.join();
+
+		EXPECT_EQ(worker.wrong.load(), 0U);
+	}
+}
+
+/* Hostile text: random bytes in areas of every width, none of them a crash or an endless row. */
+TEST(PixelFactoryTextProcessor, anyBytesAreAText)
+{
+	Font< uint8_t > font;
+	ASSERT_TRUE(font.readFile(TrueTypeFont, 16U, false));
+
+	Font< uint8_t > unicodeFont;
+	ASSERT_TRUE(unicodeFont.readFile(UnicodeFont, 16U, false));
+
+	Pixmap< uint8_t > target{64U, 64U, ChannelMode::Grayscale};
+
+	TextProcessor< uint8_t > processor{target};
+	processor.setFallbackFonts({&unicodeFont});
+
+	Randomizer< int32_t > randomizer{20270102};
+
+	for ( int32_t round = 0; round < 500; ++round )
+	{
+		processor.setFont(round % 2 == 0 ? font : unicodeFont, 16U);
+		processor.setRectangle({randomizer.value(-32, 32), randomizer.value(-32, 32), randomizer.value(1, 80), 64});
+
+		EXPECT_TRUE(processor.write(randomBytes(randomizer)));
+	}
 }

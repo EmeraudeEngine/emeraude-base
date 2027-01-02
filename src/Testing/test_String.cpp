@@ -31,6 +31,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
 #include <optional>
 #include <span>
@@ -810,6 +811,56 @@ TEST(String, utf8ToUTF16)
 	ASSERT_EQ(String::utf8ToUTF16("\xED\xA0\x80"), u"\uFFFD\uFFFD\uFFFD");
 	ASSERT_EQ(String::utf8ToUTF16("\xF4\x90\x80\x80"), u"\uFFFD\uFFFD\uFFFD\uFFFD");
 	ASSERT_EQ(String::utf8ToUTF16(std::string_view{"a\0b", 3}), std::u16string(u"a\0b", 3));
+}
+
+/* 2027-01-02: the one decoder, a character at a time: where it stops matters as much as what it gives. */
+namespace
+{
+	/** @brief A character of a text, and where the next one starts. */
+	struct DecodedCharacter
+	{
+		char32_t character;
+		size_t next;
+	};
+
+	/** @brief Returns whether a text decodes to these characters, all of them and nothing after. */
+	[[nodiscard]]
+	bool
+	decodesTo (std::string_view text, std::initializer_list< DecodedCharacter > expected)
+	{
+		size_t offset = 0;
+
+		for ( const auto & [character, next] : expected )
+		{
+			if ( offset >= text.size() || String::decodeUTF8(text, offset) != character || offset != next )
+			{
+				return false;
+			}
+		}
+
+		return offset == text.size();
+	}
+}
+
+/* The first and the last character of each length. */
+TEST(String, decodeUTF8EveryLength)
+{
+	using namespace std::string_view_literals;
+
+	EXPECT_TRUE(decodesTo("\0\x7F"sv, {{.character = 0x00, .next = 1}, {.character = 0x7F, .next = 2}}));
+	EXPECT_TRUE(decodesTo("\xC2\x80\xDF\xBF", {{.character = 0x80, .next = 2}, {.character = 0x7FF, .next = 4}}));
+	EXPECT_TRUE(decodesTo("\xE0\xA0\x80\xEF\xBF\xBF", {{.character = 0x800, .next = 3}, {.character = 0xFFFF, .next = 6}}));
+	EXPECT_TRUE(decodesTo("\xF0\x90\x80\x80\xF4\x8F\xBF\xBF", {{.character = 0x10000, .next = 4}, {.character = 0x10FFFF, .next = 8}}));
+}
+
+/* A damaged sequence gives one U+FFFD, and the character after it is read whole. */
+TEST(String, decodeUTF8DamagedSequence)
+{
+	EXPECT_TRUE(decodesTo("\xC3(", {{.character = 0xFFFD, .next = 1}, {.character = U'(', .next = 2}}));
+	EXPECT_TRUE(decodesTo("\xE2\x82" "a", {{.character = 0xFFFD, .next = 2}, {.character = U'a', .next = 3}}));
+	EXPECT_TRUE(decodesTo("\xE2\x82\xC3\xA9", {{.character = 0xFFFD, .next = 2}, {.character = 0xE9, .next = 4}}));
+	EXPECT_TRUE(decodesTo("\xF0\x9F\x98", {{.character = 0xFFFD, .next = 3}}));
+	EXPECT_TRUE(decodesTo("\x80\xFF", {{.character = 0xFFFD, .next = 1}, {.character = 0xFFFD, .next = 2}}));
 }
 
 TEST(String, utf16ToUTF8)

@@ -1737,9 +1737,9 @@ two TrueType tests were commented out too. Now (owner decision: keep TrueType) e
   puts the ascenders and descenders of most fonts outside it, so the size is requested with
   `FT_SIZE_REQUEST_TYPE_REAL_DIM`: ascender − descender = fontSize pixels. Every glyph sits on the baseline (the scaled
   ascender, rounded up, from the cell top); a negative left bearing shifts the glyph right inside its cell.
-- Cells: Latin-1 codes through the face's Unicode charmap; a control code (C0, DEL, C1) is an empty cell as wide as the
-  space; a code the font lacks shows the font's missing-glyph box (on purpose: a visible hole). `fixedWidth`: every
-  cell as wide as the widest, the glyph centred.
+- Cells: since 2027-01-02, Windows-1252 through the face's Unicode charmap, and a cell the font lacks is ABSENT: the
+  fallback fonts are asked, then the engine's own box is drawn (source-tree doc 55). A control code is an empty cell as wide
+  as the space. `fixedWidth`: every cell as wide as the widest letter, the glyph centred.
 - **Trust boundary:** the size must be in [1, 256] (the height of ONE glyph cell; owner decision: ample for any title —
   256 cells take ~10 MB for a usual font, 128 MiB at worst); a glyph wider than 8 font sizes is refused; the file is read
   through `IO::fileGetContents()` (UTF-8 paths) and opened from memory (`FT_New_Memory_Face`, the buffer declared
@@ -1750,7 +1750,7 @@ two TrueType tests were commented out too. Now (owner decision: keep TrueType) e
   instantiated (the engine uses `setPixmap()`). It reads `rectangle()` now.
 Tests: `PixelFactoryFont.trueTypeFontRendersItsGlyphs`, `trueTypeGlyphsShareABaseline`, `trueTypeFixedWidthCellsAreEqual`,
 `trueTypeHostileInputsRefused`, and `PixelFactoryTextProcessor.write` with both TrueType blocks back.
-Open: `TextProcessor` lays every font on a fixed grid (item `text-processor-proportional-advance`).
+The reading of the file is in `PixelFactory::TrueTypeFace` since 2027-01-02, which keeps the face open.
 
 ### `fill(const pixel_data_t * data, size_t size)` — the tiling was wrong four ways
 
@@ -2079,16 +2079,25 @@ Found by the coverage pass (`IOFileUtils.*`):
 - The tests failed on the former code (the FIFO ones by timing: a releaser opens the write end after 1 s, so a
   regression fails instead of hanging the suite — POSIX only, Windows has no FIFO in the file system).
 
+## PixelFactory — a text is UTF-8: never index a font with a `char` (2027-01-02, FIXED)
+
+`TextProcessor::write()` read its text one byte at a time and used each byte as a cell: "é" (C3 A9) was drawn "Ã©", and the
+lines broke too early. The defect came with the first version and nothing reported it: the tests and the messages were in
+ASCII. What to keep in mind: a loop over a text goes through `String::decodeUTF8()`, and a width, a break or a kerning pair is
+asked of a character (`char32_t`), never of a byte. A drawing test carries an accented word. How a text is drawn now:
+`docs/subsystems/source-tree/55-pixelfactory-unicode-text.md`.
+
 ## PixelFactory — a TrueType font kerns its pairs (2026-10-27)
 
 `TextProcessor` moved the pen by each glyph's own width only: "AV", "To", "LT" kept the gap of their cells. Now
+(`readKerning()` of `Font.cpp` since 2027-01-02; a pair with a character out of the cells is asked of the file)
 `Font::readTrueTypeFile()` reads the pair adjustments with FreeType's `FT_Get_Kerning()` (`FT_KERNING_DEFAULT`, 26.6
 rounded to the nearest pixel, clamped to ±the cell bound) over the printable Latin-1 pairs and stores the non-zero ones
 in `ASCIIGlyphArray` (`KerningTable`, a `FlatHashMap` keyed `left << 8 | right`; `kerning(left, right)`,
 `kerningPairCount()`; cleared by every `writeGlyphData()`). `TextProcessor::kernedPen()` applies the pair between two
 characters of a ROW (none at a row start; never left of the row start) when it places a glyph, tests the overflow and
 measures a word for the wrap. A fixed-width font keeps its grid (no pairs read), a pixmap font has none. A negative
-pair makes the next cell overlap the previous one's right margin: harmless, `blitCharacter()` BLENDS by coverage (0
+pair makes the next cell overlap the previous one's right margin: harmless, `blitGlyph()` BLENDS by coverage (0
 leaves the pixel). The test font `Joystick.Bold.ttf` ('kern' table, 114 pairs; AV −407 / 2048 em). Tests
 `PixelFactoryFont.trueTypeFontReadsItsKerningPairs`, `PixelFactoryTextProcessor.aKernedPairMovesThePen` ("AV" = 'A' +
 'V' placed at width(A) + pair, pixel for pixel). ⚠️ `FT_Get_Kerning()` reads the legacy 'kern' table only: a font that

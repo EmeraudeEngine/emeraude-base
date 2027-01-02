@@ -802,7 +802,7 @@ TEST(PixelFactoryFont, corruptTrueTypeFileRefused)
 
 	/* What the body logs (the suite's guard fails a test on any uncaptured diagnostic, 2026-11-09). */
 	const auto captured = diagnosticsCapture.snapshot();
-	EXPECT_EQ(captured.count(EmEn::Base::Severity::Error, "PixelFactory::Font"), 1U);
+	EXPECT_EQ(captured.count(EmEn::Base::Severity::Error, "PixelFactory::TrueTypeFace"), 1U);
 	EXPECT_EQ(captured.countWithoutDebug(), 1U);
 	EXPECT_TRUE(captured.standardError.empty()) << captured.standardError;
 }
@@ -964,7 +964,8 @@ TEST(PixelFactoryFont, trueTypeHostileInputsRefused)
 
 	/* What the body logs (the suite's guard fails a test on any uncaptured diagnostic, 2026-11-09). */
 	const auto captured = diagnosticsCapture.snapshot();
-	EXPECT_EQ(captured.count(EmEn::Base::Severity::Error, "PixelFactory::Font"), 5U);
+	EXPECT_EQ(captured.count(EmEn::Base::Severity::Error, "PixelFactory::Font"), 2U);
+	EXPECT_EQ(captured.count(EmEn::Base::Severity::Error, "PixelFactory::TrueTypeFace"), 3U);
 	EXPECT_EQ(captured.count(EmEn::Base::Severity::Error, "IO"), 1U);
 	EXPECT_EQ(captured.countWithoutDebug(), 6U);
 	EXPECT_TRUE(captured.standardError.empty()) << captured.standardError;

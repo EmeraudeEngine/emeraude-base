@@ -29,12 +29,17 @@
 /* STL inclusions. */
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <iterator>
 #include <map>
+#include <memory>
+#include <optional>
+#include <ranges>
+#include <span>
 #include <sstream>
 #include <string>
 #include <type_traits>
@@ -43,12 +48,15 @@
 /* Local inclusions. */
 #include "FileIO.hpp"
 #include "FlatHashMap.hpp"
+#include "Glyph.hpp"
+#include "GlyphCache.hpp"
 #include "IO/IO.hpp"
 #include "Logging/Logging.hpp"
 #include "Math/Space2D/AARectangle.hpp"
 #include "PixelFactory/Types.hpp"
 #include "Pixmap.hpp"
 #include "Processor.hpp"
+#include "Unicode.hpp"
 
 namespace EmEn::Base::PixelFactory
 {
@@ -69,7 +77,11 @@ namespace EmEn::Base::PixelFactory
 	};
 
 	/**
-	 * @brief The glyph array for a specific font size.
+	 * @brief The glyph array for a specific font size: 256 cells rendered once, for the characters of Western Europe.
+	 * @note A cell is a code of Windows-1252: ASCII, the Latin-1 letters (A0 to FF, the same number as in Unicode), and in
+	 * 80 to 9F the 27 characters French and English need beside them (œ, €, the curved quotes, the long dashes…). A chars
+	 * map (Font::parsePixmap()) is laid out that way. Reference: the WHATWG Encoding Standard, index windows-1252
+	 * (https://encoding.spec.whatwg.org/#windows-1252).
 	 * @tparam precision_t The type of number for pixmap precision. Default uint8_t.
 	 */
 	template< typename precision_t = uint8_t >
@@ -105,6 +117,7 @@ namespace EmEn::Base::PixelFactory
 				m_letterSpacing = letterSpacing;
 				m_widestChar = 0;
 				m_kerning = KerningTable{};
+				m_absentCells.reset();
 
 				for ( size_t index = 0; index < ASCIICount; index++ )
 				{
@@ -225,6 +238,152 @@ namespace EmEn::Base::PixelFactory
 			}
 
 			/**
+			 * @brief Returns the character a cell holds.
+			 * @param cell The cell.
+			 * @return char32_t 0 for the five cells Windows-1252 leaves undefined.
+			 */
+			[[nodiscard]]
+			static
+			constexpr
+			char32_t
+			characterOf (uint8_t cell) noexcept
+			{
+				return cell < FirstPunctuationCell || cell >= FirstPunctuationCell + Punctuation.size() ? char32_t{cell} : std::span{Punctuation}[static_cast< size_t >(cell - FirstPunctuationCell)];
+			}
+
+			/**
+			 * @brief Returns the cell of a character, whether the font has it or not.
+			 * @param codePoint The character.
+			 * @return std::optional< uint8_t > Nothing for a character without a cell.
+			 */
+			[[nodiscard]]
+			static
+			constexpr
+			std::optional< uint8_t >
+			cellOf (char32_t codePoint) noexcept
+			{
+				if ( codePoint < FirstPunctuationCell || (codePoint >= 0xA0 && codePoint < ASCIICount) )
+				{
+					return static_cast< uint8_t >(codePoint);
+				}
+
+				if ( codePoint < ASCIICount )
+				{
+					return std::nullopt;
+				}
+
+				const auto position = std::ranges::distance(Punctuation.begin(), std::ranges::find(Punctuation, codePoint));
+
+				if ( std::cmp_equal(position, Punctuation.size()) )
+				{
+					return std::nullopt;
+				}
+
+				return static_cast< uint8_t >(FirstPunctuationCell + position);
+			}
+
+			/**
+			 * @brief Declares the cells that do not hold their character: find() answers nothing for them.
+			 * @note Cleared by the next writeGlyphData().
+			 * @param cells One bit for each cell.
+			 */
+			void
+			setAbsentCells (const std::bitset< ASCIICount > & cells) noexcept
+			{
+				m_absentCells = cells;
+			}
+
+			/**
+			 * @brief Sets the baseline, and draws the box that stands for a missing character on it.
+			 * @param baseline The baseline, in rows from the top of a cell. Kept inside the cell.
+			 */
+			void
+			setBaseline (uint32_t baseline)
+			{
+				m_baseline = std::min(baseline, m_height);
+
+				/* An outline three quarters as high as the letters, one thickness of blank on each side. */
+				const auto thickness = std::max(1U, m_height / 16U);
+				const auto boxHeight = std::max(thickness * 3U, (m_baseline * 3U) / 4U);
+				const auto boxWidth = std::max(thickness * 3U, (boxHeight * 2U) / 3U);
+
+				auto box = std::make_shared< Pixmap< precision_t > >(boxWidth, boxHeight, ChannelMode::Grayscale);
+
+				for ( uint32_t row = 0; row < boxHeight; ++row )
+				{
+					for ( uint32_t column = 0; column < boxWidth; ++column )
+					{
+						if ( row < thickness || row >= boxHeight - thickness || column < thickness || column >= boxWidth - thickness )
+						{
+							box->data()[(static_cast< size_t >(row) * boxWidth) + column] = coverageToElement< precision_t >(255);
+						}
+					}
+				}
+
+				m_missingGlyph = Glyph< precision_t >{std::move(box), {.left = static_cast< int32_t >(thickness), .top = static_cast< int32_t >(boxHeight), .advance = boxWidth + (2U * thickness)}};
+
+				if ( m_fixedWidth )
+				{
+					m_missingGlyph = m_missingGlyph.onGrid(m_widestChar);
+				}
+			}
+
+			/**
+			 * @brief Returns the baseline, in rows from the top of a cell.
+			 * @return uint32_t
+			 */
+			[[nodiscard]]
+			uint32_t
+			baseline () const noexcept
+			{
+				return m_baseline;
+			}
+
+			/**
+			 * @brief Returns a character ready to be drawn.
+			 * @warning The pixels are those of this array: it must outlive the glyph.
+			 * @param codePoint The character.
+			 * @return std::optional< Glyph< precision_t > > Nothing for a character without a cell, or whose cell the font
+			 * does not fill.
+			 */
+			[[nodiscard]]
+			std::optional< Glyph< precision_t > >
+			find (char32_t codePoint) const noexcept
+			{
+				const auto cell = ASCIIGlyphArray::cellOf(codePoint);
+
+				if ( !cell.has_value() || m_absentCells.test(*cell) )
+				{
+					return std::nullopt;
+				}
+
+				const auto & pixmap = std::span{m_glyphs}[*cell];
+
+				/* NOTE: Shares no ownership (an aliasing pointer on nothing): no atomic operation on the path of every
+				 * Latin letter. */
+				return Glyph< precision_t >{
+					std::shared_ptr< const Pixmap< precision_t > >{std::shared_ptr< void >{}, &pixmap},
+					{
+						.left = 0,
+						.top = static_cast< int32_t >(m_baseline),
+						.advance = m_fixedWidth ? m_widestChar : static_cast< uint32_t >(pixmap.width()),
+						.letterSpacing = m_letterSpacing
+					}
+				};
+			}
+
+			/**
+			 * @brief Returns the box that stands for a character no font has, or for a damaged text.
+			 * @return const Glyph< precision_t > &
+			 */
+			[[nodiscard]]
+			const Glyph< precision_t > &
+			missingGlyph () const noexcept
+			{
+				return m_missingGlyph;
+			}
+
+			/**
 			 * @brief Returns the pixmap for a character.
 			 * @param ASCIICode ASCII code for the character.
 			 * @return const Pixmap< precision_t > &
@@ -258,8 +417,20 @@ namespace EmEn::Base::PixelFactory
 
 		private:
 
+			/** @brief The first cell that does not hold the character of the same number. */
+			static constexpr uint8_t FirstPunctuationCell{0x80};
+
+			/** @brief The characters of the cells 80 to 9F (0: undefined). */
+			static constexpr std::array< char32_t, 32 > Punctuation{
+				0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017D, 0,
+				0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178
+			};
+
 			std::array< Pixmap< precision_t >, ASCIICount > m_glyphs;
 			KerningTable m_kerning;
+			Glyph< precision_t > m_missingGlyph;
+			std::bitset< ASCIICount > m_absentCells;
+			uint32_t m_baseline{0};
 			uint32_t m_widestChar{0};
 			uint32_t m_letterSpacing{0};
 			uint32_t m_height{0};
@@ -357,7 +528,7 @@ namespace EmEn::Base::PixelFactory
 				const auto glyphWidth = static_cast< uint32_t >(charsMap.width() / FontMapDivisor);
 				const auto glyphHeight = static_cast< uint32_t >(charsMap.height() / FontMapDivisor);
 
-				return glyphArray.writeGlyphData([&] (size_t index) {
+				const auto written = glyphArray.writeGlyphData([&] (size_t index) {
 					const auto coordX = static_cast< uint32_t >(index) % FontMapDivisor;
 					const auto coordY = static_cast< uint32_t >(std::floor(index / FontMapDivisor)); // Vulkan API
 					//const auto coordY = static_cast< uint32_t >(15 - ((charNum - coordX) / FontMapDivisor)); // OpenGL API
@@ -387,6 +558,13 @@ namespace EmEn::Base::PixelFactory
 
 					return Processor< precision_t >::resize(glyph, scaledWidth, fontSize);
 				}, fixedWidth, fixedWidth ? 0U : std::max(1U, fontSize / PixmapLetterSpacingStep));
+
+				if ( written )
+				{
+					Font::readCells(glyphArray);
+				}
+
+				return written;
 			}
 
 			/**
@@ -420,6 +598,51 @@ namespace EmEn::Base::PixelFactory
 			}
 
 			/**
+			 * @brief Returns a character ready to be drawn, whatever its place in Unicode.
+			 * @note ANY THREAD once the font is read. A font file renders the character at the size asked (it is kept for the
+			 * next time); a chars map only has the characters of its cells, at the sizes it was parsed for.
+			 * @warning The font must outlive the glyph.
+			 * @param codePoint The character.
+			 * @param size The size, the height of a line in pixels.
+			 * @return std::optional< Glyph< precision_t > > Nothing when the font does not have the character at this size.
+			 */
+			[[nodiscard]]
+			std::optional< Glyph< precision_t > >
+			findGlyph (char32_t codePoint, uint32_t size) const noexcept
+			{
+				if ( m_glyphCache != nullptr )
+				{
+					return m_glyphCache->find(codePoint, size);
+				}
+
+				const auto arrayIt = m_fonts.find(size);
+
+				return arrayIt == m_fonts.cend() ? std::nullopt : arrayIt->second.find(codePoint);
+			}
+
+			/**
+			 * @brief Returns the pen adjustment between two characters of a font file, in pixels.
+			 * @note For the characters without a cell: the pairs of two cells are in ASCIIGlyphArray::kerning().
+			 * @param left The character before.
+			 * @param right The character after.
+			 * @param size The size, the height of a line in pixels.
+			 * @return int32_t 0 when the pair has none, and for a chars map.
+			 */
+			[[nodiscard]]
+			int32_t
+			kerning (char32_t left, char32_t right, uint32_t size) const noexcept
+			{
+				if ( m_glyphCache == nullptr || !m_glyphCache->face().hasKerning() )
+				{
+					return 0;
+				}
+
+				const auto & face = m_glyphCache->face();
+
+				return face.kerning(face.glyphIndex(left), face.glyphIndex(right), size);
+			}
+
+			/**
 			 * @brief Returns the size of the font in bytes.
 			 * @tparam output_t The type of output data. Default uint32_t.
 			 * @return output_t
@@ -429,7 +652,7 @@ namespace EmEn::Base::PixelFactory
 			output_t
 			bytes () const noexcept
 			{
-				output_t bytes = 0;
+				output_t bytes = m_glyphCache == nullptr ? output_t{0} : static_cast< output_t >(m_glyphCache->bytes());
 
 				for ( const auto & [size, font] : m_fonts )
 				{
@@ -612,21 +835,61 @@ namespace EmEn::Base::PixelFactory
 			}
 
 			/**
-			 * @brief Reads a TrueType (or any FreeType-readable outline) font file into the glyph array of fontSize.
-			 * @note The font size is the LINE height in pixels: the font's ascender minus its descender is scaled to fontSize
-			 * (FreeType FT_SIZE_REQUEST_TYPE_REAL_DIM), so every glyph fits its fontSize-high cell and sits on a common
-			 * baseline. Each of the 256 cells holds the Latin-1 code's glyph, as wide as its advance (fixedWidth: all as
-			 * wide as the widest, the glyph centred); a control code (C0, DEL, C1) is an empty cell as wide as the space; a
-			 * code the font lacks shows the font's missing-glyph box.
+			 * @brief Reads what a chars map does not say from its pixels: the cells it leaves empty, and the baseline (under
+			 * the 'H').
+			 * @param glyphArray A reference to the glyph array, already written.
+			 */
+			static
+			void
+			readCells (ASCIIGlyphArray< precision_t > & glyphArray) noexcept
+			{
+				/* The row under the last one that holds ink, 0 for an empty cell. */
+				const auto inkBottom = [] (const Pixmap< precision_t > & glyph) -> uint32_t {
+					for ( uint32_t row = glyph.height(); row > 0; --row )
+					{
+						for ( uint32_t column = 0; column < glyph.width(); ++column )
+						{
+							if ( glyph.pixelElement(column, row - 1U, Channel::Red) > 0 )
+							{
+								return row;
+							}
+						}
+					}
+
+					return 0;
+				};
+
+				std::bitset< ASCIICount > absentCells;
+
+				for ( uint32_t index = 0; index < ASCIICount; ++index )
+				{
+					const auto cell = static_cast< uint8_t >(index);
+					const auto character = ASCIIGlyphArray< precision_t >::characterOf(cell);
+
+					absentCells.set(index, !Unicode::isControl(character) && !Unicode::isSpace(character) && inkBottom(glyphArray.glyph(cell)) == 0);
+				}
+
+				glyphArray.setAbsentCells(absentCells);
+
+				const auto baseline = inkBottom(glyphArray.glyph(static_cast< uint8_t >('H')));
+
+				glyphArray.setBaseline(baseline > 0 ? baseline : (glyphArray.height() * 13U) / 16U);
+			}
+
+			/**
+			 * @brief Reads a TrueType (or any FreeType-readable outline) font file into the glyph array of fontSize, and keeps
+			 * it open: findGlyph() renders the characters without a cell on demand, at any size.
+			 * @note The font size is the LINE height in pixels (TrueTypeFace), so every glyph fits its fontSize-high cell and
+			 * sits on a common baseline. Each of the 256 cells holds its character's glyph, as wide as its advance
+			 * (fixedWidth: all as wide as the widest Latin-1 one, the glyph centred); a control code, and a character the
+			 * font lacks, is an empty cell as wide as the space — the second one is declared absent.
+			 * @note The last font file read is the one kept open, whatever the sizes read before.
 			 * @param filepath A reference to a filesystem path (read through IO, UTF-8 safe).
 			 * @param fontSize The desired font size, in [1, 256] (the height of one glyph cell): anything else is refused.
 			 * @param fixedWidth Enable each glyph to be the same width at the end of the process.
 			 * @return bool False (and a trace) for an unreadable file, a non-font, a refused size, a glyph that does not
 			 * render or a hostile glyph wider than 8 font sizes; nothing is stored then for a failure before the glyphs.
-			 * @note Defined in Font.cpp: FreeType is kept out of this header so a consumer never
-			 * defines FT_* symbols in its own binary, where they would interpose the system FreeType
-			 * used by any library the process loads. See
-			 * emeraude-base/cmake/HideThirdPartyExports.cmake.
+			 * @note Defined in Font.cpp: a cold path. FreeType itself stays in TrueTypeFace.cpp.
 			 */
 			bool
 			readTrueTypeFile (const std::filesystem::path & filepath, uint32_t fontSize, bool fixedWidth);
@@ -642,7 +905,7 @@ namespace EmEn::Base::PixelFactory
 			{
 				const auto extension = IO::getFileExtension(filepath, true);
 
-				if ( extension == "ttf" )
+				if ( extension == "ttf" || extension == "otf" )
 				{
 					return FontType::TrueTypeFont;
 				}
@@ -671,9 +934,11 @@ namespace EmEn::Base::PixelFactory
 			}
 
 			std::map< uint32_t, ASCIIGlyphArray< precision_t > > m_fonts;
+			/* NOTE: The font file kept open, null for a chars map. Shared by the copies of the font: it locks itself. */
+			std::shared_ptr< GlyphCache< precision_t > > m_glyphCache;
 	};
 
-	/* NOTE: readTrueTypeFile() is defined in Font.cpp (FreeType stays out of the header), which instantiates the whole
+	/* NOTE: readTrueTypeFile() is defined in Font.cpp (a cold path), which instantiates the whole
 	 * specialization: every member of Font< uint8_t > is compiled there, every other translation unit uses it. */
 	extern template class Font< uint8_t >;
 }

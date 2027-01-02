@@ -134,7 +134,7 @@
 - Load/save image formats (JPEG, PNG, Targa) via `FileIO`/`StreamIO`
 - Pixel transformations (resize, crop, filters)
 - Procedural image generation
-- **TextProcessor**: Text rendering on Pixmap with bounds protection
+- **TextProcessor**: a UTF-8 text on a Pixmap, fallback fonts, bounds protection — [`55-pixelfactory-unicode-text.md`](55-pixelfactory-unicode-text.md)
 - **Pixmap**: Image container with `blendPixel()` (assert) and `blendFreePixel()` (bounds-safe)
 - See: `PixelFactory/FileIO.hpp`, `PixelFactory/StreamIO.hpp`
 

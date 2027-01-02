@@ -28,6 +28,7 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -37,179 +38,160 @@
 #include <utility>
 #include <vector>
 
-/* Third-party inclusions. */
-#include "ft2build.h" // IWYU pragma: keep
-#include FT_FREETYPE_H // IWYU pragma: keep
-
 /* Local inclusions. */
 #include "IO/IO.hpp"
 #include "Logging/Logging.hpp"
+#include "PixelFactory/GlyphCache.hpp"
 #include "PixelFactory/Pixmap.hpp"
+#include "PixelFactory/TrueTypeFace.hpp"
+#include "PixelFactory/Types.hpp"
+#include "Unicode.hpp"
 
 namespace EmEn::Base::PixelFactory
 {
 	namespace
 	{
-		/** @brief Releases a FreeType library handle (RAII, Ave Robustus II rule 1). */
-		struct FreeTypeLibraryDeleter final
+		/** @brief The place of a character inside its cell. */
+		struct CellPlace final
 		{
-			void
-			operator() (FT_Library library) const noexcept
-			{
-				FT_Done_FreeType(library);
-			}
+			/** @brief The column of its first pixel. */
+			uint32_t column{0};
+			/** @brief The row of its first pixel (negative: above the cell). */
+			int64_t top{0};
 		};
 
-		/** @brief Releases a FreeType face handle (RAII). */
-		struct FreeTypeFaceDeleter final
-		{
-			void
-			operator() (FT_Face face) const noexcept
-			{
-				FT_Done_Face(face);
-			}
-		};
-
-		using FreeTypeLibrary = std::unique_ptr< FT_LibraryRec_, FreeTypeLibraryDeleter >;
-		using FreeTypeFace = std::unique_ptr< FT_FaceRec_, FreeTypeFaceDeleter >;
-
-		/** @brief The largest TrueType font size read (pixels, the height of ONE glyph cell — owner decision 2026-10-08:
-		 * ample for any title). 256 cells of up to 8 × size × size elements: ~10 MB for a usual font, 128 MiB at worst. */
-		constexpr uint32_t MaxTrueTypeFontSize{256};
-
-		/** @brief The widest glyph cell accepted, in font sizes (a hostile outline could ask for far more). */
-		constexpr uint32_t MaxTrueTypeCellWidthFactor{8};
-
 		/**
-		 * @brief Reads a big-endian 32-bit integer.
-		 * @pre offset + 4 <= data.size().
-		 * @param data A reference to the bytes.
-		 * @param offset The offset.
-		 * @return uint32_t
-		 */
-		[[nodiscard]]
-		uint32_t
-		readBigEndian32 (const std::vector< FT_Byte > & data, size_t offset) noexcept
-		{
-			return (static_cast< uint32_t >(data[offset]) << 24U) | (static_cast< uint32_t >(data[offset + 1]) << 16U) | (static_cast< uint32_t >(data[offset + 2]) << 8U) | static_cast< uint32_t >(data[offset + 3]);
-		}
-
-		/**
-		 * @brief Checks that every table an sfnt font (TrueType, OpenType) declares lies inside the file.
-		 * @note FreeType is lenient with a truncated file: the face opens, and a glyph whose data is cut renders EMPTY, so
-		 * a truncated font loads as an invisible one. The sfnt table directory (offset 12: 16-byte records of tag,
-		 * checksum, offset, length) tells where each table ends; a collection ('ttcf') points at its first font's
-		 * directory. Reference: OpenType specification, "Organization of an OpenType Font"
-		 * (https://learn.microsoft.com/en-us/typography/opentype/spec/otff).
-		 * @param data A reference to the whole file.
-		 * @return bool
-		 */
-		[[nodiscard]]
-		bool
-		sfntTablesInsideFile (const std::vector< FT_Byte > & data) noexcept
-		{
-			constexpr size_t SfntHeaderSize{12};
-			constexpr size_t TableRecordSize{16};
-
-			size_t directory = 0;
-
-			if ( data.size() >= 16 && data[0] == 't' && data[1] == 't' && data[2] == 'c' && data[3] == 'f' )
-			{
-				directory = readBigEndian32(data, 12);
-			}
-
-			if ( directory > data.size() || data.size() - directory < SfntHeaderSize )
-			{
-				return false;
-			}
-
-			const auto tableCount = (static_cast< size_t >(data[directory + 4]) << 8U) | static_cast< size_t >(data[directory + 5]);
-
-			if ( (data.size() - directory - SfntHeaderSize) / TableRecordSize < tableCount )
-			{
-				return false;
-			}
-
-			for ( size_t table = 0; table < tableCount; ++table )
-			{
-				const auto record = directory + SfntHeaderSize + (table * TableRecordSize);
-				const auto end = static_cast< uint64_t >(readBigEndian32(data, record + 8)) + static_cast< uint64_t >(readBigEndian32(data, record + 12));
-
-				if ( end > data.size() )
-				{
-					return false;
-				}
-			}
-
-			return true;
-		}
-
-		/**
-		 * @brief Returns whether a code of the 256-entry table is a control code (C0, DEL, C1): it gets an empty cell, never
-		 * the font's missing-glyph box.
-		 * @param code The character code (Latin-1).
-		 * @return bool
-		 */
-		[[nodiscard]]
-		bool
-		isControlCode (size_t code) noexcept
-		{
-			return code < 32 || (code >= 127 && code < 160);
-		}
-
-		/**
-		 * @brief Returns the coverage (0 to 255) of one pixel of a rendered FreeType bitmap.
-		 * @pre The bitmap is FT_PIXEL_MODE_GRAY or FT_PIXEL_MODE_MONO, x < width, y < rows (y = 0 is the TOP row).
-		 * @note A negative pitch stores the rows bottom-up (FreeType "bitmap flow"); a GRAY bitmap may use fewer than 256
-		 * levels (num_grays).
-		 * @param bitmap A reference to the bitmap.
-		 * @param x The column.
-		 * @param y The row from the top.
-		 * @return uint8_t
-		 */
-		[[nodiscard]]
-		uint8_t
-		bitmapCoverage (const FT_Bitmap & bitmap, uint32_t x, uint32_t y) noexcept
-		{
-			const auto pitch = static_cast< int64_t >(bitmap.pitch);
-			const auto rowBytes = static_cast< size_t >(pitch < 0 ? -pitch : pitch);
-			const auto memoryRow = static_cast< size_t >(pitch >= 0 ? y : bitmap.rows - 1U - y);
-			const auto * row = bitmap.buffer + (memoryRow * rowBytes);
-
-			if ( bitmap.pixel_mode == FT_PIXEL_MODE_MONO )
-			{
-				return (row[x >> 3U] & (0x80U >> (x & 7U))) != 0U ? 255U : 0U;
-			}
-
-			const auto value = static_cast< uint32_t >(row[x]);
-
-			if ( bitmap.num_grays == 256U || bitmap.num_grays < 2U )
-			{
-				return static_cast< uint8_t >(value);
-			}
-
-			return static_cast< uint8_t >(std::min< uint32_t >((value * 255U) / (static_cast< uint32_t >(bitmap.num_grays) - 1U), 255U));
-		}
-
-		/**
-		 * @brief Converts a coverage (0 to 255) to a pixmap element.
+		 * @brief Copies pixels into a cell.
+		 * @pre The pixels fit the width of the cell; the rows outside it are clipped.
 		 * @tparam precision_t The pixmap element type.
-		 * @param coverage The coverage.
-		 * @return precision_t
+		 * @param cell A writable reference to the cell.
+		 * @param character A reference to the rendered character.
+		 * @param place Its place inside the cell.
+		 */
+		template< typename precision_t >
+		void
+		copyToCell (Pixmap< precision_t > & cell, const TrueTypeFace::RenderedCharacter & character, const CellPlace & place) noexcept
+		{
+			for ( uint32_t row = 0; row < character.height; ++row )
+			{
+				const auto cellRow = place.top + static_cast< int64_t >(row);
+
+				if ( cellRow < 0 || std::cmp_greater_equal(cellRow, cell.height()) )
+				{
+					continue;
+				}
+
+				const auto source = character.coverage.begin() + static_cast< std::ptrdiff_t >(static_cast< size_t >(row) * character.width);
+				const auto target = cell.data().begin() + static_cast< std::ptrdiff_t >((static_cast< size_t >(cellRow) * cell.width()) + place.column);
+
+				std::transform(source, source + static_cast< std::ptrdiff_t >(character.width), target, coverageToElement< precision_t >);
+			}
+		}
+
+		/**
+		 * @brief Returns a cell padded to a width, its glyph centred.
+		 * @pre The cell is not wider.
+		 * @tparam precision_t The pixmap element type.
+		 * @param cell A reference to the cell.
+		 * @param width The width.
+		 * @return Pixmap< precision_t >
 		 */
 		template< typename precision_t >
 		[[nodiscard]]
-		precision_t
-		coverageToElement (uint8_t coverage) noexcept
+		Pixmap< precision_t >
+		padCell (const Pixmap< precision_t > & cell, uint32_t width) noexcept
 		{
-			if constexpr ( std::is_floating_point_v< precision_t > )
+			Pixmap< precision_t > padded{width, cell.height(), ChannelMode::Grayscale};
+			const auto offset = (width - cell.width()) / 2U;
+
+			for ( uint32_t row = 0; row < cell.height(); ++row )
 			{
-				return static_cast< precision_t >(coverage) / static_cast< precision_t >(255);
+				const auto source = cell.data().begin() + static_cast< std::ptrdiff_t >(static_cast< size_t >(row) * cell.width());
+
+				std::copy(source, source + static_cast< std::ptrdiff_t >(cell.width()), padded.data().begin() + static_cast< std::ptrdiff_t >((static_cast< size_t >(row) * width) + offset));
 			}
-			else
+
+			return padded;
+		}
+
+		/**
+		 * @brief Gives every cell the width of the grid of a fixed-width font.
+		 * @note A character wider than the grid loses its cell: Font::findGlyph() renders it, and it is drawn on two cells.
+		 * @tparam precision_t The pixmap element type.
+		 * @param cells A writable reference to the cells.
+		 * @param absentCells A writable reference to the cells without their character.
+		 * @param width The width of the grid.
+		 */
+		template< typename precision_t >
+		void
+		fitToGrid (std::vector< Pixmap< precision_t > > & cells, std::bitset< ASCIICount > & absentCells, uint32_t width) noexcept
+		{
+			for ( size_t index = 0; index < cells.size(); ++index )
 			{
-				return static_cast< precision_t >((static_cast< uint64_t >(coverage) * static_cast< uint64_t >(std::numeric_limits< precision_t >::max())) / 255U);
+				auto & cell = cells[index];
+
+				if ( cell.width() > width )
+				{
+					absentCells.set(index);
+					cell = Pixmap< precision_t >{width, cell.height(), ChannelMode::Grayscale};
+				}
+				else if ( cell.width() < width )
+				{
+					cell = padCell(cell, width);
+				}
 			}
+		}
+
+		/**
+		 * @brief Returns the width of an empty cell (a control code, an absent character): that of the space.
+		 * @param face A reference to the open font.
+		 * @param fontSize The size.
+		 * @return uint32_t A quarter of the size for a font without a space; at least one column.
+		 */
+		[[nodiscard]]
+		uint32_t
+		emptyCellWidth (const TrueTypeFace & face, uint32_t fontSize) noexcept
+		{
+			const auto spaceIndex = face.glyphIndex(U' ');
+			const auto space = spaceIndex != 0 ? face.render(spaceIndex, fontSize) : std::nullopt;
+
+			return std::clamp(space.has_value() ? space->advance : fontSize / 4U, 1U, fontSize * TrueTypeFace::MaxWidthFactor);
+		}
+
+		/**
+		 * @brief Reads the pair adjustments of the characters that have a cell, rounded to whole pixels.
+		 * @tparam precision_t The pixmap element type.
+		 * @param face A reference to the open font.
+		 * @param glyphIndices The index of the character of each cell (0: none).
+		 * @param fontSize The size.
+		 * @return ASCIIGlyphArray< precision_t >::KerningTable
+		 */
+		template< typename precision_t >
+		[[nodiscard]]
+		typename ASCIIGlyphArray< precision_t >::KerningTable
+		readKerning (const TrueTypeFace & face, const std::vector< uint32_t > & glyphIndices, uint32_t fontSize) noexcept
+		{
+			static_assert(TrueTypeFace::MaxSize * TrueTypeFace::MaxWidthFactor <= static_cast< uint32_t >(std::numeric_limits< int16_t >::max()), "a clamped pair adjustment must fit the table's int16_t");
+
+			typename ASCIIGlyphArray< precision_t >::KerningTable kerning;
+
+			if ( !face.hasKerning() )
+			{
+				return kerning;
+			}
+
+			for ( size_t left = 0; left < glyphIndices.size(); ++left )
+			{
+				for ( size_t right = 0; right < glyphIndices.size(); ++right )
+				{
+					if ( const auto pixels = face.kerning(glyphIndices[left], glyphIndices[right], fontSize); pixels != 0 )
+					{
+						static_cast< void >(kerning.tryEmplace(static_cast< uint16_t >((left << 8U) | right), static_cast< int16_t >(pixels)));
+					}
+				}
+			}
+
+			return kerning;
 		}
 	}
 
@@ -218,256 +200,124 @@ namespace EmEn::Base::PixelFactory
 	bool
 	Font< precision_t >::readTrueTypeFile (const std::filesystem::path & filepath, uint32_t fontSize, bool fixedWidth)
 	{
+		const auto refuse = [&filepath, fontSize] (const char * reason) {
+			Logging::error("PixelFactory::Font", (std::stringstream{} << "Font::readTrueTypeFile(), the font file " << IO::toU8String(filepath) << " at the size " << fontSize << ' ' << reason << " !").str());
+
+			return false;
+		};
+
 		/* NOTE: A trust boundary (a file, a size from data): checked in every build. */
-		if ( fontSize == 0 || fontSize > MaxTrueTypeFontSize )
+		if ( fontSize == 0 || fontSize > TrueTypeFace::MaxSize )
 		{
-			Logging::error("PixelFactory::Font", (std::stringstream{} << "Font::readTrueTypeFile(), the font size " << fontSize << " is out of [1, " << MaxTrueTypeFontSize << "] !").str());
+			return refuse("is refused: the size is out of [1, 256]");
+		}
 
+		static_assert(TrueTypeFace::MaxSize == 256U, "the message above names the bound");
+
+		const auto face = TrueTypeFace::open(filepath);
+
+		if ( face == nullptr )
+		{
+			/* NOTE: Traced by the face, with the reason. */
 			return false;
 		}
 
-		/* NOTE: The file is read through IO (UTF-8 paths on every platform) and handed to FreeType from memory. Declaration
-		 * order matters: the face reads this buffer and is destroyed BEFORE it, and BEFORE the library that created it. */
-		std::vector< FT_Byte > fontData;
+		const auto baseline = face->baseline(fontSize);
 
-		if ( !IO::fileGetContents(filepath, fontData) || fontData.empty() || fontData.size() > static_cast< size_t >(std::numeric_limits< FT_Long >::max()) )
+		if ( !baseline.has_value() )
 		{
-			Logging::error("PixelFactory::Font", (std::stringstream{} << "Font::readTrueTypeFile(), font file " << IO::toU8String(filepath) << " cannot be read !").str());
-
-			return false;
+			return refuse("is refused: the font does not have this size");
 		}
 
-		FreeTypeLibrary library;
-		FreeTypeFace face;
+		const auto maxCellWidth = fontSize * TrueTypeFace::MaxWidthFactor;
+		const auto spaceWidth = emptyCellWidth(*face, fontSize);
 
-		/* Try to init FreeType 2. */
-		{
-			FT_Library rawLibrary = nullptr;
-
-			if ( FT_Init_FreeType(&rawLibrary) != 0 )
-			{
-				Logging::error("PixelFactory::Font", "Font::readTrueTypeFile(), FreeType 2 init failed !");
-
-				return false;
-			}
-
-			library.reset(rawLibrary);
-		}
-
-		/* Load the font face. Face index 0 (always available). */
-		{
-			FT_Face rawFace = nullptr;
-
-			if ( FT_New_Memory_Face(library.get(), fontData.data(), static_cast< FT_Long >(fontData.size()), 0, &rawFace) != 0 )
-			{
-				Logging::error("PixelFactory::Font", (std::stringstream{} << "Font::readTrueTypeFile(), font file " << IO::toU8String(filepath) << " is not a usable font !").str());
-
-				return false;
-			}
-
-			face.reset(rawFace);
-		}
-
-		if ( FT_IS_SFNT(face.get()) && !sfntTablesInsideFile(fontData) )
-		{
-			Logging::error("PixelFactory::Font", (std::stringstream{} << "Font::readTrueTypeFile(), font file " << IO::toU8String(filepath) << " is truncated (a table ends past the end of the file) !").str());
-
-			return false;
-		}
-
-		/* NOTE: The font size is the LINE: ascender minus descender = fontSize pixels (FT_SIZE_REQUEST_TYPE_REAL_DIM), so
-		 * every glyph fits the fontSize-high cell the glyph array and TextProcessor use — as a pixmap font's cell does.
-		 * A nominal (em) size would put the ascenders and descenders of most fonts outside the cell.
-		 * Reference: FreeType, "Glyph Conventions" (https://freetype.org/freetype2/docs/glyphs/glyphs-3.html). */
-		{
-			FT_Size_RequestRec request{};
-			request.type = FT_SIZE_REQUEST_TYPE_REAL_DIM;
-			request.width = static_cast< FT_Long >(fontSize) * 64;
-			request.height = static_cast< FT_Long >(fontSize) * 64;
-
-			if ( FT_Request_Size(face.get(), &request) != 0 )
-			{
-				Logging::error("PixelFactory::Font", (std::stringstream{} << "Font::readTrueTypeFile(), the size " << fontSize << " is not available with this font !").str());
-
-				return false;
-			}
-		}
-
-		/* The baseline, in rows from the top of the cell: the scaled ascender (26.6, rounded up). */
-		const auto ascender = static_cast< int64_t >(face->size->metrics.ascender);
-		const auto baseline = std::clamp< int64_t >((ascender + 63) / 64, 0, static_cast< int64_t >(fontSize));
-		const auto maxCellWidth = fontSize * MaxTrueTypeCellWidthFactor;
-
-		/* An empty cell (a control code, a glyph without ink) is as wide as the space; at least one column. */
-		uint32_t spaceWidth = std::max< uint32_t >(fontSize / 4U, 1U);
-
-		if ( const auto spaceIndex = FT_Get_Char_Index(face.get(), ' '); spaceIndex != 0 && FT_Load_Glyph(face.get(), spaceIndex, FT_LOAD_DEFAULT) == 0 )
-		{
-			const auto advance = static_cast< int64_t >(face->glyph->advance.x);
-
-			spaceWidth = static_cast< uint32_t >(std::clamp< int64_t >((advance + 32) / 64, 1, static_cast< int64_t >(maxCellWidth)));
-		}
-
-		/* Render the 256 cells (Latin-1 codes through the face's Unicode charmap), each as wide as its glyph's advance. */
+		/* Render the 256 cells, each as wide as its character's advance. */
 		/* NOTE: One allocation of 256 cells on a cold path (the indices are checked by the vector, not a std::array). */
 		std::vector< Pixmap< precision_t > > cells(ASCIICount);
+		std::vector< uint32_t > glyphIndices(ASCIICount, 0U);
+		std::bitset< ASCIICount > absentCells;
 		uint32_t widestCell = 0;
 
-		for ( size_t code = 0; code < ASCIICount; ++code )
+		for ( size_t index = 0; index < ASCIICount; ++index )
 		{
-			if ( isControlCode(code) )
+			const auto character = ASCIIGlyphArray< precision_t >::characterOf(static_cast< uint8_t >(index));
+
+			if ( !Unicode::isControl(character) )
 			{
-				cells[code] = Pixmap< precision_t >{spaceWidth, fontSize, ChannelMode::Grayscale};
+				glyphIndices[index] = face->glyphIndex(character);
+				absentCells.set(index, glyphIndices[index] == 0 && !Unicode::isSpace(character));
+			}
+
+			if ( glyphIndices[index] == 0 )
+			{
+				cells[index] = Pixmap< precision_t >{spaceWidth, fontSize, ChannelMode::Grayscale};
 				widestCell = std::max(widestCell, spaceWidth);
 
 				continue;
 			}
 
-			/* NOTE: A code the font lacks maps to glyph 0, the font's missing-glyph box: a visible hole, on purpose. */
-			const auto glyphIndex = FT_Get_Char_Index(face.get(), static_cast< FT_ULong >(code));
+			const auto rendered = face->render(glyphIndices[index], fontSize);
 
-			if ( FT_Load_Glyph(face.get(), glyphIndex, FT_LOAD_RENDER) != 0 )
+			if ( !rendered.has_value() )
 			{
-				Logging::error("PixelFactory::Font", (std::stringstream{} << "Font::readTrueTypeFile(), glyph " << glyphIndex << " (code " << code << ") failed to render !").str());
-
-				return false;
-			}
-
-			const auto * slot = face->glyph;
-			const auto & bitmap = slot->bitmap;
-
-			if ( bitmap.width > 0 && bitmap.rows > 0 && bitmap.pixel_mode != FT_PIXEL_MODE_GRAY && bitmap.pixel_mode != FT_PIXEL_MODE_MONO )
-			{
-				Logging::error("PixelFactory::Font", (std::stringstream{} << "Font::readTrueTypeFile(), glyph " << glyphIndex << " has an unhandled pixel mode (" << static_cast< int >(bitmap.pixel_mode) << ") !").str());
-
-				return false;
+				return refuse("has a character that does not render");
 			}
 
 			/* Horizontal placement: a negative left bearing (an italic overhang) shifts the glyph right, inside the cell. */
-			const auto left = static_cast< int64_t >(slot->bitmap_left);
-			const auto shift = left < 0 ? -left : 0;
-			const auto drawX = left + shift;
-			const auto advance = std::max< int64_t >((static_cast< int64_t >(slot->advance.x) + 32) / 64, 0);
-			const auto cellWidth = std::max< int64_t >({advance + shift, drawX + static_cast< int64_t >(bitmap.width), 1});
+			const auto shift = static_cast< uint32_t >(std::max(-rendered->left, 0));
+			const auto column = static_cast< uint32_t >(rendered->left + static_cast< int32_t >(shift));
+			const auto cellWidth = std::max({rendered->advance + shift, column + rendered->width, 1U});
 
-			if ( std::cmp_greater(cellWidth, maxCellWidth) )
+			if ( cellWidth > maxCellWidth )
 			{
-				Logging::error("PixelFactory::Font", (std::stringstream{} << "Font::readTrueTypeFile(), glyph " << glyphIndex << " is " << cellWidth << " pixels wide (more than " << maxCellWidth << ") !").str());
-
-				return false;
+				return refuse("has a character wider than 8 sizes");
 			}
 
-			Pixmap< precision_t > cell{static_cast< uint32_t >(cellWidth), fontSize, ChannelMode::Grayscale};
-			auto & elements = cell.data();
+			cells[index] = Pixmap< precision_t >{cellWidth, fontSize, ChannelMode::Grayscale};
 
-			/* Vertical placement: the bitmap's top row sits bitmap_top rows above the baseline. Rows outside the cell are
-			 * clipped (a glyph taller than the font's ascender + descender). */
-			const auto drawY = baseline - static_cast< int64_t >(slot->bitmap_top);
+			/* Vertical placement: the bitmap's top row sits `top` rows above the baseline. Rows outside the cell are clipped
+			 * (a glyph taller than the font's ascender + descender). */
+			copyToCell(cells[index], *rendered, {.column = column, .top = static_cast< int64_t >(*baseline) - static_cast< int64_t >(rendered->top)});
 
-			for ( uint32_t row = 0; row < bitmap.rows; ++row )
+			/* NOTE: The grid of a fixed-width font is the widest ASCII or Latin-1 letter, as it was before the cells 80 to
+			 * 9F held a character: a long dash or a Œ never widens it. */
+			if ( character < ASCIICount )
 			{
-				const auto cellY = drawY + static_cast< int64_t >(row);
-
-				if ( cellY < 0 || std::cmp_greater_equal(cellY, fontSize) )
-				{
-					continue;
-				}
-
-				for ( uint32_t column = 0; column < bitmap.width; ++column )
-				{
-					const auto cellX = drawX + static_cast< int64_t >(column);
-					const auto coverage = bitmapCoverage(bitmap, column, row);
-
-					elements[(static_cast< size_t >(cellY) * static_cast< size_t >(cellWidth)) + static_cast< size_t >(cellX)] = coverageToElement< precision_t >(coverage);
-				}
+				widestCell = std::max(widestCell, cellWidth);
 			}
-
-			widestCell = std::max(widestCell, static_cast< uint32_t >(cellWidth));
-			cells[code] = std::move(cell);
 		}
 
-		/* The pair adjustments (2026-10-27): FreeType's FT_Get_Kerning() over the printable Latin-1 pairs, rounded to whole
-		 * pixels; a fixed-width font keeps its grid. ⚠️ FT_Get_Kerning() reads the legacy 'kern' table only: a font that
-		 * kerns through OpenType GPOS alone gets no pair here (that needs a shaper, HarfBuzz). Reference: FreeType,
-		 * "Glyph Conventions" § Kerning (https://freetype.org/freetype2/docs/glyphs/glyphs-4.html). */
-		static_assert(MaxTrueTypeFontSize * MaxTrueTypeCellWidthFactor <= static_cast< uint32_t >(std::numeric_limits< int16_t >::max()), "a clamped pair adjustment must fit the table's int16_t");
-
-		typename ASCIIGlyphArray< precision_t >::KerningTable kerning;
-
-		if ( !fixedWidth && FT_HAS_KERNING(face.get()) )
+		if ( fixedWidth )
 		{
-			/* NOTE: A vector, as the cells above: the indices are checked by it on this cold path. */
-			std::vector< FT_UInt > glyphIndices(ASCIICount, 0U);
-
-			for ( size_t code = 0; code < ASCIICount; ++code )
-			{
-				glyphIndices[code] = isControlCode(code) ? 0U : FT_Get_Char_Index(face.get(), static_cast< FT_ULong >(code));
-			}
-
-			for ( size_t left = 0; left < ASCIICount; ++left )
-			{
-				for ( size_t right = 0; right < ASCIICount; ++right )
-				{
-					if ( glyphIndices[left] == 0 || glyphIndices[right] == 0 )
-					{
-						continue;
-					}
-
-					FT_Vector delta{};
-
-					if ( FT_Get_Kerning(face.get(), glyphIndices[left], glyphIndices[right], FT_KERNING_DEFAULT, &delta) != 0 )
-					{
-						continue;
-					}
-
-					/* 26.6 fixed point, rounded to the nearest pixel; bounded by the cell width (a hostile table). */
-					const auto pixels = std::clamp< int64_t >((static_cast< int64_t >(delta.x) + (delta.x < 0 ? -32 : 32)) / 64, -static_cast< int64_t >(maxCellWidth), static_cast< int64_t >(maxCellWidth));
-
-					if ( pixels != 0 )
-					{
-						static_cast< void >(kerning.tryEmplace(static_cast< uint16_t >((left << 8U) | right), static_cast< int16_t >(pixels)));
-					}
-				}
-			}
+			fitToGrid(cells, absentCells, widestCell);
 		}
 
 		auto & glyphs = this->getGlyphArray(fontSize);
 
-		const auto written = glyphs.writeGlyphData([&cells, widestCell, fontSize, fixedWidth] (size_t index) {
-			auto & cell = cells[index];
-
-			if ( !fixedWidth || cell.width() == widestCell )
-			{
-				return std::move(cell);
-			}
-
-			/* A fixed-width font: every cell as wide as the widest, the glyph centred in it. */
-			Pixmap< precision_t > padded{widestCell, fontSize, ChannelMode::Grayscale};
-			const auto offsetX = (widestCell - cell.width()) / 2U;
-
-			for ( uint32_t row = 0; row < fontSize; ++row )
-			{
-				for ( uint32_t column = 0; column < cell.width(); ++column )
-				{
-					padded.data()[(static_cast< size_t >(row) * widestCell) + offsetX + column] = cell.data()[(static_cast< size_t >(row) * cell.width()) + column];
-				}
-			}
-
-			return padded;
-		}, fixedWidth, 0U); // No letter spacing: each cell is as wide as its glyph's advance.
-
-		if ( written )
+		/* NOTE: No letter spacing: each cell is as wide as its glyph's advance. */
+		if ( !glyphs.writeGlyphData([&cells] (size_t index) { return std::move(cells[index]); }, fixedWidth, 0U) )
 		{
-			glyphs.setKerning(std::move(kerning));
+			return false;
 		}
 
-		return written;
+		glyphs.setAbsentCells(absentCells);
+		glyphs.setBaseline(*baseline);
+
+		/* NOTE: A fixed-width font keeps its grid: no pair adjustment. */
+		if ( !fixedWidth )
+		{
+			glyphs.setKerning(readKerning< precision_t >(*face, glyphIndices, fontSize));
+		}
+
+		m_glyphCache = std::make_shared< GlyphCache< precision_t > >(face);
+
+		return true;
 	}
 
-	/* Explicit instantiation — the ONLY place FreeType symbols enter the binary. Fonts are 8-bit
-	 * greyscale glyph maps; TextProcessor only ever takes a Font by reference, so no other precision
-	 * reaches this method. A missing instantiation fails at LINK time, named by the linker. The WHOLE class is
-	 * instantiated (Font.hpp declares it extern): every member compiles here, as base test_TemplateInstantiation.cpp
-	 * does for the header-only templates. */
+	/* Explicit instantiation. Fonts are 8-bit greyscale glyph maps; TextProcessor only ever takes a Font by reference, so
+	 * no other precision reaches this method. A missing instantiation fails at LINK time, named by the linker. The WHOLE
+	 * class is instantiated (Font.hpp declares it extern): every member compiles here, as base
+	 * test_TemplateInstantiation.cpp does for the header-only templates. */
 	template class Font< uint8_t >;
 }

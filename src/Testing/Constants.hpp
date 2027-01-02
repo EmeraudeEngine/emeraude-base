@@ -42,6 +42,9 @@ static const std::filesystem::path AssetsDirectory{"./assets"};
 /* NOTE: Source images. */
 static const std::filesystem::path FixedFont{AssetsDirectory / "fixed-font.tga"};
 static const std::filesystem::path TrueTypeFont{AssetsDirectory / "Joystick.Bold.ttf"};
+/* NOTE: Nine characters of GNU Unifont 17.0.04 (SIL Open Font License 1.1, https://unifoundry.com/unifont/): the space, A, e,
+ * é, the combining acute accent, a Thai letter and a Thai vowel, the ideographic space, the ideograph U+65E5. */
+static const std::filesystem::path UnicodeFont{AssetsDirectory / "Unifont.Subset.otf"};
 static const std::filesystem::path LargeRGB{AssetsDirectory / "1200x800-RBG.jpg"};
 
 /* NOTE: ExtraLargeRGB switches between the 1200x800 image (default, keeps the suite

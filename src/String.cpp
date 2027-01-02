@@ -41,6 +41,9 @@
 #include <string_view>
 #include <system_error>
 
+/* Local inclusions. */
+#include "Unicode.hpp"
+
 namespace EmEn::Base::String
 {
 	namespace
@@ -776,8 +779,75 @@ namespace EmEn::Base::String
 				output += static_cast< char16_t >(0xDC00 + (offset & 0x3FF));
 			}
 		}
+	}
 
-		constexpr char32_t ReplacementCharacter{0xFFFD};
+	char32_t
+	decodeUTF8 (std::string_view utf8, size_t & offset) noexcept
+	{
+		const auto lead = static_cast< unsigned char >(utf8[offset]);
+
+		++offset;
+
+		if ( lead <= 0x7F )
+		{
+			return lead;
+		}
+
+		/* The continuation bytes and the valid range of the FIRST one (RFC 3629, table 3-7 of the Unicode standard): it
+		 * excludes the overlong forms, the surrogates and the code points past U+10FFFF. */
+		size_t continuations = 0;
+		unsigned char low = 0x80;
+		unsigned char high = 0xBF;
+		char32_t codePoint = 0;
+
+		if ( lead >= 0xC2 && lead <= 0xDF )
+		{
+			continuations = 1;
+			codePoint = lead & 0x1FU;
+		}
+		else if ( lead >= 0xE0 && lead <= 0xEF )
+		{
+			continuations = 2;
+			codePoint = lead & 0x0FU;
+			low = lead == 0xE0 ? 0xA0 : 0x80;
+			high = lead == 0xED ? 0x9F : 0xBF;
+		}
+		else if ( lead >= 0xF0 && lead <= 0xF4 )
+		{
+			continuations = 3;
+			codePoint = lead & 0x07U;
+			low = lead == 0xF0 ? 0x90 : 0x80;
+			high = lead == 0xF4 ? 0x8F : 0xBF;
+		}
+		else
+		{
+			/* A stray continuation byte, C0, C1, or F5-FF. */
+			return Unicode::ReplacementCharacter;
+		}
+
+		/* Consumes the maximal valid subpart; an invalid or a missing byte ends it (and is not consumed). */
+		for ( ; continuations > 0; --continuations )
+		{
+			if ( offset >= utf8.size() )
+			{
+				return Unicode::ReplacementCharacter;
+			}
+
+			const auto byte = static_cast< unsigned char >(utf8[offset]);
+
+			if ( byte < low || byte > high )
+			{
+				return Unicode::ReplacementCharacter;
+			}
+
+			codePoint = (codePoint << 6U) | (byte & 0x3FU);
+			low = 0x80;
+			high = 0xBF;
+
+			++offset;
+		}
+
+		return codePoint;
 	}
 
 	std::u16string
@@ -786,92 +856,9 @@ namespace EmEn::Base::String
 		std::u16string output;
 		output.reserve(utf8.size());
 
-		size_t index = 0;
-
-		while ( index < utf8.size() )
+		for ( size_t offset = 0; offset < utf8.size(); )
 		{
-			const auto lead = static_cast< unsigned char >(utf8[index]);
-
-			if ( lead <= 0x7F )
-			{
-				output += static_cast< char16_t >(lead);
-				++index;
-
-				continue;
-			}
-
-			/* The sequence length and the valid range of the FIRST continuation byte (RFC 3629, table 3-7 of the
-			 * Unicode standard): it excludes the overlong forms, the surrogates and the code points past U+10FFFF. */
-			size_t length = 0;
-			unsigned char firstLow = 0x80;
-			unsigned char firstHigh = 0xBF;
-			char32_t codePoint = 0;
-
-			if ( lead >= 0xC2 && lead <= 0xDF )
-			{
-				length = 2;
-				codePoint = lead & 0x1F;
-			}
-			else if ( lead >= 0xE0 && lead <= 0xEF )
-			{
-				length = 3;
-				codePoint = lead & 0x0F;
-				firstLow = lead == 0xE0 ? 0xA0 : 0x80;
-				firstHigh = lead == 0xED ? 0x9F : 0xBF;
-			}
-			else if ( lead >= 0xF0 && lead <= 0xF4 )
-			{
-				length = 4;
-				codePoint = lead & 0x07;
-				firstLow = lead == 0xF0 ? 0x90 : 0x80;
-				firstHigh = lead == 0xF4 ? 0x8F : 0xBF;
-			}
-			else
-			{
-				/* A stray continuation byte, C0, C1, or F5-FF. */
-				output += static_cast< char16_t >(ReplacementCharacter);
-				++index;
-
-				continue;
-			}
-
-			/* Consumes the maximal valid subpart; an invalid or a missing byte ends it with one U+FFFD. */
-			size_t consumed = 1;
-			bool valid = true;
-
-			for ( ; consumed < length; ++consumed )
-			{
-				if ( index + consumed >= utf8.size() )
-				{
-					valid = false;
-
-					break;
-				}
-
-				const auto byte = static_cast< unsigned char >(utf8[index + consumed]);
-				const auto low = consumed == 1 ? firstLow : static_cast< unsigned char >(0x80);
-				const auto high = consumed == 1 ? firstHigh : static_cast< unsigned char >(0xBF);
-
-				if ( byte < low || byte > high )
-				{
-					valid = false;
-
-					break;
-				}
-
-				codePoint = (codePoint << 6) | (byte & 0x3F);
-			}
-
-			if ( valid )
-			{
-				appendUTF16(output, codePoint);
-			}
-			else
-			{
-				output += static_cast< char16_t >(ReplacementCharacter);
-			}
-
-			index += consumed;
+			appendUTF16(output, decodeUTF8(utf8, offset));
 		}
 
 		return output;
@@ -895,7 +882,7 @@ namespace EmEn::Base::String
 			else if ( unit >= 0xD800 && unit <= 0xDFFF )
 			{
 				/* A lone surrogate. */
-				appendUTF8(output, ReplacementCharacter);
+				appendUTF8(output, Unicode::ReplacementCharacter);
 			}
 			else
 			{
