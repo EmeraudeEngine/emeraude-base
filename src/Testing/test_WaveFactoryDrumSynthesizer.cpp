@@ -29,11 +29,13 @@
 
 /* STL inclusions. */
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
 #include <numbers>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -84,6 +86,21 @@ namespace
 		}
 
 		return (cosine * cosine) + (sine * sine);
+	}
+
+	/* The highest absolute value of a hit over the 50 ms after a time. */
+	float
+	peakAfter (const std::vector< float > & hit, double from) noexcept
+	{
+		const auto last = std::min(static_cast< size_t >((from + 0.05) * Rate), hit.size());
+		float peak = 0.0F;
+
+		for ( auto index = static_cast< size_t >(from * Rate); index < last; ++index )
+		{
+			peak = std::max(peak, std::abs(hit[index]));
+		}
+
+		return peak;
 	}
 
 	/* The time after which a hit stays under a tenth of its peak, in seconds. */
@@ -177,15 +194,15 @@ TEST(WaveFactoryDrumSynthesizer, aProgramGivesItsKit)
 {
 	using Kit = DrumSynthesizer::Kit;
 
-	for ( const auto program : std::initializer_list< uint8_t >{0, 3, 8, 16, 25, 40, 47, 56, 113, 127} )
-	{
-		EXPECT_EQ(DrumSynthesizer::kitOf(program), Kit::Standard) << int{program};
-	}
+	/* A program without a kit takes the one of its group of eight; a group without one takes the standard kit. */
+	constexpr std::array< Kit, 16 > Groups{
+		Kit::Standard, Kit::Room, Kit::Power, Kit::Analog, Kit::Standard, Kit::Standard, Kit::Orchestra, Kit::Standard,
+		Kit::Standard, Kit::Standard, Kit::Standard, Kit::Standard, Kit::Standard, Kit::Standard, Kit::Standard, Kit::Standard
+	};
 
-	/* A program without a kit takes the first of its group of eight. */
-	for ( const auto program : std::initializer_list< uint8_t >{48, 49, 55} )
+	for ( uint8_t program = 0; program < 128; ++program )
 	{
-		EXPECT_EQ(DrumSynthesizer::kitOf(program), Kit::Orchestra) << int{program};
+		EXPECT_EQ(DrumSynthesizer::kitOf(program), std::span{Groups}[program / 8U]) << int{program};
 	}
 }
 
@@ -210,6 +227,44 @@ TEST(WaveFactoryDrumSynthesizer, aNoteTheOrchestraLacksIsSilent)
 	{
 		EXPECT_TRUE(DrumSynthesizer::render(note, Rate, DrumSynthesizer::Kit::Orchestra).empty()) << int{note};
 	}
+}
+
+TEST(WaveFactoryDrumSynthesizer, everyDrumOfTheOtherMachinesSounds)
+{
+	using Kit = DrumSynthesizer::Kit;
+
+	for ( const auto kit : {Kit::Room, Kit::Power, Kit::Analog} )
+	{
+		for ( auto note = DrumSynthesizer::FirstNote; note <= LastStandardNote; ++note )
+		{
+			const auto hit = DrumSynthesizer::render(note, Rate, kit);
+
+			EXPECT_TRUE(!hit.empty() && isBounded(hit) && std::abs(hit.back()) < 0.01F) << "Kit " << static_cast< int >(kit) << ", note " << int{note};
+		}
+	}
+}
+
+TEST(WaveFactoryDrumSynthesizer, theOtherMachinesChangeTheSkins)
+{
+	using Kit = DrumSynthesizer::Kit;
+
+	/* The snare and the toms change, the tambourine does not. The applause is not theirs. */
+	for ( const auto kit : {Kit::Room, Kit::Power, Kit::Analog} )
+	{
+		EXPECT_NE(DrumSynthesizer::render(38, Rate, kit), DrumSynthesizer::render(38, Rate));
+		EXPECT_NE(DrumSynthesizer::render(45, Rate, kit), DrumSynthesizer::render(45, Rate));
+		EXPECT_EQ(DrumSynthesizer::render(54, Rate, kit), DrumSynthesizer::render(54, Rate));
+		EXPECT_TRUE(DrumSynthesizer::render(88, Rate, kit).empty());
+	}
+}
+
+TEST(WaveFactoryDrumSynthesizer, theSnareOfThePowerKitIsCutShort)
+{
+	/* The gate: loud until 0.2 s, next to nothing 50 ms later. */
+	const auto snare = DrumSynthesizer::render(38, Rate, DrumSynthesizer::Kit::Power);
+
+	EXPECT_GT(peakAfter(snare, 0.15), 0.3F * peakAfter(snare, 0.0));
+	EXPECT_LT(peakAfter(snare, 0.25), 0.25F * peakAfter(snare, 0.15));
 }
 
 TEST(WaveFactoryDrumSynthesizer, theTimpaniPlayTheirNotes)

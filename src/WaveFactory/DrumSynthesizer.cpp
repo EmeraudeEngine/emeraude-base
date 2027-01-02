@@ -85,6 +85,15 @@ namespace EmEn::Base::WaveFactory
 			float decay{0.0F};	 /* Of the strikes before the last. */
 		};
 
+		/** @brief The room around a drum, a filtered noise: it lasts, then falls. A short fall after a long hold is a gate. */
+		struct Ambience
+		{
+			float frequency{0.0F}; /* Of the filter, in Hz. 0: no room. */
+			float hold{0.0F};	   /* In seconds. */
+			float decay{0.0F};	   /* After the hold. */
+			float level{0.0F};
+		};
+
 		/** @brief What a drum is made of. */
 		struct Recipe
 		{
@@ -94,6 +103,7 @@ namespace EmEn::Base::WaveFactory
 			Noise noise{};
 			Metal metal{};
 			Bursts bursts{};
+			Ambience ambience{};
 		};
 
 		/** @brief The last note of the standard kit. */
@@ -275,6 +285,154 @@ namespace EmEn::Base::WaveFactory
 			return std::span{Recipes}[static_cast< size_t >(note) - DrumSynthesizer::FirstNote];
 		}
 
+		/** @brief The skins of a kit, which its room is heard around. */
+		enum class Skin : uint8_t
+		{
+			None,
+			BassDrum,
+			Snare,
+			Tom
+		};
+
+		/** @brief Returns the skin a note of General MIDI strikes. */
+		[[nodiscard]]
+		Skin
+		skinOf (uint8_t note) noexcept
+		{
+			switch ( note )
+			{
+				case 35 :
+				case 36 :
+					return Skin::BassDrum;
+
+				case 38 :
+				case 40 :
+					return Skin::Snare;
+
+				case 41 :
+				case 43 :
+				case 45 :
+				case 47 :
+				case 48 :
+				case 50 :
+					return Skin::Tom;
+
+				default :
+					return Skin::None;
+			}
+		}
+
+		/** @brief Returns what a drum of the room kit is made of. */
+		[[nodiscard]]
+		Recipe
+		roomRecipe (uint8_t note) noexcept
+		{
+			auto recipe = standardRecipe(note);
+
+			switch ( skinOf(note) )
+			{
+				case Skin::BassDrum :
+					recipe.ambience = {.frequency = 260.0F, .hold = 0.02F, .decay = 0.07F, .level = 0.5F};
+					break;
+
+				case Skin::Snare :
+					recipe.ambience = {.frequency = 1500.0F, .hold = 0.02F, .decay = 0.08F, .level = 1.0F};
+					break;
+
+				case Skin::Tom :
+					recipe.ambience = {.frequency = 600.0F, .hold = 0.02F, .decay = 0.09F, .level = 0.55F};
+					recipe.level *= 1.1F;
+					break;
+
+				case Skin::None :
+					break;
+			}
+
+			return recipe;
+		}
+
+		/** @brief Returns what a drum of the power kit is made of. */
+		[[nodiscard]]
+		Recipe
+		powerRecipe (uint8_t note) noexcept
+		{
+			auto recipe = standardRecipe(note);
+
+			switch ( skinOf(note) )
+			{
+				case Skin::BassDrum :
+					recipe.ambience = {.frequency = 320.0F, .hold = 0.13F, .decay = 0.015F, .level = 0.55F};
+					recipe.drive = 2.6F;
+					recipe.level = 0.57F;
+					break;
+
+				case Skin::Snare :
+					recipe.ambience = {.frequency = 1300.0F, .hold = 0.2F, .decay = 0.015F, .level = 1.1F};
+					recipe.drive = 1.4F;
+					recipe.level = 0.26F;
+					break;
+
+				case Skin::Tom :
+					recipe.ambience = {.frequency = 500.0F, .hold = 0.24F, .decay = 0.02F, .level = 0.8F};
+					recipe.drive = 1.6F;
+					recipe.level *= 0.7F;
+					break;
+
+				case Skin::None :
+					break;
+			}
+
+			return recipe;
+		}
+
+		/** @brief Returns what a drum of the TR-808 is made of: its long bass drum, its dry toms; the standard kit has the rest. */
+		[[nodiscard]]
+		Recipe
+		analogRecipe (uint8_t note) noexcept
+		{
+			/* A tom of the TR-808: its pitch falls little, and it has no attack. */
+			const auto tom = [] (float frequency, float level) {
+				return Recipe{.level = level, .tones = {{{.frequency = frequency, .sweepRatio = 1.25F, .sweepTime = 0.02F, .decay = 0.11F, .level = 1.0F}}}, .noise = {.frequency = 700.0F, .decay = 0.03F, .level = 0.06F}};
+			};
+
+			switch ( note )
+			{
+				case 36 :
+					return standardRecipe(35);
+
+				/* The two tones of its snare, and its wires: thinner, and brighter. */
+				case 38 :
+				case 40 :
+					return {.level = 0.58F, .tones = {{{.frequency = 178.0F, .decay = 0.05F, .level = 0.8F}, {.frequency = 335.0F, .decay = 0.03F, .level = 0.6F}}}, .noise = {.frequency = 2200.0F, .decay = 0.055F, .level = 1.0F, .isHighPass = true}};
+
+				case 41 :
+					return tom(82.0F, 0.5F);
+
+				case 43 :
+					return tom(98.0F, 0.46F);
+
+				case 45 :
+					return tom(122.0F, 0.42F);
+
+				case 47 :
+					return tom(145.0F, 0.38F);
+
+				case 48 :
+					return tom(168.0F, 0.34F);
+
+				case 50 :
+					return tom(200.0F, 0.31F);
+
+				/* Its one cymbal. */
+				case 49 :
+				case 57 :
+					return {.level = 0.5F, .metal = {.frequency = 4200.0F, .decay = 0.32F, .level = 1.0F}};
+
+				default :
+					return standardRecipe(note);
+			}
+		}
+
 		/** @brief Returns what a drum of the orchestra is made of: the notes of the kit "Orchestra" of Roland GS. */
 		[[nodiscard]]
 		Recipe
@@ -331,6 +489,32 @@ namespace EmEn::Base::WaveFactory
 				default :
 					return standardRecipe(note);
 			}
+		}
+
+		/** @brief Returns what a drum is made of, nothing for a note without one. */
+		[[nodiscard]]
+		Recipe
+		recipeOf (uint8_t note, DrumSynthesizer::Kit kit) noexcept
+		{
+			switch ( kit )
+			{
+				case DrumSynthesizer::Kit::Standard :
+					return standardRecipe(note);
+
+				case DrumSynthesizer::Kit::Room :
+					return roomRecipe(note);
+
+				case DrumSynthesizer::Kit::Power :
+					return powerRecipe(note);
+
+				case DrumSynthesizer::Kit::Analog :
+					return analogRecipe(note);
+
+				case DrumSynthesizer::Kit::Orchestra :
+					return orchestraRecipe(note);
+			}
+
+			return {};
 		}
 
 		/** @brief The frequencies of the metal, in Hz. Inharmonic, near the ones of the TR-808's cymbal: K. J. Werner,
@@ -516,6 +700,28 @@ namespace EmEn::Base::WaveFactory
 			}
 		}
 
+		/** @brief Adds the room around a drum to a hit. */
+		void
+		addAmbience (uint8_t note, const Ambience & ambience, float sampleRate, std::vector< float > & hit) noexcept
+		{
+			if ( ambience.frequency <= 0.0F )
+			{
+				return;
+			}
+
+			/* Another noise than the one of the drum. */
+			std::mt19937 generator{note + 128U};
+			Filter filter{{.frequency = ambience.frequency, .resonance = 0.6F}, sampleRate};
+
+			for ( size_t index = 0; index < hit.size(); ++index )
+			{
+				const float time = static_cast< float >(index) / sampleRate;
+				const float envelope = time < ambience.hold ? 1.0F : decayAt(time - ambience.hold, ambience.decay);
+
+				hit[index] += ambience.level * envelope * filter.process(PortableRandom::uniformReal(generator, -1.0F, 1.0F), false);
+			}
+		}
+
 		/** @brief Adds the metal of a drum to a hit. */
 		void
 		addMetal (const Recipe & recipe, float sampleRate, std::vector< float > & hit) noexcept
@@ -551,7 +757,7 @@ namespace EmEn::Base::WaveFactory
 			const float bursts = static_cast< float >(recipe.bursts.count - 1) * recipe.bursts.spacing;
 			const float struck = bursts + recipe.noise.attack + (DecaysToSilence * std::max(recipe.noise.decay, recipe.metal.decay));
 
-			float seconds = struck;
+			float seconds = std::max(struck, recipe.ambience.hold + (DecaysToSilence * recipe.ambience.decay));
 
 			for ( const auto & tone : recipe.tones )
 			{
@@ -565,10 +771,23 @@ namespace EmEn::Base::WaveFactory
 	DrumSynthesizer::Kit
 	DrumSynthesizer::kitOf (uint8_t program) noexcept
 	{
-		/* The first program of the orchestra, and of its group of eight. */
-		constexpr uint8_t Orchestra{48};
+		switch ( program / 8U )
+		{
+			case 1U :
+				return Kit::Room;
 
-		return (program & 0x78U) == Orchestra ? Kit::Orchestra : Kit::Standard;
+			case 2U :
+				return Kit::Power;
+
+			case 3U :
+				return Kit::Analog;
+
+			case 6U :
+				return Kit::Orchestra;
+
+			default :
+				return Kit::Standard;
+		}
 	}
 
 	std::vector< float >
@@ -579,7 +798,7 @@ namespace EmEn::Base::WaveFactory
 			return {};
 		}
 
-		const Recipe recipe = kit == Kit::Orchestra ? orchestraRecipe(note) : standardRecipe(note);
+		const auto recipe = recipeOf(note, kit);
 		const auto rate = static_cast< float >(sampleRate);
 		std::vector< float > hit(static_cast< size_t >(secondsOf(recipe) * rate), 0.0F);
 
@@ -590,6 +809,7 @@ namespace EmEn::Base::WaveFactory
 
 		addNoise(note, recipe, rate, hit);
 		addMetal(recipe, rate, hit);
+		addAmbience(note, recipe.ambience, rate, hit);
 
 		if ( recipe.drive > 0.0F )
 		{

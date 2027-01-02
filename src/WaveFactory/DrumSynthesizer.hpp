@@ -55,16 +55,20 @@ namespace EmEn::Base::WaveFactory
 			enum class Kit : uint8_t
 			{
 				Standard, /* The rhythm machines. */
+				Room,	  /* The same, the skins in a small room. */
+				Power,	  /* The same, heavier, the skins in a large room cut short: the gated reverb of the 80s. */
+				Analog,	  /* The TR-808 alone. */
 				Orchestra /* Timpani tuned by semitones, concert drums and cymbals: program 49 on a numbering from 1, in General MIDI 2 and Roland GS. */
 			};
 
 			/** @brief The number of kits. */
-			static constexpr size_t KitCount{2};
+			static constexpr size_t KitCount{5};
 
 			/**
 			 * @brief Returns the kit a program change of the percussion channel asks for.
 			 * @note The kits go by groups of eight programs: one of a group without a kit of its own takes the first of the
-			 * group, as Roland GS does. A group not generated takes the standard kit.
+			 * group, as Roland GS does. The electronic kit (24) is answered by its neighbour, the TR-808; the jazz, the brushes and the
+			 * others by the standard kit.
 			 * @param program The program, from 0.
 			 * @return Kit
 			 */
@@ -75,7 +79,7 @@ namespace EmEn::Base::WaveFactory
 			 * @brief Generates a hit. The same samples at each call, on every platform with the portable floating point.
 			 * @param note The note of the percussion channel.
 			 * @param sampleRate The sample rate in Hz.
-			 * @param kit The kit. A note the orchestra does not change is the one of the standard kit.
+			 * @param kit The kit. A note it does not change is the one of the standard kit.
 			 * @return std::vector< float > Mono samples, their peak the level of this drum in the kit (1 at most). Empty for a
 			 * note without a drum, or whose sound is entirely above what the sample rate can hold.
 			 */

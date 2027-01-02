@@ -207,10 +207,11 @@ strikes, a saturation. Until then every drum was the same burst of noise, as lon
 - Tests `WaveFactoryDrumSynthesizer.*`, `WaveFactoryMIDI.aDrumRingsWhateverItsNoteAndIsCutByItsVoice`.
 
 **The kits of drums (additive renderer, 2027-01-01, owner decision, approved by ear):** a program change of the percussion channel
-chooses `DrumSynthesizer::Kit`, `Standard` (the machines above, unchanged) or `Orchestra`. Until then it was ignored.
-- `kitOf()`: the programs 48 to 55 (from 0) are the orchestra, every other one the standard kit. The group of eight is the rule of
-  Roland GS: the program 49 takes the kit of 48. ⚠️ With a SoundFont the choice is TinySoundFont's: a kit it lacks is its
-  standard one, 49 included (one song of the testbed, 2 notes).
+chooses `DrumSynthesizer::Kit`: `Standard` (the machines above, unchanged), `Room`, `Power`, `Analog` (TR-808) or `Orchestra`. Until
+then it was ignored.
+- `kitOf()`: the programs go by groups of eight, from 0, as in Roland GS (49 takes the kit of 48): 8 Room, 16 Power, 24 Analog, 48
+  Orchestra, every other group the standard kit. ⚠️ 24 is the electronic kit in General MIDI 2: its
+  neighbour 25, the TR-808, answers. ⚠️ With a SoundFont the choice is TinySoundFont's: a kit it lacks is its standard one, 49 included (one song of the testbed, 2 notes).
 - The kit is the one in force at each note (`MIDIRenderer::findKits()`): a song may change it. A hit cuts the ones of its kit alone.
 - The notes of the orchestra are those of Roland GS: 41 to 53 are **timpani, tuned from F2 to F3**, where the standard kit has toms,
   hi-hats and cymbals; the hi-hats and the ride move to 27-30; concert bass drums 35 and 36, snares 38 and 40, castanets 39,
@@ -220,10 +221,19 @@ chooses `DrumSynthesizer::Kit`, `Standard` (the machines above, unchanged) or `O
   timpani -4 to -2 dBA, bass drums -5 and -3, snares -2, cymbals 0.
 - Measured on the 439 songs of the testbed: 293 have drums; they ask for the orchestra (23), Power (5), Room (3), TR-808 (1), never for
   Jazz, Brush nor Electronic. 31 songs that ask for no kit are identical to the bit to the code before; of the 35 that ask for one
-  22 change (20 of Warcraft 1 and 2).
-- NOT generated: Power, Room, TR-808 (the standard kit answers). The parameters of one drum (NRPN, 18 songs) are not read.
+  30 change (20 of Warcraft 1 and 2, 8 of Duke Nukem 3D, one of Lemmings, one of Wolfenstein 3D).
+- ⚠️ The timpani ring for 3 s: generating them adds 65 ms to the opening of a song of the orchestra (100 ms instead of 35, i9-14900K,
+  Release); a Raspberry Pi 5 plays such a song 0.4 to 0.5 s after the command, its level kept on disk, against 0.1 s for another.
+- **Room and Power** are the standard kit with a room around its skins (bass drums, snares, toms): `Ambience`, a filtered noise that
+  holds then falls. Room: 0.02 s, then a fall of 0.07 to 0.09 s. Power: 0.13 to 0.24 s cut in 0.02 s, the gated reverb of the 80s,
+  with more saturation. Their cymbals and percussions are the standard ones.
+- **Analog**: the long bass drum on 35 and 36, a thinner snare, dry toms, one cymbal; the rest was the TR-808's already.
+- Their levels against a C4 of the piano: snare -1.5 (Room), +2.5 (Power), -3.7 dBA (Analog), -3.3 for the standard one; the three banks
+  give +0 to +3 for Power.
+- NOT generated: Electronic, Jazz, Brush (no song of the testbed asks for them). The parameters of one drum (NRPN, 18 songs) are not read.
 - Tests `aProgramGivesItsKit`, `everyDrumOfTheOrchestraSounds`, `aNoteTheOrchestraLacksIsSilent`, `theTimpaniPlayTheirNotes`,
-  `theOrchestraKeepsWhatItDoesNotChange`, `WaveFactoryMIDI.aProgramChangeOfThePercussionChangesItsKit`.
+  `theOrchestraKeepsWhatItDoesNotChange`, `everyDrumOfTheOtherMachinesSounds`, `theOtherMachinesChangeTheSkins`,
+  `theSnareOfThePowerKitIsCutShort`, `WaveFactoryMIDI.aProgramChangeOfThePercussionChangesItsKit`.
 
 **A song rendered by pieces (`MIDIRenderer`, 2026-12-31, owner decision: a song is rendered while it plays):**
 - `render()` gives the next frames, whatever their number: the pieces make the same samples as one call, to the bit
@@ -243,9 +253,9 @@ chooses `DrumSynthesizer::Kit`, `Standard` (the machines above, unchanged) or `O
   and 61 ms (103 and 274 at most); `estimate()` 0.16 s and 0.25 s (0.8 and 1.3 s at most).
 - **The sound has a version** (2027-01-01), `MIDIRenderer::SoundVersion`: a program may keep on disk what `estimate()` found, and
   throws it away when the number changes. Raise it with any change that alters the level or the length of a song. The test
-  `theSoundVersionFollowsTheSound` holds the peaks of the 128 instruments by family, of the two kits of drums and of the reverb: it fails
+  `theSoundVersionFollowsTheSound` holds the peaks of the 128 instruments by family, of the five kits of drums and of the reverb: it fails
   when one family moves by 0.5 % (a piano 19 % louder: proven). A change of the lengths alone is not seen.
-  Version 2 (2027-01-01): the kits of drums.
+  Version 2 (2027-01-01): the orchestral kit. Version 3 (2027-01-02): Room, Power and the TR-808.
 - The additive renderer gives the same bytes as before the split on the 28 songs.
 - Tests `theEndOfASongIsNotCut`, `aPedalLeftDownDoesNotHoldTheEndOfASong`, `thePedalWrittenAfterTheLastNoteHoldsItsRingOut`,
   `theRingOutFadesAtItsLimit`, `theEstimatedPeakGivesTheLevelOfTheWholeSong`, `severalSongsRenderAtTheSameTime`.
